@@ -163,9 +163,47 @@ internal object SecurityObservations {
                 } else if (info.isInsideSecureHardware) "硬件保护（类型未细分）" else "Software"
             } finally { store.deleteEntry(alias) }
         }
+        // 硬件认证：与上面的对称密钥自测是两件事。这里要的是**TEE 签名的证书链**，
+        // 它含 verifiedBootState 等字段，改这些字段需要改 bootloader，而不是 setprop。
+        //
+        // 注意：这里不能只用 runCatching{}.getOrNull() 吞异常。探针失败的原因（无 AndroidKeyStore、
+        // 无认证扩展、被 OEM 裁剪）本身就是要报告的结论——"拿不到"和"拿到了且正常"必须能区分。
+        val att = try { AttestationProbe.probe() } catch (e: Exception) {
+            android.util.Log.w("SigMarkAttest", "probe threw", e)
+            null
+        }
+        val attDetail = when {
+            att == null -> "硬件认证探针调用失败（异常已记录到 logcat:SigMarkAttest），按未知处理。"
+            !att.available -> buildString {
+                append("硬件认证不可用（").append(att.failure).append("）")
+                if (att.keystoreImpl == null) append("；ro.hardware.keystore 为空，该机型可能没有 TEE 认证实现")
+                append("，按未知处理。")
+            }
+            !att.hasAttestationExtension -> "证书链存在但无认证扩展（${att.failure}），按未知处理。"
+            else -> buildString {
+                append("硬件认证证书链 ").append(att.chainLength).append(" 张；")
+                append("verifiedBootState=").append(att.verifiedBootState ?: "未解出").append("；")
+                append("bootloader 锁定=").append(
+                    when (att.deviceLocked) { true -> "是"; false -> "否"; null -> "未解出" }).append("；")
+                att.osVersion?.let { append("osVersion=").append(it).append("；") }
+                att.osPatchLevelText?.let { append("补丁级别=").append(it).append("；") }
+                append("信任根=").append(
+                    when (att.rootKind) {
+                        AttestationProbe.RootKind.GOOGLE_HARDWARE -> "Google 硬件认证根"
+                        AttestationProbe.RootKind.SOFTWARE -> "软件认证根（无 TEE）"
+                        AttestationProbe.RootKind.OTHER -> "非 Google 根（" + (att.rootIssuer ?: "未知") + "）"
+                        AttestationProbe.RootKind.UNAVAILABLE -> "未取到"
+                    }).append("。")
+                if (att.rootKind == AttestationProbe.RootKind.OTHER) {
+                    append("非 Google 根的证书链无法独立验证，按未知处理，不据此判可疑。")
+                }
+                if (att.verifiedBootState == null) append("扩展存在但 verifiedBootState 未解析，按未知处理。")
+            }
+        }
         return reading.copy(detail = listOfNotNull(
             if (reading.value != null) "临时密钥加解密通过。" else null,
             reading.detail, if (fallback) "StrongBox 暂不可用，已测试默认提供程序。" else null,
+            attDetail,
             "采样时间 " + Instant.now() + "。本地临时密钥自测。"
         ).joinToString(" ")).item("keyProtection","临时密钥保护级别")
     }

@@ -24,7 +24,7 @@ class LanReportTest {
         assertEquals(setOf("runtime.vulkanVersion","media.cameraCapabilitySummary","sensors.typeWakeupSummary"),
             lanParameters(snapshot).map { it.group+"."+it.key }.toSet())
         val report = lanReport(snapshot,"0.20.0","")
-        assertEquals(27, report.fieldSetVersion)
+        assertEquals(28, report.fieldSetVersion)
         assertEquals(7, report.copy(fieldSetVersion = 7).copy(feedback = "old draft").fieldSetVersion)
     }
 
@@ -65,7 +65,7 @@ class LanReportTest {
             DeviceInfoItem(key,key,value,"public Android API")
         })))
         assertEquals(setOf("keyguardSecure","storageEncryption"),lanParameters(snapshot).map { it.key }.toSet())
-        assertEquals(27,LanFieldSetVersion)
+        assertEquals(28,LanFieldSetVersion)
     }
 
     // The QEMU boot flag is an ordinary app-visible property: it is projected with its

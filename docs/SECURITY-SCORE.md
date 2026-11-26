@@ -16,11 +16,12 @@
 >
 > 这条铁律不是新增限制，而是**把一直隐含的假设显式写出来**：§13 F16 的「非空≠对」、§4 R10 的「没看过不等于一致」，前提都是「看到的是 App 看到的东西」。视角一旦混用，那两条规则会同时失效。落到本章见 **§1.3**。
 
-> 状态：**已实现并上线**（2026-11-26，`sigmark-score/5` + `sigmark-profile/9`）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:67](../backend/cmd/sigmark/score.go#L67)），前端 `backend/web/src/score-view.ts` 负责渲染，**167 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**164 PASS / 3 SKIP / 0 FAIL**，共 237 个 `RUN` 行含子测试；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **103 项 Web 测试**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+> 状态：**已实现并上线**（2026-11-26，`sigmark-score/5` + `sigmark-profile/9` + 字段集 27）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:67](../backend/cmd/sigmark/score.go#L67)），前端 `backend/web/src/score-view.ts` 负责渲染，**196 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**193 PASS / 3 SKIP / 0 FAIL**，共 266 个 `RUN` 行含子测试；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **103 项 Web 测试**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
 >
 > **本文的定位**：定义口径与契约。凡是「文档声称、代码没有」的地方，§13 的 F 系列逐条记录；上一版收敛到只剩 U2 一项，**U2 已于 `sigmark-score/2` 落地**，F12 现在没有遗留项。凡是「代码有、文档没写」的地方，同样在 §13 里点出来。这不是一次性的设计稿，而是随实现同步维护的契约。
 >
-> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、字段集 26、字段词典 `sigmark-lan-fields/17`、打分规则 `sigmark-score/5`。
+> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 27**、字段词典 `sigmark-lan-fields/18`、打分规则 `sigmark-score/5`。
+
 >
 > 结论先行：分数是**归档数据的只读投影**；`band` 才是结论，`value` 只用于排序；覆盖不足时不给数字；决定性命中直接把结论压到 D；打分**不能证明设备是真的**。
 
@@ -108,6 +109,16 @@
 
 标称分之和大于轴权重是**正常的**：权重不是扣分预算。轴内扣分先求和、再截断到 100（R6），轴分 = 100 − 该值。
 
+**上面三个数只算布尔标签，不含四条非标签虚拟化通道**（`STRUCTURAL_VIRTUAL_EVIDENCE` / `QEMU_BOOT_FLAG` / `DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED`）。它们标称分各 35，但**互相排斥**，所以对单台设备的有效上限是 **35**，不是 4×35=140：
+
+| 计入项 | behavior 轴标称分总和 |
+| --- | --- |
+| 6 个布尔标签 | 35 + 15 + 20 + 25 + 12 + 8 = **115** |
+| 4 条非标签通道（互斥，最多算一条） | **35** |
+| 单台设备理论最大扣分 | 115 + 35 = **150**（R6 截断到 100，轴分最低 0） |
+
+**权重一分没变**：declaration 40 / behavior 35 / usage 25（`scoreAxisOrder`，[score.go:105](../backend/cmd/sigmark/score.go#L105)）。五条虚拟化通道全部落在 behavior 轴内，**没有新增轴、没有挪权重、没有改总分公式**。
+
 副作用必须写清楚：**`behavior` 轴会饱和**——`hook_injection(25) + virtual_build_markers(35) = 60`，轴分只剩 40；`hook + selinux + debugger = 60` 也超过一半。多条中等命中会把这条轴打到很低，这是「标称分总量足够大」的必然结果。如果标定后发现过严，只能整体缩放标称分，留到 §9 的标定轮决定，不在 v1 偷改。
 
 **曾经试过、被否掉的两种写法**（都有实测数据）：
@@ -141,8 +152,21 @@
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `OVERLAY_CODENAME_MISMATCH` | 15 | 否 |
 | 派生 | `fresh_boot_on_aged_rom` | usage | `FRESH_BOOT_ON_AGED_ROM` | 12 | 否 |
 | **非标签通道**（`/4` 新增） | —（不走 `profileSignals`） | behavior | `STRUCTURAL_VIRTUAL_EVIDENCE` | 35 | **是** |
+| **非标签通道**（字段集 26） | —（不走 `profileSignals`） | behavior | `QEMU_BOOT_FLAG` | 35 | **是** |
+| **非标签通道**（字段集 27 新增） | —（不走 `profileSignals`） | behavior | `DMI_FIRMWARE_TABLE` | 35 | **是** |
+| **非标签通道**（字段集 27 新增） | —（不走 `profileSignals`） | behavior | `VIRTIO_DRIVER_LOADED` | 35 | **是** |
 
-**最后一行不是布尔标签，必须单独理解**（§13 F17）：`STRUCTURAL_VIRTUAL_EVIDENCE` 由 `structuralVirtualDeduction` 直接从 `parameters` 读出，**不经过画像标签**。它存在的理由是 `virtual_build_markers` 那三个键由被审查设备自己提供——模拟器改三行属性就能让 35 分规则得到 `not_observed`（雷神实测 `?`）。它和 `VIRTUAL_BUILD_MARKERS`（黑名单）**互斥**：`markerHit == true` 时它不出手，一因一果（R2）。它也**不进 `behavior` 的 coverage 分母**——它是扣分通道，不是可判单元。
+**末尾四行都不是布尔标签，必须单独理解**（§13 F17）：它们全部由 `parameters` 直读，**不经过画像标签**，也**不进 `behavior` 的 coverage 分母**——它们是扣分通道，不是可判单元。
+
+| code | 读取函数 | 为什么不能走标签 |
+| --- | --- | --- |
+| `STRUCTURAL_VIRTUAL_EVIDENCE` | `structuralVirtualDeduction` [score.go:1186](../backend/cmd/sigmark/score.go#L1186) | 需要**交叉两个字段**判断矛盾，单个标签装不下 |
+| `QEMU_BOOT_FLAG` | `qemuBootFlagDeduction` [score.go:1235](../backend/cmd/sigmark/score.go#L1235) | 值域是属性字符串，不是三态 |
+| `DMI_FIRMWARE_TABLE` | `firmwareVirtualDeductions` [score.go:1277](../backend/cmd/sigmark/score.go#L1277) | 同上；且 `none` 是有效答案，`RESTRICTED` 是 gap，三态装不下这层区别 |
+| `VIRTIO_DRIVER_LOADED` | 同上 | 同上 |
+
+**四条互相全部互斥**（`markerHit` 逐级传递）：一台设备同时命中多条也只扣 35 分，不是 140 分。这是 R2「一因一果」，不是省分——它们回答的是同一个问题「这是不是虚拟化环境」，只是问的地方不同。**顺序按对手成本排**：属性类先说话，内核类最后说话；越往后命中，对手付出的代价越高。见 §6.1 的阶梯表。
+
 
 **`identity_conflict` 必须按冲突对分流，不能整条标签一刀切**：`appIdentityPairs` 有三对（model / device / SKU），代码必须看**是哪一对**不一致。早先的实现对任何 `hit` 都发 `IDENTITY_APP_UID 25` + 决定性 cap，结果把一条 SKU 分裂升级成 D —— 而 Pixel 6 上 shell 与 app uid 报不同 SKU 是**已记录的真实行为**（§6.3 专门论证 SKU 不作决定性）。`TestScoreSkuOnlyIdentityIsNotDecisive` 锁住这一点：SKU-only → `IDENTITY_SKU` 15 分、无 cap。
 
@@ -559,8 +583,37 @@ value = round((40×30 + 35×100 + 25×100) / 100) = round(7200/100) = 72 → B
 | `IDENTITY_APP_UID` | `identity_conflict` | App 侧与同名只读属性在 **model 或 device** 对上冲突，**或该对只有一侧可读**（`oneSidedIdentity`，[identity_consistency.go:70](../backend/cmd/sigmark/identity_consistency.go#L70)） | D |
 | `VIRTUAL_BUILD_MARKERS` | `virtual_build_markers` | `cpu.hardware` / `system.product` / `system.device` 命中 ranchu / goldfish / vbox86 / emulator / `sdk_gphone*`（[device_profile.go:276](../backend/cmd/sigmark/device_profile.go#L276)） | D |
 | `STRUCTURAL_VIRTUAL_EVIDENCE` | —（不走标签表） | **设备自相矛盾**：`cpu.cpuInfo` 报桌面 CPU 族名（硬通道，`/proc` 内核视图），或 `system.boardPlatform` 是通用平台串（软通道，`ro.board.platform` 属性）（[virtual_evidence.go:93](../backend/cmd/sigmark/virtual_evidence.go#L93)） | D |
+| `QEMU_BOOT_FLAG` | —（不走标签表） | `system.bootQemu == "1"`（`qemuBootFlagDeduction`，[score.go:1235](../backend/cmd/sigmark/score.go#L1235)） | D |
+| **`DMI_FIRMWARE_TABLE`** | —（不走标签表） | `system.dmiIdentity` 非空且非 `none`——ARM 手机内核不注册 DMI 类，有表即非手机（`dmiIdentityIsGuest`，[score.go:1319](../backend/cmd/sigmark/score.go#L1319)） | D |
+| **`VIRTIO_DRIVER_LOADED`** | —（不走标签表） | `system.virtualModules` 非空且非 `none`——已加载驱动清单命中 virtio / goldfish / ranchu / qemu / vbox 前缀（`virtualModulesAreLoaded`，[score.go:1330](../backend/cmd/sigmark/score.go#L1330)） | D |
 
 **第四条是 `/4` 新增的，它和第三条的关系必须写清**：两条都走 `DECISIVE_VIRTUAL_BUILD` 这个 cap，但**互斥**——第三条（黑名单）命中时第四条不出手。原因不是省分，是**它们不是两个独立证据**：它们回答的是同一个问题「这是不是模拟器」，只是问的地方不同。第三条问设备自己（可被改写），第四条问设备有没有自相矛盾（改写成本高得多）。§13 F17 有实测。
+
+**第五、六、七条（`QEMU_BOOT_FLAG` / `DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED`）与前四条构成一个五通道阶梯**，全部 35 分、全部决定性、**全部互斥**：一台设备同时命中五条也只扣 35 分，不是 175 分。互斥由 `markerHit` 逐级传递实现（[score.go:1104](../backend/cmd/sigmark/score.go#L1104) / [:1115](../backend/cmd/sigmark/score.go#L1115) / [:1125](../backend/cmd/sigmark/score.go#L1125)）。
+
+**阶梯是按「对手成本」排的，不是按重要性**：
+
+| 位次 | 通道 | 擦除代价 |
+| --- | --- | --- |
+| 1 | `VIRTUAL_BUILD_MARKERS` | 改三行属性 |
+| 2 | `STRUCTURAL_VIRTUAL_EVIDENCE` | 擦 `/proc/cpuinfo` 读权限（贵，但不至于做不到） |
+| 3 | `QEMU_BOOT_FLAG` | 一条 `resetprop` |
+| 4 | **`DMI_FIRMWARE_TABLE`** | **改不了**：内核启动时注册 DMI 类，sysfs 属性无 write 回调 |
+| 5 | **`VIRTIO_DRIVER_LOADED`** | **改不了**：驱动是内建的，`rmmod` 报 `Function not implemented` |
+
+**越往后命中，对手付出的成本越高。** 到第 4/5 条，`setprop` / `resetprop` 这条路彻底断了——这是字段集 27 之前不存在的能力。实测原始输出见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §2.3 / §3.4。
+
+**一个必须点明的空档**：这两条新通道在归档的 30 份报告里**零命中**，因为前面的通道先说话了（R2 互斥）。它们的定罪路径目前只由 `score_firmware_test.go` 的 8 个测试锁住，**没有被任何一份真实报告验证过**。详见 §13.1 与 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §4.5.3。
+
+**`RESTRICTED` 与 `none` 不是一回事，混读会开一条一行洗白路径**：
+
+| 通道 | 真机读数 | 真机底层形态 | 能否为设备背书 |
+| --- | --- | --- | --- |
+| `DMI_FIRMWARE_TABLE` | `none`（`AVAILABLE`） | 三节点全 `ENOENT` | ✅ **能**——`none` 是有效阴性，能排除「这类」伪装 |
+| `VIRTIO_DRIVER_LOADED` | 空（`RESTRICTED` / errno 13） | 目录存在、`list()` 被 SELinux 拒 | ❌ **不能**——拒绝 ≠ 干净 |
+
+所以判据必须：**只认 `AVAILABLE`**（`availableParameter`，[score.go:1337](../backend/cmd/sigmark/score.go#L1337)）；DMI 的 `none` 当有效阴性参与判定（否则真机永远没有阴性样本，规则等于没被验证过）；`RESTRICTED` 记 gap 并进 `undetermined`，**永不当成「查过没问题」**。推论：`none` / `RESTRICTED` / `UNAVAILABLE` 三态在前端**不能渲染成同一个「—」**。
+
 
 ### 6.2 foreign-profile 的判定
 
@@ -1550,7 +1603,7 @@ v1 只读三个已归档字段：`system.bootCount`（字段集 20，[protocol.g
 - **事实**：上一轮声称「70 处行号引用全部逐行验证、无空行」，这一轮的抽查推翻了它——**6 处引用指向的不是所声称的东西**（GPU 通道指到 `cpu_core_set`、`not_observed` 指到 `profile_unset`、`foreignProfile` 指到一行注释等）。
 - **根因**：那次的验证脚本只检查「该行非空」，**没检查「该行是不是所声称的那个东西」**。空行检查能抓住最粗的漂移，抓不住「指向了同文件里另一条语句」这种更常见的错法。
 - **教训**：**非空 ≠ 对，存在 ≠ 正确**。这条对本项目有普遍性——它和 §7.1「读到了 ≠ 读懂了」、R10「没看 ≠ 干净」、`listNames`「读不到 ≠ 不存在」是同一类错误的四个层级（验证脚本 / 采集 / 打分 / 目录列举）。**每一次「我们检查过了」都必须追问：检查的是什么属性？那个属性足以支撑结论吗？**
-- **本文处理**：全文 **171 处**引用是**逐条打开目标行、确认它确实是所声称的函数/语句**之后才写的，不只看非空。本轮 `score.go` 又因新增两个函数整体后移（`usageSdkYears` 188→205、`usageAxis` 1013→1094、`agedImage` 1091→1172 等 30 余处），`hardware_facts.go` 也后移（`hardwareFactsLabel` 116→129、`foreignProfile` 292→322 等），已按**符号位置重新定位**而不是按偏移量加常数——偏移量在插入点跨过引用点时会算错。§14 第 20 项的通过条件已相应写严。
+- **本文处理**：全文现有 **230 处** `#L` 引用（四份文档合计 253 处）。**口径要写清**：本轮新增的 16 处是**逐条打开目标行、确认它确实是所声称的函数/语句**之后写的；其余沿用上一轮已核对的结果。本轮另外用脚本对**全部 253 处**做了机器校验——文件存在、行号在文件行数范围内、**且满足 0 处越界**。**「行号在范围内」不等于「标签说的是同一件事」**，那一条只能靠人逐条看，机器校验挡不住（这正是本条要记的病）。本轮 `score.go` 因新增三个函数再度整体后移（`structuralVirtualDeduction` 1133→1186、`availableParameter` 1305→1337、`usageAxis` 1094→1385 等），`SafeReader.kt` 也后移（`virtualDeviceModules` 309→333），全部按**符号位置重新定位**而不是按偏移量加常数——偏移量在插入点跨过引用点时会算错。§14 第 20 项的通过条件已相应写严。
 - **同一个病在同一轮里出现了五次**，五次都靠**换判据**才修好，一次也没靠「再检查一遍」：
   1. **行号只查非空** → 6 处指向同文件另一条语句。换成「该行是不是那个东西」。
   2. **洗白实验用了自带噪声的基线**（`score_redteam_overlay_test.go` 用 `pixel6Evidence()`）→ 得出「82/D，洗白无效」，**结论作废**：Pixel 6 自带 `FOREIGN_PROFILE`(30) 与 overlay 不一致(15)，那 82/D 跟洗白无关。换成「基线是否真的干净」。
@@ -1561,18 +1614,18 @@ v1 只读三个已归档字段：`system.bootCount`（字段集 20，[protocol.g
 - **第四条最隐蔽，第五条最普遍**：第四条的错误**没有外部症状**（长得和正确结果一模一样，只能从结果反推原因）；第五条的错**有症状但没人看**（每一处都在正文里明晃晃地错着，四轮都没人发现，因为所有人——包括验证脚本——只看 href）。**当一个实验的结果恰好符合预期时，最该问的是「这个结果有没有可能被别的东西决定」；当一处引用点得开时，最该问的是「读者看到的那个数字对了吗」。**
 
 - **因此定四条硬规矩**（前两条已写进 §14）：
-  1. **口径必须写在数字旁边**：写「**167 个顶层测试（含子测试共 237 个 `RUN` 行）**」，不写「237 个测试」。只写一个数字，下一个人无法判断它是哪种口径——第 3 次出错就是这么来的。
+  1. **口径必须写在数字旁边**：写「**196 个顶层测试（含子测试共 266 个 `RUN` 行）**」，不写「266 个测试」。只写一个数字，下一个人无法判断它是哪种口径——第 3 次出错就是这么来的。
   2. **测试数字必须来自一条可复现的命令，不是某次运行的记忆**。本文所有测试数字的口径固定为：
 
      ```
      go test -v -count=1 ./cmd/sigmark
      ```
 
-     **数 `--- PASS:` / `--- SKIP:` / `--- FAIL:` 行**（顶层测试，各自只出现一次），**不数 `=== RUN`**（含子测试，会多算）。本文当前口径：164 PASS + 3 SKIP = **167 个顶层测试**，`RUN` 行 237 个（167 顶层 + 70 子测试）。
+     **数 `--- PASS:` / `--- SKIP:` / `--- FAIL:` 行**（顶层测试，各自只出现一次），**不数 `=== RUN`**（含子测试，会多算）。本文当前口径：**193 PASS + 3 SKIP = 196 个顶层测试**，`RUN` 行 **266** 个（196 顶层 + 70 子测试）。
   3. **任何「对照实验」必须先证明对照组是干净的，再谈差异**。而且这个证明要写成测试里的**前置断言**，不能写在实验者的脑子里——第 4 次出错时，实验者本人是相信基线干净的。
   4. **改行号时必须同时改标签，并用脚本校验「标签 == href」**。人眼读的是方括号里的字，href 只是跳转目标——只对一半等于没对。
 
-- **为什么这条值得单列一节**：**测试数字是本文唯一会被别人直接引用、且不会被重新推导的东西**。规则写错了会有人算一遍，行号漂了会有人打开看，但「167 个测试」别人只会照抄。它错了，错误会原样传播下去，而且永远不会被发现。
+- **为什么这条值得单列一节**：**测试数字是本文唯一会被别人直接引用、且不会被重新推导的东西**。规则写错了会有人算一遍，行号漂了会有人打开看，但「196 个测试」别人只会照抄。它错了，错误会原样传播下去，而且永远不会被发现。
 
 ### F17 35 分的决定性规则被三行属性改写绕过 —— **已修（`sigmark-score/4` 的结构性证据）**
 
@@ -1800,7 +1853,7 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 
 | # | 未决项 | 断在哪一层 | 为什么这个优先级 |
 | --- | --- | --- | --- |
-| 1a | **`ro.boot.qemu` 已采（字段集 26），`ro.kernel.qemu` 仍未采；且打分规则还没读它** | **采集层已通，规则层未接**：`DeviceCollectors.kt:139` 有 `declaredProperty("bootQemu", "ro.boot.qemu", ...)`，`LanDetails.kt` 两个投影集合都含 `bootQemu`（第 14 行 / 第 30 行），`protocol.go:96` 白名单有 `{"system", "bootQemu", 26}`，`maxFields` 新增 `>= 26 → 260` 档（[protocol.go:578](../backend/cmd/sigmark/protocol.go#L578)）。**`ro.kernel.qemu` 仍然没有。** 三层登记缺第三层的一个旁证：`field_dictionary.go` 里 `bootQemu` **零命中**——白名单收它，词典没给它条目 | 雷神那份报告里 `ro.boot.qemu=1` 就在设备上，是最便宜的直接证据。**现在它进得来归档了，但没有任何判据读它**（`score.go` / `device_profile.go` / `hardware_facts.go` 对 `bootQemu` 零引用）。这是「字段到位、规则缺席」，和 1b 正好相反。**第一优先级：先加判据，再谈别的。** |
+| 1a | ~~**`ro.boot.qemu` 已采（字段集 26），打分规则还没读它**~~ → **已接上（`QEMU_BOOT_FLAG`）** | **采集层已通，规则层已接**：`DeviceCollectors.kt:139` 采集、`LanDetails.kt:14`/`:30` 投影、`protocol.go:96` 白名单、`qemuBootFlagDeduction` [score.go:1235](../backend/cmd/sigmark/score.go#L1235) 消费 | **本条已关闭**。仍然残留的只有两点，都不影响判据可用：①`ro.kernel.qemu` 仍未采（价值低，雷电自己清了它）；②`field_dictionary.go` 里 `bootQemu` 仍零命中——白名单收它，词典没给它条目。**保留原文是为了留档：从「字段到位、规则缺席」到「接上」正好隔了一轮，这中间没有任何自动化发现它。** |
 | 1b | **`Build.FINGERPRINT` 采了但没上传** | **投影 + 白名单层**：`DeviceCollectors.kt:108` 已经采到（key `fingerprint`），但 `LanDetails.kt` 的两个投影集合（`system` 组，第 14 行推送集 / 第 28 行本地集）**都没有 `fingerprint`**，`protocol.go` 的 `parameterKeys["system"]` **也没有**（`partitionField` 正则只放行 `partition_*`，没有旁路） | 这条比 1a 更值得记，因为**采集是对的、规则也没漏读，断在中间**。雷神那份报告 `brand=realme` 而四个 partition fingerprint 写 `Xiaomi/unicorn/unicorn`，这处现成的矛盾**在归档报告里根本不存在这个字段**——195 个 key 里 `fingerprint` 零命中。改法只动**投影和白名单**，不动采集器。 |
 | 2 | **SoC 注册表只有 6 条**（`gs101` / `mt6985` / `sm8550` / `sm8450` / `sm8250` / `sdm845`） | 打分层的**知识面**（不是链路断了） | 覆盖面短板。F18 已让未登记设备**自报缺口**，但四个通道仍然全是空的——修的是「漏了要说」，不是「不漏」。 |
 | 3 | **`FRESH_BOOT_ON_AGED_ROM` 在模拟器上误报 12 分** | 打分层的**判据**（`first_api_level=28` + `bootCount=1` 会命中 U2） | **一半已修（`/5`）**：虚拟化被独立通道确认时不再计这 12 分（§10.2.1）。**剩下的另一半仍在**：**真机**刚恢复出厂、或真机刷了老 ROM，同样形状仍然会被扣 12 分——那不是模拟器，`virtualEvidenceConfirmed` 返回 false，扣分照旧。缓解方案（`uptime < 3 天`）仍未实现。 |
@@ -1810,13 +1863,15 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | 7 | **`generic_board_platform` 可被单条 `setprop` 清除，结构性证据实际只有一条硬通道** | 打分层的**判据成本**（`ro.board.platform` 是普通属性，[DeviceCollectors.kt:129](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L129)） | **这是 F17 的真实剩余限制，不是已解决项。** 雷神实测 `setprop ro.board.platform test_probe` 一条命令改成功，软通道当场失效，35 分只剩 `cpu.cpuInfo` 一条撑着；两条都改则结构性证据归零（`TestRedteamFakingPlatformAloneIsCheap` 就是这个归零的断言）。要补硬通道，得找**属性之外**的来源（`/proc`、EGL 驱动串、构建产物），不是再找一个属性。 |
 | 8 | **凡以 `ro.*` 为输入的判据在第三方模拟器上都是软通道** | 打分层的**判据成本**（雷神实测：六项改写能力里**五项可写，唯一写不动的是 `/proc/cpuinfo`**） | **已全部实测，不再是推断。** `rom_verification` 的两个输入确认都是软通道：`environment.verityMode` ← `ro.boot.veritymode`（原值空 → `setprop` 成 `enforcing`）、`environment.buildDebuggable` ← `ro.debuggable`（原值 `0` → `setprop` 成 `1`），两条都改成功。同样受影响的还有 `selinux_permissive` 的属性来源。**这条不要求立刻改规则，要求的是不再把「读属性」写成「检测」。** 逐条命令与原始输出见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §3.2b 与 §3.6（本文不复述数据，只引结论）。 |
 | 9 | **`-writable-system` 持久化验证：技术阻塞，已放弃** | **验证路线**（不是代码问题） | `adb remount` 返回 `Now reboot your device for settings to take effect`，但 `adb reboot` 在 emulator 37.3.10 无快照无头配置下让设备**永久 offline**；`-wipe-data` 后 adb 鉴权重置同样卡 offline。**重试 6 次，用户叫停 AVD 路线。** 结论是「这条路当前走不通」，不是「没试」。 |
-| 10 | **arm64-v8a 在 x86 宿主的速度：未测** | **验证路线** | 镜像下载已取消，所以连速度数据都没有。它影响的是「用 arm64 AVD 做真机近似」这条路线可不可行，不影响现有规则。 |
+| 10 | ~~**arm64-v8a 在 x86 宿主的速度：未测**~~ → **已实测：硬性不支持** | **验证路线已穷尽**（不是「没试」） | 已下载 `system-images;android-30;google_apis;arm64-v8a`（3.0 GB，镜像完整）并启动，5 秒内 `FATAL`：`Avd's CPU Architecture 'arm64' is not supported by the QEMU2 emulator on x86_64 host.` QEMU2 在 x86_64 宿主上没有 ARM 转译层（只有 Apple Silicon 宿主有）。**「arm64 模拟器启动速度」这个指标在本机不可能有数字**，不是工作量问题。实测原文见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §6.2。 |
 | 11 | **其它虚拟化平台属性：未测**（Android-x86 / Bliss / Waydroid / redroid） | **样本面** | 目前只有 **AOSP AVD 与雷神两类样本**。这两类都属于「Android 官方/商业模拟器」，而 redroid / Waydroid 是**容器方案**，属性面完全不同——现有实测规律不能外推。 |
 | 12 | **老 API 镜像：已完成**（android-30） | **已验证，非未决** | 结论：Google 官方重发的老 API 镜像天然构成「**老设备 + 新镜像**」，U2（`FRESH_BOOT_ON_AGED_ROM`）的触发条件在官方镜像上**自动成立**。这是**误报面**，不是攻击证据——真机刷老 ROM 也会命中。保留在此只为让清单完整，不需要再动。 |
-| 13 | **前端版本常量还停在 `sigmark-score/4`** | **前端契约层**（[score-view.ts:78](../backend/web/src/score-view.ts#L78) 的 `export const scoreVersion = 'sigmark-score/4'`） | 后端已出版 `/5`，前端只认得 `/4`。按 §8.4 的降级规则，**每一份新报告都会走「未知版本」路径**：不上色（`tone` 强制 `?`）、`versionWarning` 置顶。**数据不丢**（`band` 与 `value` 原样透出），但整个打分面板的视觉结论失效。20 个 Web 测试仍然全绿，因为它们**引用的是同一个常量**——常量改错时两边一起错，测试永远发现不了。这正是 §13 F16 第 3 条「自洽 ≠ 干净」的又一次复发：**测试与实现共用同一个错误常量时，测试证明的只是自洽。** 修法：把常量改成 `/5`，并加一条「常量必须等于后端 `scoreVersion`」的跨语言断言（或从 golden 文件读）。**本轮不在范围内，未改代码。** |
-| 14 | **`score.go` / `score_ldplayer_test.go` 注释里的 `82.75` 对不上任何样本** | **注释层**（代码逻辑正确，只有注释数字错） | `score.go` 的 `/5` 版本历史注释与 `score_ldplayer_test.go:134` 都写「三轴可见分 82.75 vs 71」。实测应为 **82.5**（雷电：`(40×100 + 35×50 + 25×100)/100`），而仿真器基准样本是 **87.75 vs 80**。**两条注释都没有任何测试断言**，所以永远不会红。这正是 §13 F16 第 3 条「有数字 ≠ 有口径」的复发：**注释里的数字和文档里的数字一样，没人复算就一定会漂。** 修法：把这两个数字改成「由样本自己算出来」，或直接删掉具体数字只留公式。**本轮只改文档、未改代码。** |
+| 13 | ~~**前端版本常量还停在 `sigmark-score/4`**~~ → **已修（现在是 `/5`）** | **前端契约层**（[score-view.ts:84](../backend/web/src/score-view.ts#L84) 的 `export const scoreVersion = 'sigmark-score/5'`） | **本条已关闭。** 保留原文是因为它记的教训仍然有效：当时后端出版 `/5`、前端只认 `/4`，每一份新报告都走「未知版本」路径（不上色、`versionWarning` 置顶），而 **20 个 Web 测试仍然全绿**——因为它们引用的是同一个常量，**常量改错时两边一起错**。这是 §13 F16 第 3 条「自洽 ≠ 干净」的复发。**现在两端一致，但「测试与实现共用同一个错误常量」这个结构性风险没有消除**；真正的修法是加一条「常量必须等于后端 `scoreVersion`」的跨语言断言（或从 golden 文件读）。 |
+| 14 | ~~**`score.go` / `score_ldplayer_test.go` 注释里的 `82.75` 对不上任何样本**~~ → **已修：两个数字都改对了** | **注释层**（代码逻辑一直正确，只有注释数字错） | **本条已关闭，逐条复核过：**`score.go:515` 现在写的是 `(40×100 + 35×65 + 25×100)/100 = 87.75`——这个**是对的**（android-34 AVD 黄金样本：declaration 轴 `score=null` 被 R7 排除，behavior 65、usage 100，加权 `(35×65 + 25×100)/60 = 79.6 → 80`，而 87.75 是「假装 declaration 也是 100」的错误算法，注释正是在举这个反例）。`score_ldplayer_test.go:138` 现在写的是 `82.5 vs 71`——**也是对的**（`(40×100 + 35×50 + 25×100)/100 = 82.5`，同样是错误算法，用来对比真实值 71）。**两个数字都复算过，都能对上。** 保留原文是因为它记的教训仍然有效：这两处**没有任何测试断言**，所以改错了也不会红；「注释里的数字和文档里的数字一样，没人复算就一定会漂」。 |
+| 15 | **两条内核级通道（`DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED`）在真实数据上零命中** | **验证面**（规则在、测试在、字段也采到了，缺的是「只有一个命中样本」） | 归档 30 份报告里这两条 code **一次都没出现过**。不是没生效，是**排在前面的通道先说话了**（R2 互斥）：雷电 `94d2f360` 被 `STRUCTURAL_VIRTUAL_EVIDENCE` 抢先，Pixel 6 `1c9526f4` 是真机（DMI=`none`、模块=`RESTRICTED`）。**所以这两条的定罪路径目前只由 `score_firmware_test.go` 的 8 个测试锁住，没有一份真实报告验证过。** 要补，需要一台「属性全擦、只留内核证据」的模拟器现场采集——雷电上造得出来（属性全能改，见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §3），本轮没做。详见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §5。 |
+| 16 | **MI 8 没有字段集 27 报告** | **样本面** | 它最新一份是字段集 26 的 `dd334a08`，其中没有 `system.dmiIdentity` / `system.virtualModules`。所以字段集 27 只有**两台**设备的 App 口径数据（雷电 + Pixel 6），第三台缺失。**不能用 `run-as` 的 adb 观测去补这一格**——那违反视角铁律（见本文文首）。 |
+| 17 | **真机 `/sys/module` 被拒的确切原因未定位** | **判据解释层** | 只知道结果是 `RESTRICTED` / `ACCESS_DENIED` / errno 13，没定位到具体是 SELinux 策略的哪一条（`shell` 域能读、`untrusted_app` 域不能）。**这影响「把 `RESTRICTED` 当 gap」这个决定的可解释性**：如果未来某版 Android 收紧到连干净真机都读不到，这条通道的单向性会更明显；反之如果一个 OTA 放宽了，就得重新评估。 |
 
-**平台覆盖与改写能力的完整实测台账**（命令 + 原始输出）不在本文，见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md)：它记录了雷神 LDPlayer 9 的属性改写能力、`/proc/cpuinfo` 不可写证据、平台覆盖现状与复现步骤。本文只引用它的结论，不重复它的数据。
 
 **这张表本身也有一个方法论要求**：每一项都要写清「**断在哪一层**」和「为什么是这个优先级」。只写「待办：改进 SoC 覆盖」是没用的——它既不能验收，也不能排序。**本轮新增了「断在哪一层」这一列，因为 1a 和 1b 证明了「同一个字段缺失」可以来自三个完全不同的地方。**
 
@@ -1883,13 +1938,17 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | 41 | 未登记 SoC 必须点名被跳过的通道 | SoC 有声明但不在注册表时，四个通道（`cpu_core_set` / `gpu_family` / `cpu_capacity` / `cma_total`）必须各留一条 `unregistered_soc:<channel>`；**聚合 state 不得改变**（仍 `not_observed`——点名省略是审计改进，不是新判决）；**已登记 SoC 不得出现任何 `unregistered_soc:`**。✅ `score_redteam_unregistered_test.go` 的 `NamesTheChannelsItSkipped` + `KeepsTheAggregateState` + `RegisteredSocPublishesNoUnregisteredBasis`（§13 F18） |
 | 42 | gap 标记不得进入 30 分计价 | `nonOverlayBasis` 必须排除 `unregistered_soc:` 前缀，**同时真实冲突（如 `ram_dispersion`）必须仍然被计价**——排除过宽会把真的矛盾也一起免掉。两个方向都要验。✅ `TestRedteamUnregisteredSocDoesNotPayTheChannelConflictPrice`（§13 F18） |
 | 43 | 「没声明 SoC」≠「未登记 SoC」 | `known == false` 混了两种情况，只有「**有声明但注册表不认识**」才打 gap 标记；老报告没这个字段时不得打标记，否则把「这份报告没存」误报成「我们试过但失败了」。✅ `socDeclared`（[hardware_facts.go:112](../backend/cmd/sigmark/hardware_facts.go#L112)）与 `!known && socDeclared(read)` 的合取（[hardware_facts.go:190](../backend/cmd/sigmark/hardware_facts.go#L190)） |
-| 44 | 采集字段必须三层同时登记 | 任何要进归档的采集字段，**三层缺一即视为未落地**：① Android 采集侧（`DeviceCollectors.kt` / `SecurityObservations.kt` 有该 key）；② 投影（`LanDetails.kt` 的 `system` 组集合）；③ Go 白名单（`protocol.go` 的 `parameterKeys`）。**「采了但没上传」和「没采」在归档层完全一样**，不逐层验就会把「投影漏配」误判成「规则漏读」。反例：`Build.FINGERPRINT` 有第 ① 层、缺 ②③ 层，195 个归档 key 里 `fingerprint` 零命中（§13.1 第 1b 项） |
+| 44 | 采集字段必须**四层**同时登记 | 任何要进归档的采集字段，**缺一层即视为未落地**：① Android 采集侧（`DeviceCollectors.kt` / `SecurityObservations.kt` 有该 key）；② 投影（`LanDetails.kt` 的 `system` 组集合）；③ Go 白名单（`protocol.go` 的 `parameterKeys`）；④ **sysfs 路径登记**（`sysfsFields`，[configuration_evidence.go:123](../backend/cmd/sigmark/configuration_evidence.go#L123)）——任何可能返回带 `errno` 的 `RESTRICTED` 行的字段都必须有。**「采了但没上传」和「没采」在归档层完全一样**，不逐层验就会把「投影漏配」误判成「规则漏读」。两个反例：`Build.FINGERPRINT` 有第 ① 层、缺 ②③ 层，195 个归档 key 里 `fingerprint` 零命中（§13.1 第 1b 项）；`system.virtualModules` 缺第 ④ 层，导致 Pixel 6 的上传**整包被 400 拒收**且 App 误报成「设备时钟不对」（字段集 27 上线故障，`protocol_payload27_test.go` 锁住） |
 | 45 | 结构性证据的成本标签必须诚实 | 描述两条通道时**不得**把 `generic_board_platform` 写成「构建产物 / 改它要动内核」——它是 `ro.board.platform` 属性（[DeviceCollectors.kt:129](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L129)），一条 `setprop` 即可清除。**文档与代码注释里的成本描述必须与「数据从哪来」一致**（属性 / `/proc` / 构建产物），并写明规则真实强度是**一条硬通道 + 一条软通道**。✅ `TestRedteamFakingPlatformAloneIsCheap`（一条改写清掉软通道、两条都改则归零）+ `TestRedteamCpuInfoSurvivesPlatformRewrite`（`boardPlatform` 取 `pineapple`/`gs101`/`sdm845`/`mt6985` 时任取，`cpuInfo` 独立成立）（§13 F17 成本更正、§13.1 第 7 项） |
 | 46 | 决定性命中不得吞掉 `value` | `band` 已被决定性 cap 钉在 D 时，`value` **必须出版**（排序键，§13 F5）。抑制条件是 `declarationBlind && !out.Decisive`，**不是**裸的 `declarationBlind`。✅ `TestScoreDecisiveKeepsItsValueWhenTheDeclarationAxisIsBlind`（§4 R10、§13 F19-a） |
 | 47 | R8 与 `weights == 0` 必须**仍然**吞掉 `value` | 第 46 项不得被读成「决定性命中总给数字」。总体 coverage < 地板时，**即使决定性**也 `value = null`——那里「没有数字」本身就是结论。✅ `TestScoreDecisiveStillWithholdsTheNumberUnderTheCoverageFloor`（反向断言，与第 46 项成对） |
 | 48 | 文档必须可复算 | 把 `axes[]` 里有 `score` 的轴按权重加总、除以这些轴权重之和，**必须等于 `value`**。因此被 R7 排除的轴必须出版 `score = null`；`finalizeScoreAxis` 必须在所有 append 之后调用。✅ `recomputeValue`（[score_test.go:100](../backend/cmd/sigmark/score_test.go#L100)）在雷电与仿真器样本上双向断言（§5.6、§8.3.1、§13 F19-c） |
 | 49 | 虚拟设备不重复计费 | `FRESH_BOOT_ON_AGED_ROM` 在虚拟化被独立通道确认时**不计分**，但 `decided` 仍 1、usage `coverage` 仍 1.00、`undetermined` 不变。**抑制定价，不抑制可判性。** ✅ `TestUsageFreshBootStillFiresOnRealHardware`（**真机必须照扣**，用与雷电完全相同的 usage 读数）+ 雷电样本断言 usage 轴 100（§10.2.1、§13 F19-b） |
 | 50 | 测试样本必须包含攻击样本 | 任何「只在模拟器/异常数据上出现」的缺陷，真机黄金文件**永远抓不到**——它走不到那段代码。回归集必须含至少一份红队实测样本（雷电 / AVD），并且该样本的每个数字都要来自归档而不是构造。反例：`finalizeScoreAxis` 顺序错误在 Pixel 6 与 MI 8 上全绿（§8.3.1、§13 F19-c） |
+| 51 | 五条虚拟化通道必须互斥 | 一台设备同时命中 `VIRTUAL_BUILD_MARKERS` / `STRUCTURAL_VIRTUAL_EVIDENCE` / `QEMU_BOOT_FLAG` / `DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED` 中的多条时，behavior 轴**只能有一条 35 分扣分**，不是 35×N。锁点：`score_firmware_test.go` 的 `TestFirmwareChannelsYieldToEveryOtherChannel` / `TestFirmwareChannelsYieldToTheBootFlag`、`score_qemu_flag_test.go` 的 `TestQemuBootFlagYieldsToOneCauseOneDeduction` / `TestQemuBootFlagYieldsToTheBlocklistMarker` |
+| 52 | `RESTRICTED` 永不当「干净」 | `DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED` 的输入**必须是 `AVAILABLE`**；`RESTRICTED`（列出被拒）只能进 `undetermined`，**不得**产生「查过没问题」的结论。反例风险：把 `RESTRICTED` 当 `none` 读，等于给攻击者留一行洗白路径（让 App 列不出目录即可）。锁点：`TestFirmwareChannelsTreatRestrictedAsAGap` |
+| 53 | DMI 的 `none` 必须是有效阴性 | `dmiIdentity = none` 要标 `AVAILABLE` 并参与判定（结论是「不扣分 + 这类伪装被排除」），**不得**标成 `UNAVAILABLE`/gap——否则真机永远没有阴性样本，这条规则等于没被验证过。锁点：`TestDmiIdentityNoneIsAnAvailableReading`、`TestFirmwareChannelsAreSilentOnAHandset` |
+| 54 | 新增 sysfs 字段必须登记路径 | 任何带 `errno` 的 `RESTRICTED` 行，其字段必须已在 `sysfsFields` 里（[configuration_evidence.go:123](../backend/cmd/sigmark/configuration_evidence.go#L123)）。漏登记的症状不是「字段丢失」，而是**整包被 400 拒收**，且 App 会把原因误报成「设备时钟不对」（字段集 27 上线时的真实故障）。锁点：`protocol_payload27_test.go` 的 `TestDeniedModuleListingNeedsItsErrnoPathRegistered` |
 
 ---
 
@@ -1912,9 +1971,13 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | **`/5` 新增：虚拟化是否已被确认** | `virtualEvidenceConfirmed` [score.go:1103](../backend/cmd/sigmark/score.go#L1103)（黑名单标签 **或** 结构通道，任一为真）；它复用 `structuralVirtualRead` [score.go:1113](../backend/cmd/sigmark/score.go#L1113)——与扣分通道**共用同一个读数函数**，不另造第二个定义；消费点 [score.go:1287](../backend/cmd/sigmark/score.go#L1287)（`&& !virtualized`）。见 §10.2.1、§13 F19-b |
 | **`/5` 新增：轴分必须在所有 append 之后定稿** | `finalizeScoreAxis` [score.go:706](../backend/cmd/sigmark/score.go#L706)；调用点 [score.go:958](../backend/cmd/sigmark/score.go#L958)（declaration）、[:1092](../backend/cmd/sigmark/score.go#L1092)（**behavior，已移到结构通道 append 之后**）、[:1315](../backend/cmd/sigmark/score.go#L1315)（usage）。见 §8.3.1、§13 F19-c |
 | **`/5` 新增：雷电实测 fixture 与可复算断言** | `score_ldplayer_test.go`（462 行，全部数字取自归档报告 `6642e350`）：`TestScoreDecisiveKeepsItsValueWhenTheDeclarationAxisIsBlind` [:135](../backend/cmd/sigmark/score_ldplayer_test.go#L135)（`value == 71` 且 `recomputeValue` 一致）、`TestScoreDecisiveStillWithholdsTheNumberUnderTheCoverageFloor` [:173](../backend/cmd/sigmark/score_ldplayer_test.go#L173)（反向：R8 仍吞数字）、`TestUsageFreshBootStillFiresOnRealHardware` [:316](../backend/cmd/sigmark/score_ldplayer_test.go#L316)（真机照扣 12 分） |
-| **结构性证据的计分与互斥** | `structuralVirtualPoints = 35` [score.go:179](../backend/cmd/sigmark/score.go#L179)；`structuralVirtualDeduction` [score.go:1133](../backend/cmd/sigmark/score.go#L1133)（`markerHit` 早退 = 与黑名单互斥）；挂 cap 的调用点 [score.go:1069](../backend/cmd/sigmark/score.go#L1069)；detail 拼装 [:1151](../backend/cmd/sigmark/score.go#L1151)；见 §13 F17 |
+| **结构性证据的计分与互斥** | `structuralVirtualPoints = 35` [score.go:179](../backend/cmd/sigmark/score.go#L179)；`structuralVirtualDeduction` [score.go:1186](../backend/cmd/sigmark/score.go#L1186)（`markerHit` 早退 = 与黑名单互斥）；挂 cap 的调用点 [score.go:1104](../backend/cmd/sigmark/score.go#L1104)；见 §13 F17 |
+| **`QEMU_BOOT_FLAG`（字段集 26）** | `qemuBootFlagPoints = 35` [score.go:190](../backend/cmd/sigmark/score.go#L190)；`qemuBootFlagDeduction` [score.go:1235](../backend/cmd/sigmark/score.go#L1235)（只认 `AVAILABLE` 且严格等于 `"1"`；`"0"` 是「bootloader 声称不是 QEMU」，未识别值不产生证据）；调用点 [score.go:1115](../backend/cmd/sigmark/score.go#L1115) |
+| **`DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED`（字段集 27）** | `firmwareVirtualPoints = 35` [score.go:195](../backend/cmd/sigmark/score.go#L195)；`firmwareVirtualDeductions` [score.go:1277](../backend/cmd/sigmark/score.go#L1277)（命中第一条即 `break`，[score.go:1310](../backend/cmd/sigmark/score.go#L1310)）；判定谓词 `dmiIdentityIsGuest` [score.go:1319](../backend/cmd/sigmark/score.go#L1319)、`virtualModulesAreLoaded` [score.go:1330](../backend/cmd/sigmark/score.go#L1330)；`availableParameter`（只认 `AVAILABLE`，`RESTRICTED` 记 gap）[score.go:1337](../backend/cmd/sigmark/score.go#L1337)；调用点 [score.go:1125](../backend/cmd/sigmark/score.go#L1125) |
+| **两个新字段的三层登记** | ① 采集：[DeviceCollectors.kt:145](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L145)（`dmiIdentity`）、[:146](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L146)（`virtualModules`）；读取器 [SafeReader.kt:279](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L279) / [:333](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L333)（前缀表 [:68](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L68)）；② 投影：[LanDetails.kt:30](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L30)；③ 白名单：[protocol.go:97](../backend/cmd/sigmark/protocol.go#L97)；**④ sysfs 路径登记**：[configuration_evidence.go:141](../backend/cmd/sigmark/configuration_evidence.go#L141) / [:147](../backend/cmd/sigmark/configuration_evidence.go#L147)——**没有第 ④ 层，真机的 `RESTRICTED`+`errno` 行会让整包被 400 拒收**（`protocol_payload27_test.go` 锁住） |
+| **虚拟化平台实测台账（外部文档）** | [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md)：五条通道矩阵（§4.5）、雷神属性改写能力（`ro.*` / `persist.*` / `/data` 能改，`/proc/cpuinfo` 不能）、内核级通道改动不动的实测（§4.5.4）、平台覆盖现状与复现步骤。本文只引用其结论，不重复其数据；见 §13.1 第 7–12、15 项 |
+| **固件级通道专文（外部文档）** | [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md)：`DMI_FIRMWARE_TABLE` 与 `VIRTIO_DRIVER_LOADED` 的机制、三设备原始输出、「DMI 双向 / virtio 单向」不对称及其判据约束。见 §6.1、§13.1 第 15–17 项 |
 | **结构性证据的成本不对称（两条通道的真实强度）** | [score_redteam_emulator_test.go:159](../backend/cmd/sigmark/score_redteam_emulator_test.go#L159)（`TestRedteamFakingPlatformAloneIsCheap`：一条改写清掉软通道，两条都改则归零）、[:180](../backend/cmd/sigmark/score_redteam_emulator_test.go#L180)（`TestRedteamCpuInfoSurvivesPlatformRewrite`：`boardPlatform` 任取 `pineapple`/`gs101`/`sdm845`/`mt6985`，`cpuInfo` 独立成立）；见 §13 F17「成本更正」、§14 第 45 项 |
-| **虚拟化平台实测台账（外部文档）** | [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md)：雷神 LDPlayer 9 的属性改写能力（`ro.*` / `persist.*` / `/data` 能改，`/proc/cpuinfo` 不能）、`/proc` 不可写的原始输出、平台覆盖现状与复现步骤。本文只引用其结论，不重复其数据；见 §13.1 第 7–12 项 |
 | 身份三对读数、适用对、比较 | [identity_consistency.go:7](../backend/cmd/sigmark/identity_consistency.go#L7)（`appIdentityPairs`）、[:37](../backend/cmd/sigmark/identity_consistency.go#L37)（`compareAppIdentity`） |
 | **一侧身份不对称的判定** | [identity_consistency.go:70](../backend/cmd/sigmark/identity_consistency.go#L70)（`oneSidedIdentity`）；跳过条件在 [:75](../backend/cmd/sigmark/identity_consistency.go#L75)（`NOT_ARCHIVED`）与 [:84](../backend/cmd/sigmark/identity_consistency.go#L84)（非 `AVAILABLE`）；两侧都空在 [:89](../backend/cmd/sigmark/identity_consistency.go#L89) |
 | **不对称证据行与文案** | [device_profile.go:259](../backend/cmd/sigmark/device_profile.go#L259)（消费点）、[:266](../backend/cmd/sigmark/device_profile.go#L266)（`identity_asymmetry` 行）；[score.go:1004](../backend/cmd/sigmark/score.go#L1004)（`identityAsymmetryDetail`）、[:892](../backend/cmd/sigmark/score.go#L892)（决定性命中时替换 `detail`） |
@@ -1923,7 +1986,7 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | `bootCount` 语义与重置 | [SecurityObservations.kt:50](../app/src/main/java/com/sigmark/app/collector/SecurityObservations.kt#L50) |
 | `partitionBuildDates` / `initialSdk` | [SecurityObservations.kt:118](../app/src/main/java/com/sigmark/app/collector/SecurityObservations.kt#L118)、[:43](../app/src/main/java/com/sigmark/app/collector/SecurityObservations.kt#L43) |
 | 字段集与值类型 | [protocol.go:87](../backend/cmd/sigmark/protocol.go#L87)、[field_dictionary.go:70](../backend/cmd/sigmark/field_dictionary.go#L70) |
-| **采集字段的三层登记（§14 第 44 项）** | ① Android 采集：[DeviceCollectors.kt:108](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L108)（`Build.FINGERPRINT`，**已采**）；② 投影：[LanDetails.kt:14](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L14)（`system` 组推送集，**缺 `fingerprint`**）、[:30](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L30)（本地集，同样缺）；③ Go 白名单：[protocol.go:34](../backend/cmd/sigmark/protocol.go#L34)（`parameterKeys["system"]`，**缺 `fingerprint`**）。`partitionField` 正则只放行 `partition_*`（[protocol.go:109](../backend/cmd/sigmark/protocol.go#L109)），无旁路。见 §13.1 第 1b 项 |
+| **采集字段的四层登记（§14 第 44 项）** | 以 `Build.FINGERPRINT` 为反面样本：① Android 采集：[DeviceCollectors.kt:108](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L108)（**已采**）；② 投影：[LanDetails.kt:14](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L14)（`system` 组推送集，**缺 `fingerprint`**）、[:30](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L30)（本地集，同样缺）；③ Go 白名单：[protocol.go:34](../backend/cmd/sigmark/protocol.go#L34)（`parameterKeys["system"]`，**缺 `fingerprint`**）。`partitionField` 正则只放行 `partition_*`（[protocol.go:109](../backend/cmd/sigmark/protocol.go#L109)），无旁路。**第 ④ 层 `sysfsFields`**（[configuration_evidence.go:123](../backend/cmd/sigmark/configuration_evidence.go#L123)）是字段集 27 补的：`dmiIdentity` / `virtualModules` 都要登记，否则真机的 `RESTRICTED`+`errno` 行会让整包被拒（[:141](../backend/cmd/sigmark/configuration_evidence.go#L141) / [:147](../backend/cmd/sigmark/configuration_evidence.go#L147)）。见 §13.1 第 1b 项 |
 | 报告顶层 `coverage`（字段覆盖） | [protocol.go:501](../backend/cmd/sigmark/protocol.go#L501) |
 | 打分版本常量 `sigmark-score/5` | [score.go:67](../backend/cmd/sigmark/score.go#L67)（含 `/1` → `/2` → `/3` → `/4` → `/5` 的版本历史注释，L24–L66） |
 | R10 两层形态 | [score.go:433](../backend/cmd/sigmark/score.go#L433)（`axisBlind` 循环）、[:464](../backend/cmd/sigmark/score.go#L464)（`declarationBlind` 循环）、[:470](../backend/cmd/sigmark/score.go#L470)（声明轴盲 → 不出版数字）、[:532](../backend/cmd/sigmark/score.go#L532)（窄形态：`bandA && axisBlind != ""` → B） |

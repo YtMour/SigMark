@@ -238,6 +238,46 @@ $ adb -s <serial-custom> shell "run-as com.sigmark.app ls /sys/module | grep -i 
 （无输出）
 ```
 
+#### 2.2.1 实施时发现的修正：真机不是「零命中」，是「列不出」
+
+**本节是 2.2 的更正，实施阶段实测推翻了原表述。**
+
+原表述「Pixel 6 / MI 8 → 零命中」把两种完全不同的情况混为一谈。分开测之后：
+
+```text
+$ adb -s <serial-custom> shell "run-as com.sigmark.app sh -c 'test -d /sys/module && echo DIR_OK'"
+DIR_OK
+
+$ adb -s <serial-custom> shell "run-as com.sigmark.app ls /sys/module"
+ls: /sys/module: Permission denied
+
+（MI 8 完全相同）
+```
+
+**`test -d` 成功，`ls` 被拒。** 也就是说真机上这个目录**存在但不可列举**，`grep` 拿不到输入所以「无输出」——这与「列举成功且没有 virtio」是两件不同的事。
+
+| 设备 | `stat("/sys/module")` | `list()` | 正确读数 |
+| --- | --- | --- | --- |
+| 雷电 | 成功 | 成功，87 项含 5 项 virtio | `AVAILABLE` + 命中 |
+| Pixel 6 | 成功 | **EACCES** | **`RESTRICTED`** |
+| MI 8 | 成功 | **EACCES** | **`RESTRICTED`** |
+
+**为什么这条区别是决定性的**：如果实现把 `EACCES` 塌缩成「没有 virtio」，就会把「读不到」报告成「没问题」——伪装检测里最不能犯的错。实现必须让两者保持可区分：
+
+- `none` = 列举成功，无命中 → 真机（但本机实测拿不到这个值）
+- `RESTRICTED` = 列举被拒 → 缺口，**不是**清白证明
+
+`SafeReader.listNames` 原本就做了这个区分（先 `Os.stat` 再 `File.list()`，`list()` 返回 null 即 `ACCESS_DENIED`），本轮实现直接复用了它，没有新写一份。
+
+**由此得到的通道性质不对称**（这是本节最重要的结论）：
+
+| 通道 | 真机读数 | 模拟器读数 | 能证明清白吗 |
+| --- | --- | --- | --- |
+| `system.dmiIdentity` | `none`（三节点全 ENOENT） | `VirtualBox,innotek GmbH,VirtualBox` | **能**，双向 |
+| `system.virtualModules` | `RESTRICTED`（EACCES） | `virtio_blk,virtio_gpu,...` | **不能**，单向 |
+
+所以 **virtio 只能定罪，不能背书干净**。只有 DMI 是双向通道。这个限制已写进 `score.go` 的 `firmwareVirtualDeductions` 注释与 `TestFirmwareChannelsTreatRestrictedAsAGap`。
+
 ### 2.3 `/proc/cpuinfo` 的 `flags` 里 `hypervisor` —— **建议加，但必须带护栏**
 
 | 项 | 内容 |

@@ -57,6 +57,14 @@ internal object SafeReader {
     // Fixed prefix plus a bounded core index; never taken from a caller-supplied path.
     private const val cpuCapacityBase = "/sys/devices/system/cpu"
 
+    // The OPP ladder lives under the same fixed prefix. Only cluster leaders are read, and the
+    // index list is a constant, so no caller can steer the path.
+    private const val cpuFreqBase = "/sys/devices/system/cpu"
+    private val cpuFreqClusters = listOf(0, 4, 7)
+    private const val freqTableMaxBytes = 512
+    private const val freqTableSource =
+        "$cpuFreqBase/cpu{N}/cpufreq/scaling_available_frequencies"
+
     // Fixed roots only. DMI lives under /sys/class/dmi on x86 guests and does not exist at
     // all on ARM handsets; /sys/module is present on both, so only its *listing* is evidence.
     private const val dmiBase = "/sys/class/dmi"
@@ -235,6 +243,68 @@ internal object SafeReader {
                 if (capacity != null && capacity > 0) seen += capacity
             }
             if (seen.isEmpty()) null else seen.joinToString("/")
+        }
+    }
+
+    // The OPP ladder is the kernel's own frequency table, written from the device tree at
+    // boot. Unlike ro.board.platform it cannot be rewritten with setprop: forging it means
+    // editing the DTB or intercepting the read. The nodes are -r--r--r-- on every shipping
+    // handset, which is what makes a denial here a signal rather than a nuisance.
+    //
+    // Only cluster leaders are read (cpu0, cpu4, cpu7) because every core in a cluster shares
+    // one policy and therefore one table. Each block keeps the four lowest frequencies plus
+    // the peak: the low end is fixed by the DTB's OPP nodes and differs sharply between SoCs,
+    // while the peak alone is a round number several chips share.
+    //
+    // Three outcomes, and they must not be collapsed:
+    //   - no cluster answers at all with ENOENT -> UNAVAILABLE (this kernel exposes no table)
+    //   - some clusters answer -> AVAILABLE, with the refusal named in detail
+    //   - nothing answers and at least one was denied -> RESTRICTED, never "nothing there"
+    fun cpuFreqTable(): ReadResult<String> = bounded(freqTableSource, fileTimeoutMs) {
+        val blocks = mutableListOf<String>()
+        val denials = mutableListOf<ReadResult<String>>()
+        for (index in cpuFreqClusters) {
+            val path = "$cpuFreqBase/cpu$index/cpufreq/scaling_available_frequencies"
+            val fd = try {
+                Os.open(path, openFlags(), 0)
+            } catch (e: ErrnoException) {
+                // A missing cluster is ordinary: a 4-core device has no cpu4 or cpu7. Only a
+                // refusal to open an existing node is evidence, so ENOENT/ENODEV stay silent.
+                if (e.errno != OsConstants.ENOENT && e.errno != OsConstants.ENODEV) {
+                    denials += errnoResult(path, e.errno, OsConstants.EACCES,
+                        OsConstants.EPERM, OsConstants.ENOENT, OsConstants.ENODEV)
+                }
+                continue
+            }
+            val raw = try {
+                val buffer = ByteArray(freqTableMaxBytes)
+                val n = Os.read(fd, buffer, 0, buffer.size)
+                if (n <= 0) "" else String(buffer, 0, n, Charsets.UTF_8)
+            } finally { Os.close(fd) }
+            compressFreqBlock(raw)?.let { blocks += it }
+        }
+        when {
+            // A partial ladder is still a ladder, but the refusal has to be visible in the
+            // detail: silently reporting two clusters out of three would look like a
+            // different SoC rather than like a device that hid one cluster.
+            blocks.isNotEmpty() -> read(freqTableSource, detail = buildString {
+                append("读取 cpu0/cpu4/cpu7 三簇的 scaling_available_frequencies，")
+                append("每簇保留前 4 个最小频率与最大值；由内核按设备树 OPP 节点生成，setprop 改不动。")
+                if (denials.isNotEmpty()) {
+                    append("其中 ")
+                    append(denials.joinToString("；") {
+                        "${it.source}: ${it.reason?.name ?: it.status.name}" +
+                            (it.errno?.let { code -> " errno=$code" }.orEmpty())
+                    })
+                    append("，未计入。")
+                }
+            }) { blocks.joinToString(";") }
+            // Nothing readable and something refused: this is a denial, not an absent node.
+            // Reporting UNAVAILABLE here would turn "the device would not say" into "the
+            // kernel has no table", which are opposite statements.
+            denials.isNotEmpty() -> denials.first()
+            else -> missing(freqTableSource, ReadReason.NODE_MISSING,
+                "本机内核未暴露 scaling_available_frequencies，可能内核未启用 cpufreq。")
         }
     }
 
@@ -426,6 +496,30 @@ internal object SafeReader {
     private fun openFlags(): Int {
         val base = OsConstants.O_RDONLY or OsConstants.O_NONBLOCK
         return if (Build.VERSION.SDK_INT >= 27) base or OsConstants.O_CLOEXEC else base
+    }
+
+    // compressFreqBlock turns one cluster's raw ladder into "<4 lowest>..<peak>".
+    //
+    // The raw file is a space-separated list of kHz values, ascending. It can run to twenty
+    // entries, most of which carry no information beyond "this is a smooth ladder". The four
+    // lowest values are set by the device tree's OPP nodes and are the part that differs
+    // between SoCs even when the peaks coincide, so they stay verbatim; the peak is the
+    // ceiling a forged table usually gets wrong. Everything between is a step in a curve.
+    //
+    // Returns null when the node is empty or does not parse as ascending positive kHz, so a
+    // half-understood ladder becomes a visible gap rather than a confident fingerprint.
+    internal fun compressFreqBlock(raw: String): String? {
+        val values = raw.trim().split(' ', '\n', '\t').filter { it.isNotEmpty() }
+        // Five is the floor, not two, and the reason is the wire contract rather than taste:
+        // every block must read "<four lows>..<peak>", which is the only shape the server's
+        // parser accepts. Emitting a four-entry ladder as "a/b/c/d" would be a value the server
+        // cannot parse, and an unparsable value is reported to the operator as an
+        // incomparable reading — a gap invented by the collector.
+        if (values.size < 5 || values.size > 64) return null
+        val numbers = values.map { it.toIntOrNull() ?: return null }
+        if (numbers.any { it <= 0 || it > 9_999_999 }) return null
+        if (numbers.zipWithNext().any { (low, high) -> high <= low }) return null
+        return numbers.take(4).joinToString("/") + ".." + numbers.last()
     }
 
     internal fun readPropertyValue(source: String, block: () -> String): ReadResult<String> =

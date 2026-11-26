@@ -18,7 +18,10 @@ private const val userRange = 100_000
 private const val securityLevelProperty = "securityLevel"
 
 internal val hookSignalOrder = listOf("frida", "gadget", "xposed", "substrate", "riru", "zygisk", "lspatch", "memfd_exec")
-internal val rootMountOrder = listOf("overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path")
+internal val rootMountOrder = listOf(
+    "overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path",
+    "bind_proc_cpuinfo", "bind_sys_module", "bind_sys_dmi",
+)
 internal val rootManagerOrder = listOf("magisk", "kernelsu", "supersu", "superuser", "kingroot")
 internal val rootManagerPackages = mapOf(
     "magisk" to "com.topjohnwu.magisk",
@@ -77,6 +80,32 @@ internal fun rootMountCodes(mountInfo: String?): Set<String>? {
         }
         if (fileSystem == "tmpfs" && isSbinMount(mountPoint)) hits += "tmpfs_sbin"
         if (mountPoint.contains(".magisk") || source.contains(".magisk")) hits += "magisk_path"
+        // Bind-mount covers. These are the three paths a disguise layer has to shadow to
+        // hide what the kernel actually reports: cpuinfo carries the MIDR parts, /sys/module
+        // carries the loaded virtio drivers, and /sys/class/dmi carries the firmware table.
+        //
+        // What makes this channel worth having is that it is zero-false-positive by
+        // construction: measured on Pixel 6 (137 mountinfo lines) and MI 8, none of these
+        // paths is ever a mount point on a real device — they are plain files inside /proc
+        // and /sys, which are already mounted as a whole. So a line whose mount point *is*
+        // one of them can only exist because somebody mounted something over it.
+        //
+        // This is also the answer to the erasure experiment's §4.2 gap: `dmiIdentity=none`
+        // and `virtualModules=none` cannot distinguish "a handset genuinely has none" from
+        // "a bind mount hid it", because the report looks identical. The mount table does
+        // not have that problem — it records the cover itself, not what the cover shows.
+        when {
+            mountPoint == "/proc/cpuinfo" -> hits += "bind_proc_cpuinfo"
+            // Exactly /sys/module, not a subtree. The evidence is the listing of that
+            // directory, and a mount deeper inside it (say /sys/module/virtio_blk/parameters)
+            // cannot remove an entry from the parent listing — so it hides nothing and must
+            // not be reported. Prefix matching here would have convicted a device for a
+            // mount that proves nothing; that is what the ordinaryMounts test caught.
+            mountPoint == "/sys/module" -> hits += "bind_sys_module"
+            // DMI is the opposite case: the evidence is three leaf files under
+            // /sys/class/dmi/id, so a cover can sit at that directory or at any of the nodes.
+            mountPoint.startsWith("/sys/class/dmi") -> hits += "bind_sys_dmi"
+        }
     }
     return hits
 }

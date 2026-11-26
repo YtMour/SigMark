@@ -284,7 +284,10 @@ private fun SigMarkScreen(
     var showShelf by rememberSaveable { mutableStateOf(false) }
     val snapshot = state.snapshot
     val busy = state.refreshing || state.testingKey || state.saving || upload?.sending == true
-    val lanEnabled = BuildConfig.DEBUG && BuildConfig.LAN_ORIGIN.isNotEmpty()
+    // The upload shelf is gated by whether a collector origin was compiled in, not by the build
+    // type. A release build with no origin stays fully offline; a release build that was given an
+    // origin is a real deployment and must be able to upload, or the shipped app can never report.
+    val lanEnabled = BuildConfig.LAN_ORIGIN.isNotEmpty()
     val issueCount = snapshot?.sections?.sumOf { section ->
         section.items.count { it.status != ValueStatus.AVAILABLE }
     } ?: 0

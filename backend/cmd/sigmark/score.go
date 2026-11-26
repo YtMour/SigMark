@@ -189,6 +189,11 @@ const structuralVirtualPoints = 35
 // never set. So it can only add evidence — its absence proves nothing.
 const qemuBootFlagPoints = 35
 
+// firmwareVirtualPoints prices the two channels that are not properties: DMI presence and
+// loaded virtio drivers. Same 35 as the rest because it is the same fact again, and all
+// five channels are mutually exclusive in scoring (see firmwareVirtualDeductions).
+const firmwareVirtualPoints = 35
+
 // behaviorDisplayOnlyLabels are the profile labels this axis reports but does not price.
 // Naming them is the whole point: an omission that is written down can be reviewed, and
 // TestScoreBehaviorAccountsForEveryLabel fails if a new label is added to the profile and
@@ -1110,6 +1115,17 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 	if deduction, ok := qemuBootFlagDeduction(parameters, markerHit); ok {
 		axis.Deductions = append(axis.Deductions, deduction)
 		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
+		markerHit = true
+	}
+	// The firmware and driver channels are stronger than any property, because they are not
+	// properties: DMI is a table the kernel registers or does not, and /sys/module is the set
+	// of drivers the running kernel actually loaded. setprop and resetprop cannot touch
+	// either one. They are still priced the same 35 and still yield to the channels above
+	// (R2), so a device that trips several of them is charged once.
+	for _, deduction := range firmwareVirtualDeductions(parameters, markerHit) {
+		axis.Deductions = append(axis.Deductions, deduction)
+		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
+		markerHit = true
 	}
 	finalizeScoreAxis(&axis, decided, total)
 	return axis, caps, undetermined
@@ -1134,6 +1150,11 @@ func virtualEvidenceConfirmed(labels []profileLabel, parameters []Parameter) boo
 	// is ro.boot.qemu=1 would be charged 35 points and then *also* charged 12 for a fresh
 	// boot on an aged image — the same cause billed twice, which is what R2 forbids.
 	if _, ok := qemuBootFlagDeduction(parameters, false); ok {
+		return true
+	}
+	// And the firmware channels, for the same reason: a device convicted by its DMI table
+	// must not also be charged for a fresh boot on an aged image.
+	if len(firmwareVirtualDeductions(parameters, false)) > 0 {
 		return true
 	}
 	return false
@@ -1235,6 +1256,92 @@ func qemuBootFlagDeduction(parameters []Parameter, alreadyPriced bool) (scoreDed
 		}, true
 	}
 	return scoreDeduction{}, false
+}
+
+// firmwareVirtualDeductions prices the two channels that are not properties at all.
+//
+// A property can be rewritten or deleted with setprop/resetprop. A DMI table cannot: the
+// kernel either registers the DMI class or it does not, and on every ARM handset it does
+// not. The loaded module list cannot be edited either without unloading a driver. So these
+// two are the strongest evidence we have — stronger than ro.boot.qemu, which is just a
+// string somebody could delete.
+//
+// They still yield to the channels above (R2, one cause one deduction), and they yield to
+// each other: a device reporting both a DMI table and virtio drivers is one emulator, not
+// two findings. Only the first is charged, so the ledger stays one-cause-one-line.
+//
+// "none" is a real answer and must stay silent: every ARM handset reports dmiIdentity=none
+// and virtualModules=none, and a channel that fired on those would convict every phone in
+// the fleet. A RESTRICTED reading is a gap, never a clean result — which is why the readers
+// return null rather than "none" when the directory listing is denied.
+func firmwareVirtualDeductions(parameters []Parameter, alreadyPriced bool) []scoreDeduction {
+	if alreadyPriced {
+		return nil
+	}
+	deductions := make([]scoreDeduction, 0, 2)
+	for _, channel := range []struct {
+		key, code, label, detail string
+		hits                     func(string) bool
+	}{
+		{
+			key: "system.dmiIdentity", code: "DMI_FIRMWARE_TABLE", label: "dmi_firmware_table",
+			detail: "固件暴露 DMI 标识（ARM 手机不注册 DMI 类）",
+			hits:   dmiIdentityIsGuest,
+		},
+		{
+			key: "system.virtualModules", code: "VIRTIO_DRIVER_LOADED", label: "virtio_driver_loaded",
+			detail: "内核加载了虚拟化驱动模块",
+			hits:   virtualModulesAreLoaded,
+		},
+	} {
+		value, ok := availableParameter(parameters, channel.key)
+		if !ok || !channel.hits(value) {
+			continue
+		}
+		deductions = append(deductions, scoreDeduction{
+			Code:   channel.code,
+			Label:  channel.label,
+			Axis:   axisBehavior,
+			Points: firmwareVirtualPoints,
+			Keys:   []string{channel.key},
+			Detail: channel.detail + "（" + channel.key + "=" + value + "）",
+		})
+		// One cause, one deduction: stop after the first channel that fires.
+		break
+	}
+	return deductions
+}
+
+// dmiIdentityIsGuest reports whether the DMI table looks like a virtual machine's.
+// "none" means the kernel registered no DMI class, which is what every ARM handset does,
+// so it is not evidence. Any non-empty value other than "none" is a table that exists —
+// and no ARM phone has one, so the mere presence is the finding.
+func dmiIdentityIsGuest(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.EqualFold(trimmed, "none") {
+		return false
+	}
+	// A partial read (some node denied) still proves the class exists.
+	return true
+}
+
+// virtualModulesAreLoaded reports whether the loaded module list names a virtualisation
+// driver. "none" means the listing succeeded and found nothing, which is a handset.
+func virtualModulesAreLoaded(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return trimmed != "" && !strings.EqualFold(trimmed, "none")
+}
+
+// availableParameter returns the value of one key when the archive recorded it as
+// AVAILABLE. A RESTRICTED or UNAVAILABLE row is a gap, and a gap is never evidence.
+func availableParameter(parameters []Parameter, key string) (string, bool) {
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != key || p.Status != "AVAILABLE" || p.Value == nil {
+			continue
+		}
+		return strings.TrimSpace(*p.Value), true
+	}
+	return "", false
 }
 
 var partitionYearPattern = regexp.MustCompile(`([0-9]{4})-[0-9]{2}-[0-9]{2}`)

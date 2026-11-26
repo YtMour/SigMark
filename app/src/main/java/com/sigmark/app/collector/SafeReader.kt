@@ -56,6 +56,16 @@ internal object SafeReader {
     private const val propertySnapshotTimeoutMs = 800L
     // Fixed prefix plus a bounded core index; never taken from a caller-supplied path.
     private const val cpuCapacityBase = "/sys/devices/system/cpu"
+
+    // Fixed roots only. DMI lives under /sys/class/dmi on x86 guests and does not exist at
+    // all on ARM handsets; /sys/module is present on both, so only its *listing* is evidence.
+    private const val dmiBase = "/sys/class/dmi"
+    private const val sysModuleBase = "/sys/module"
+
+    // Paravirtualised driver families. Matched by prefix, case-insensitively, against the
+    // loaded module list. Kept as prefixes because the kernel appends suffixes
+    // (virtio_pci_modern_dev, goldfish_pipe, vboxguest) that must still match.
+    private val virtualModulePrefixes = listOf("virtio", "goldfish", "ranchu", "qemu", "vbox")
     private val workers = ThreadPoolExecutor(2, 2, 20, TimeUnit.SECONDS, ArrayBlockingQueue(2)) { work ->
         Thread(work, "sigmark-reader").apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
@@ -76,6 +86,9 @@ internal object SafeReader {
         PROCESS_MAPS("/proc/self/maps", 512 * 1024),
         PROCESS_STATUS("/proc/self/status", 16 * 1024),
         PROCESS_MOUNTINFO("/proc/self/mountinfo", 96 * 1024),
+        DMI_PRODUCT_NAME("/sys/class/dmi/id/product_name", 64),
+        DMI_SYS_VENDOR("/sys/class/dmi/id/sys_vendor", 64),
+        DMI_BOARD_NAME("/sys/class/dmi/id/board_name", 64),
     }
 
     enum class Property(val key: String) {
@@ -252,8 +265,62 @@ internal object SafeReader {
             }
         }
 
-    fun suFileHint(): ReadResult<String> = firstAvailable(
-        { statSu("/system/bin/su") }, { statSu("/system/xbin/su") }, { statSu("/sbin/su") },
+    // DMI is a desktop/VM firmware interface. ARM handsets do not register the DMI class at
+    // all, so on a real phone every one of these three nodes is ENOENT — the evidence is the
+    // *absence of the node*, not a differing value, which is why the false-positive surface
+    // is close to zero. A virtual machine, by contrast, is built to answer: VirtualBox
+    // reports "VirtualBox"/"innotek GmbH", QEMU reports "QEMU"/"Standard PC".
+    //
+    // The three are read as one item because they are one fact: a device either has a DMI
+    // table or it does not. Reporting them separately would triple the same finding.
+    // ENOENT on all three is a real answer ("no DMI"), so it is returned as a value rather
+    // than a gap — but a partial read (one node denied, another present) is NOT collapsed
+    // into "no DMI": that would turn a restricted read into a clean bill of health.
+    fun dmiIdentity(): ReadResult<String> = bounded("$dmiBase/id/{product_name,sys_vendor,board_name}", fileTimeoutMs) {
+        read("$dmiBase/id/{product_name,sys_vendor,board_name}",
+            "读取 product_name / sys_vendor / board_name 三个固定节点，按 product,vendor,board 顺序拼接；三个都不存在时返回 none（真机常态）。") {
+            val parts = mutableListOf<String>()
+            var present = 0
+            var denied = 0
+            for (target in listOf(Node.DMI_PRODUCT_NAME, Node.DMI_SYS_VENDOR, Node.DMI_BOARD_NAME)) {
+                val reading = node(target)
+                when {
+                    reading.value != null -> { present++; parts += reading.value.trim() }
+                    reading.status == ValueStatus.RESTRICTED -> { denied++; parts += "?" }
+                    else -> parts += ""
+                }
+            }
+            when {
+                present == 0 && denied == 0 -> "none"
+                present == 0 -> null // every node denied: a gap, not an answer
+                else -> parts.joinToString(",")
+            }
+        }
+    }
+
+    // Virtio is the paravirtualised device family: a guest OS under QEMU/KVM/VirtualBox
+    // loads virtio_blk, virtio_gpu, virtio_net and friends, while a retail ARM handset
+    // loads none of them because it has no hypervisor to talk to.
+    //
+    // Unlike DMI this is a *listing*, and a denied listing is a gap, not "clean": the
+    // directory exists on both a phone and an emulator, so EACCES says nothing about what
+    // is inside it. Only a successful listing that contains no match is evidence of a
+    // handset, and that is why none and unknown must stay distinguishable.
+    fun virtualDeviceModules(): ReadResult<String> = listNames(sysModuleBase, maxEntries = 512).map { names ->
+        val hits = names.filter { name ->
+            virtualModulePrefixes.any { prefix -> name.startsWith(prefix, ignoreCase = true) }
+        }
+        if (hits.isEmpty()) "none" else hits.joinToString(",")
+    }.let { reading ->
+        // map() preserves a null value, so a denied listing stays RESTRICTED with its
+        // reason intact; only the wording of the note is added here.
+        val count = if (reading.value == null) 0 else 1
+        reading.copy(detail = listOfNotNull(reading.detail,
+            if (count == 0) "目录列举被拒绝，无法据此断言没有虚拟化驱动。"
+            else "命中项为已加载的虚拟化驱动模块；none 表示列举成功且无命中。").joinToString(" "))
+    }
+
+    fun suFileHint(): ReadResult<String> = firstAvailable(        { statSu("/system/bin/su") }, { statSu("/system/xbin/su") }, { statSu("/sbin/su") },
     ).let { reading ->
         reading.copy(detail = listOfNotNull(reading.detail,
             "只检查固定路径的元数据。可见条目和路径缺失都只作环境线索。").joinToString(" "))

@@ -27,7 +27,7 @@ private val diagnosticFields = mapOf(
     "network" to setOf("visibleTransports", "wifiRouteRole"),
     "system" to setOf("display", "incremental", "buildTime", "board", "sku", "baseOs", "tags", "device", "product", "bootloader",
         "partitionCount","webViewProvider","webViewVersion","webViewCode","systemSpl","vendorSpl","initialSdk",
-        "boardPlatform","bootHardware","hardwareSku","bootCount","mediaPerformanceClass","propertyModel","propertyDevice","bootQemu"),
+        "boardPlatform","bootHardware","hardwareSku","bootCount","mediaPerformanceClass","propertyModel","propertyDevice","bootQemu","dmiIdentity","virtualModules"),
     "cpu" to setOf("arch", "abi32", "abi64", "cpuParts", "cpuCapacity"),
     "memory" to setOf("ramUseEstimate", "volumeSummary", "systemSpace", "appCacheSpace", "physicalRam", "kernelMemTotal",
         "cmaTotal"),

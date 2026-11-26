@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 26
-const dictionaryVersion = "sigmark-lan-fields/17"
+const latestFieldSet = 27
+const dictionaryVersion = "sigmark-lan-fields/18"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`

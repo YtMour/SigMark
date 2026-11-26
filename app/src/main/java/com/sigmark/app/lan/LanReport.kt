@@ -128,7 +128,7 @@ internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? 
                 UploadReceipt(id, reply.opt("assetLinked") as? Boolean)
             }
             403 -> throw LanFailure("后台未接受当前客户端，请确认手机和管理台版本匹配。")
-            400 -> throw LanFailure("报告未通过校验。请检查设备时间，刷新采集后重试。")
+            400 -> throw LanFailure("报告未通过后台校验。通常是采集字段与后台版本不一致，请更新应用后重新采集。")
             413 -> throw LanFailure("报告超过后台接收上限。")
             409 -> throw LanFailure("提交编号已对应另一份内容，未覆盖旧报告。如需产生新报告，请重新采样。")
             429 -> throw LanFailure("提交过快，请稍候再试。")

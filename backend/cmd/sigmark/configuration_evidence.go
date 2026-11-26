@@ -148,6 +148,15 @@ var sysfsFields = map[string]sysfsFieldSpec{
 		paths: []string{"/sys/module"},
 		unit:  "kernel module names",
 	},
+	// One observation aggregated from up to three per-cluster nodes, so the recorded source
+	// is the brace-expanded path. This is the kernel's own OPP table, written from the device
+	// tree at boot: unlike ro.board.platform it cannot be rewritten with setprop, which is
+	// why it is worth a field. The nodes are -r--r--r-- on every shipping handset, so a
+	// denial here is anomalous and must stay a RESTRICTED row rather than an empty one.
+	"cpu.cpufreqTable": {
+		paths: []string{"/sys/devices/system/cpu/cpu{N}/cpufreq/scaling_available_frequencies"},
+		unit:  "kHz list",
+	},
 }
 
 func validCPUList(value string) bool {

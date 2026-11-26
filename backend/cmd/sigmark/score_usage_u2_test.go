@@ -214,10 +214,12 @@ func TestScoreUsageU2UnmappedSdkIsNamedNotAssumed(t *testing.T) {
 // on every bump would be noise; what matters is that changing the literal is a deliberate
 // act that shows up in review next to the rule change that forced it.
 func TestScoreVersionTracksVerdictChanges(t *testing.T) {
-	if scoreVersion != "sigmark-score/5" {
-		t.Fatalf("scoreVersion = %q, want sigmark-score/5: a decisive hit now publishes its "+
-			"value, and FRESH_BOOT_ON_AGED_ROM is suppressed on a confirmed virtual device. "+
-			"Both move archived reports", scoreVersion)
+	if scoreVersion != "sigmark-score/6" {
+		t.Fatalf("scoreVersion = %q, want sigmark-score/6: three new rules landed and each "+
+			"moves a report across the A/B boundary on its own — DECLARATION_TIMELINE_INVERSION "+
+			"(5, declaration), FIRMWARE_READ_DENIED (10, behavior) and SOC_FREQ_TABLE_MISMATCH "+
+			"(12, declaration). R11 is why a small weight still matters: any deduction costs the "+
+			"top band, so the band delta is large while the published delta is not", scoreVersion)
 	}
 	values, statuses := pixel6Evidence()
 	score := scoreDevice(values, statuses)

@@ -36,6 +36,36 @@ class SecurityProbesTest {
         assertNull(rootMountHints(null))
     }
 
+    // The bind-mount codes exist because a cover leaves a trace the cover itself cannot
+    // remove: the mount table records the mount, not what the mount shows. The erasure
+    // experiment's §4.2 gap was that dmiIdentity=none and virtualModules=none look the same
+    // whether a handset genuinely has none or a bind mount hid it.
+    @Test fun mountInfoReportsCoveredEvidencePaths() {
+        val coverCpuinfo = "36 35 0:26 / /proc/cpuinfo ro - tmpfs tmpfs ro"
+        assertEquals("bind_proc_cpuinfo", rootMountHints(coverCpuinfo))
+
+        val coverModules = "36 35 0:27 / /sys/module ro - tmpfs tmpfs ro"
+        assertEquals("bind_sys_module", rootMountHints(coverModules))
+
+        val coverDmi = "36 35 0:28 / /sys/class/dmi/id ro - tmpfs tmpfs ro"
+        assertEquals("bind_sys_dmi", rootMountHints(coverDmi))
+
+        // All three at once, in the fixed order rootMountOrder declares.
+        val all = listOf(coverDmi, "36 35 0:29 / /sys/module rw - ext4 /dev/x rw", coverCpuinfo).joinToString("\n")
+        assertEquals("bind_proc_cpuinfo / bind_sys_module / bind_sys_dmi", rootMountHints(all))
+    }
+
+    @Test fun ordinaryMountsDoNotLookLikeCovers() {
+        // The parent directories ARE mounts on every device; only the leaf evidence paths
+        // must be treated as covers, or every phone in the fleet would be convicted.
+        assertEquals("none", rootMountHints("36 35 0:30 / /proc rw - proc proc rw"))
+        assertEquals("none", rootMountHints("36 35 0:31 / /sys rw - sysfs sysfs rw"))
+        // /sys/module/foo/... is not a cover of the evidence path; only /sys/module itself is.
+        assertEquals("none", rootMountHints("36 35 0:32 / /sys/module/virtio_blk/parameters rw - sysfs sysfs rw"))
+        // A path that merely starts with the same letters is not the evidence path.
+        assertEquals("none", rootMountHints("36 35 0:33 / /proc/cpuinfo.bak rw - tmpfs tmpfs rw"))
+    }
+
     @Test fun tracerPidAcceptsOnlyCompactDecimalInRange() {
         assertEquals("0", tracerPid("Name:\tcom.sigmark.app\nTracerPid:\t0\nUid:\t10234\t10234\n"))
         assertEquals("4242", tracerPid("TracerPid:\t4242"))

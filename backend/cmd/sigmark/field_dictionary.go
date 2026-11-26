@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 27
-const dictionaryVersion = "sigmark-lan-fields/18"
+const latestFieldSet = 28
+const dictionaryVersion = "sigmark-lan-fields/19"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`
@@ -103,6 +103,11 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 		f.ValueKind, f.Unit, f.Observer = "enum_text", "capacity_profile", "APP_SYSFS"
 	case "memory.cmaTotal":
 		f.ValueKind, f.Unit, f.Observer = "display_text", "MiB", "APP_PROC"
+	// The OPP table is a sysfs read like the two CPU lists above, but it is not a CPU list:
+	// each block is a cluster's frequency ladder, so it gets its own kind rather than
+	// inheriting kernel_cpu_list from the sysfsFields branch.
+	case "cpu.cpufreqTable":
+		f.ValueKind, f.Unit, f.Observer = "enum_text", "khz_cluster_table", "APP_SYSFS"
 	}
 	if f.Unit == "epoch_ms" {
 		f.ValueKind = "integer_text"

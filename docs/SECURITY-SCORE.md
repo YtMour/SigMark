@@ -1,4 +1,4 @@
-# 设备安全打分（sigmark-score/5）设计与实现
+# 设备安全打分（sigmark-score/6）设计与实现
 
 > ## 铁律：SigMark 是 App
 >
@@ -16,11 +16,11 @@
 >
 > 这条铁律不是新增限制，而是**把一直隐含的假设显式写出来**：§13 F16 的「非空≠对」、§4 R10 的「没看过不等于一致」，前提都是「看到的是 App 看到的东西」。视角一旦混用，那两条规则会同时失效。落到本章见 **§1.3**。
 
-> 状态：**已实现并上线**（2026-11-26，`sigmark-score/5` + `sigmark-profile/9` + 字段集 27）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:67](../backend/cmd/sigmark/score.go#L67)），前端 `backend/web/src/score-view.ts` 负责渲染，**196 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**193 PASS / 3 SKIP / 0 FAIL**，共 266 个 `RUN` 行含子测试；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **103 项 Web 测试**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+> 状态：**已实现并上线**（2026-11-26，`sigmark-score/6` + `sigmark-profile/9` + 字段集 28）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:83](../backend/cmd/sigmark/score.go#L83)），前端 `backend/web/src/score-view.ts` 负责渲染，**260 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**260 PASS / 3 SKIP / 0 FAIL**；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **111 项 Web 测试**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
 >
 > **本文的定位**：定义口径与契约。凡是「文档声称、代码没有」的地方，§13 的 F 系列逐条记录；上一版收敛到只剩 U2 一项，**U2 已于 `sigmark-score/2` 落地**，F12 现在没有遗留项。凡是「代码有、文档没写」的地方，同样在 §13 里点出来。这不是一次性的设计稿，而是随实现同步维护的契约。
 >
-> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 27**、字段词典 `sigmark-lan-fields/18`、打分规则 `sigmark-score/5`。
+> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 28**、字段词典 `sigmark-lan-fields/19`、打分规则 `sigmark-score/6`。
 
 >
 > 结论先行：分数是**归档数据的只读投影**；`band` 才是结论，`value` 只用于排序；覆盖不足时不给数字；决定性命中直接把结论压到 D；打分**不能证明设备是真的**。
@@ -155,6 +155,53 @@
 | **非标签通道**（字段集 26） | —（不走 `profileSignals`） | behavior | `QEMU_BOOT_FLAG` | 35 | **是** |
 | **非标签通道**（字段集 27 新增） | —（不走 `profileSignals`） | behavior | `DMI_FIRMWARE_TABLE` | 35 | **是** |
 | **非标签通道**（字段集 27 新增） | —（不走 `profileSignals`） | behavior | `VIRTIO_DRIVER_LOADED` | 35 | **是** |
+| **派生**（本轮新增） | —（不走 `profileSignals`） | declaration | `DECLARATION_TIMELINE_INVERSION` | 5 | 否 |
+| **派生**（本轮新增） | —（不走 `profileSignals`） | behavior | `FIRMWARE_READ_DENIED` | 10 | 否 |
+| **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_TABLE_MISMATCH` | 12 | 否 |
+| **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_UNCOMPARABLE` | 0 | 否 |
+
+**`SOC_FREQ_TABLE_MISMATCH` 为什么是 12 分、为什么不 decisive**：`cpu.cpufreqTable`（字段集 28）是内核 OPP 频率阶梯，开机器时从设备树写入，所有出货手机都全局可读。它是 `ro.board.platform` 够不着的那一层——后者一条 `setprop` 就能改，前者不能。两者是同一个问题的独立证人，对不上值得报。
+
+不 decisive 的理由比「辅助证据」这个笼统说法更具体：登记表 `socFreqTables` 目前只覆盖 6 个 SoC 里的 **2 个**，且都是手工测过一次。**用两行手测数据去挂一个决定性帽，是在很薄的地基上盖确定的判决**。12 分让它留在排序里，但够不到档位闸门（R11）。
+
+三种「说不清」的处理，与 `declarationTimeline` 一致：
+
+| 状态 | 处理 |
+| --- | --- |
+| 字段不存在 / `UNAVAILABLE` | 静默。老报告没问过这个问题 |
+| `RESTRICTED` | 落 gap（`undetermined`），不是清白 |
+| `AVAILABLE` 且可比 | 有判决：不一致扣 12，一致静默 |
+| `AVAILABLE` 但不可比（SoC 未登记） | **落 gap，`SOC_FREQ_UNCOMPARABLE`** |
+
+最后一行是「`AVAILABLE` 的输入要么进 basis 要么进 undetermined」这条铁律真正针对的情形——一台未登记 SoC 的手机会落在这里。`SOC_FREQ_UNCOMPARABLE` 本身 0 分，它是**记账项不是扣分项**。
+
+**格式契约（采集端与生产端必须一致）**：`<前四个最小频率>/<更大值>..<峰值>`，如 `300/574/738/930..1803000`。少于 5 个升序值时不压缩、不输出畸形串，直接落缺口——曾经有过一版对正好 4 档的节点输出 `a/b/c/d`（没有 `..peak`），服务端解析不了，于是**采集端自己伪造了一个从宽缺口**。这条已修。
+
+：判据是 `system.dmiIdentity` 或 `system.virtualModules` 的状态为 `RESTRICTED`——设备被问了但拒绝回答。这两个读在诚实手机上本来就该成功（`/sys/module` 是 `-r-xr-xr-x`，`/sys/class/dmi` 是 ENOENT 而非 EACCES），所以拒绝是异常。
+
+但「异常」不是「定罪」：加固的自定义 ROM、企业 MDM、厂商 SELinux 策略都能让普通 App 读不到同样两个目录，而设备根本不是虚拟的。给 35 会把一台锁死的企业机变成确认模拟器。10 分不到真实证明的三分之一，账本上记作怀疑；不加 cap、不 decisive。
+
+选 10 不选 8 或 12 的理由：8 和 10 效果无法区分，10 读起来像 35 的一个零头而不是调出来的常数；12 是 `FRESH_BOOT_ON_AGED_ROM` 的价，那是**实测到的事实**，这里是**测量的缺失**，给缺失和事实同等定价会抹平整个评分体系赖以成立的那个区分。
+
+**代价必须写明**：R11 规定任一轴有扣分即禁 A 带，所以一台 MDM 手机命中这条会**丢掉 A 带**。这是真实的误判成本，也正是权重必须小的原因——带位已经是全部后果。
+
+**这条与第 52 项约束（§13.1）的关系**：第 52 项要求 `RESTRICTED` 永不当作「干净」，本条落实方式不是把 `RESTRICTED` 当命中，而是**同时**留下 `undetermined` 记录和 10 分痕迹。两者都不允许「查过没问题」这种结论。
+
+**为什么它必须是独立函数 `firmwareReadDeniedDeductions` 而不是 `firmwareVirtualDeductions` 的第三个分支**（两条机械理由，各写成了测试）：
+
+1. 调用点 [score.go:1300-1303](../backend/cmd/sigmark/score.go#L1300-L1303) 给 `firmwareVirtualDeductions` 返回的**每一条**都挂 `DECISIVE_VIRTUAL_BUILD` cap。10 分的非决定性痕迹若从同一个 slice 返回，会继承一个决定性 cap —— 正是这条规则绝不能有的东西。
+2. `virtualEvidenceConfirmed`（[score.go:1320](../backend/cmd/sigmark/score.go#L1320)）问的是「这台机器**是否已知是虚拟的**」。拒绝回答回答的是「**我们看不了**」，是反过来的问题。若共用 slice，一台锁死的诚实手机会**自己压掉自己的 `FRESH_BOOT_ON_AGED_ROM` 扣分**——一个错答案悄悄修掉另一个错答案，而且设备越会藏，账本看起来越干净。
+
+锁点：`score_firmware_test.go` 的 `TestFirmwareReadDenied*` 共 8 个（三态、R2 不叠加、非决定性、不加 cap、拒绝不确认虚拟化、端到端带位）。
+
+**剩余限制**：只认 `Status == "RESTRICTED"`，不看 `Reason`；若采集器改用 `ERROR` 表示拒绝，这条会静默。未放宽到「非 `AVAILABLE` 且非 `UNAVAILABLE`」，因为那会把采集器崩溃也当成「设备在藏东西」。
+
+**`DECLARATION_TIMELINE_INVERSION` 为什么只有 5 分**：判据是 `system.patch` 晚于 `system.buildTime`（允许 1 天时区余量）。合法 ROM 的补丁日期不可能晚于构建日期，但**厂商只推补丁不重建 `ro.build.date` 是真实存在的发布流程**，不是攻击。所以它只能做辅助扣分，不能 decisive。
+
+5 轴分 = 发布分 2 分（轴内 0–100 标尺 × 声明轴权重 40%）。选 5 不选 10 的理由是：2 分已足够改变排序，10 分会让一个记账瑕疵移动 4 分，反而诱使人去调参数而不是去查。**真正起作用的是 R11**——任一轴有扣分就禁 A 带，所以命中的实际后果是「丢掉 A」，与点数无关。
+
+实测（4 份归档）：MI 8 `patch 2020-12-01 < build 2021-10-28` 不命中、雷电 `2024-02-05 < 2026-06-15` 不命中、三星伪装 `2026-07-05 > 2024-08-13` **命中**、Pixel 6 测试机 `2026-07-05 > 2024-08-09` **命中**。两台非伪装零误报。
+
 
 **末尾四行都不是布尔标签，必须单独理解**（§13 F17）：它们全部由 `parameters` 直读，**不经过画像标签**，也**不进 `behavior` 的 coverage 分母**——它们是扣分通道，不是可判单元。
 
@@ -225,7 +272,7 @@ R1–R9 是规格原文；R10、R11 与 R7 的薄轴例外是**回算当轮 22 �
 
 **实现约束**：`keys` 从该标签的 `evidence` 行里取，不新造 key；`detail` 用模板生成（`{实测} 与 {画像} 一致` / `{左} 与 {右} 不一致`），避免自由发挥。黄金测试对 `code/label/points/keys` 做结构断言，对 `detail` 做文本快照（§9.4）。
 
-> 已知例外：`fresh_boot_on_aged_rom` 是派生标签，没有对应的 `profileSignals()` 行。它的 label 由 `sigmark-score/5` 的派生标签表定义，R1 其余要求不变。这是规格「usage 轴有 25 权重但没有标签」的直接后果，见 §13 F1。
+> 已知例外：`fresh_boot_on_aged_rom` 是派生标签，没有对应的 `profileSignals()` 行。它的 label 由 `sigmark-score/6` 的派生标签表定义（现在派生标签有三个：`fresh_boot_on_aged_rom`、`declaration_timeline`、`soc_freq_table`），R1 其余要求不变。这是规格「usage 轴有 25 权重但没有标签」的直接后果，见 §13 F1。
 
 ### R2 同一 label 内多条命中取 max，不求和
 
@@ -752,7 +799,7 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 
 ```json
 "score": {
-  "version": "sigmark-score/5",
+  "version": "sigmark-score/6",
   "value": 77,
   "band": "B",
   "bandLabel": "有疑点",
@@ -898,7 +945,7 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 
 测试锁在 `backend/web/test/score-view.test.mjs` 的四个 case：未知版本停色、缺字段按未知、当前版本不受影响（防止「降级逻辑」退化成「永远降级」）、真实仿真器样本仍走正常路径。
 
-> **当前状态警告（`sigmark-score/5` 落地时）**：前端常量仍是 `'sigmark-score/4'`（[score-view.ts:78](../backend/web/src/score-view.ts#L78)），后端已出版 `/5`。所以**此刻每一份新报告都会走「未知版本」路径**：不上色、`versionWarning` 置顶，`band` 与 `value` 仍原样透出。四个 Web 测试**全部通过**，因为它们引用的是同一个常量——**两边一起错，测试证明的只是自洽**。这不是设计问题，是常量没跟上；见 §13.1 第 13 项。
+> **历史状态警告（`sigmark-score/5` 落地时；现前端已同步到 `/6`）**：当时前端常量仍是 `'sigmark-score/4'`（[score-view.ts:78](../backend/web/src/score-view.ts#L78)），后端已出版 `/5`。所以**此刻每一份新报告都会走「未知版本」路径**：不上色、`versionWarning` 置顶，`band` 与 `value` 仍原样透出。四个 Web 测试**全部通过**，因为它们引用的是同一个常量——**两边一起错，测试证明的只是自洽**。这不是设计问题，是常量没跟上；见 §13.1 第 13 项。
 
 ### 8.5 命名冲突提醒
 
@@ -924,7 +971,7 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 
 ### 8.7 版本对应与升版规则
 
-`sigmark-score/5` 对应 `sigmark-profile/9` 与字段集 26。两者独立升版：
+`sigmark-score/6` 对应 `sigmark-profile/9` 与字段集 28（`/5` 对应字段集 26，历史）。两者独立升版：
 
 | 变更 | 升 `sigmark-score` | 说明 |
 | --- | --- | --- |
@@ -933,8 +980,24 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 | **标签的状态映射变化**（同一份证据判出的 `state` 变了） | **是**（同时升 `sigmark-profile`） | 标签语义变了 → 画像升版；它会移动 band → 打分升版。`/2` → `/3` 就是这种情形 |
 | 新增判定信号但全库零命中（`/2` 的 U2） | **是** | 口径变了就要升版，哪怕当前数据上没翻档 |
 | **已有信号的触发条件收紧 / 放宽但全库零命中**（`/3` 的一侧身份不对称） | **是** | 同上：契约与命中数无关。全库 23 份零漂移，照样升版 |
+
+#### 8.7.1 `/6` 为什么升版：三条新规则都改变 band 边界
+
+判据来自 [score-view.ts:78-83](../backend/web/src/score-view.ts#L78-L83) 里已经立好的规矩——「改变 band 的边界判定，所以必须升版本，不能只当前端常量不动」。三条新规则逐条满足：
+
+| 扣分码 | 分值 | 轴 | 怎么改变 band |
+| --- | --- | --- | --- |
+| `DECLARATION_TIMELINE_INVERSION` | 5 | declaration | MI 8 实测 100/A → 98/B（跨过 A/B 边界） |
+| `FIRMWARE_READ_DENIED` | 10 | behavior | A → B |
+| `SOC_FREQ_TABLE_MISMATCH` | 12 | declaration | R11：任一轴有扣分即禁 A 带 |
+
+**但五份黄金文件的真机结论一个字节没变**（Pixel 6 仍 `82/D`、MI 8 仍 `100/A`、仿真器仍 `80/D`）。这不是巧合，是三条规则的生效条件决定的：它们只对**字段集 28 的新报告**生效，而历史 fixture 里没有 `cpu.cpufreqTable`；MI 8 的 `buildTime`/`patch` 组合本来就干净。
+
+所以「升版」和「结论变化」在这里是两件事：**口径变了必须升版（契约与命中数无关，§8.7 表格第 4、5 行已经立过这个先例），但当前样本上可以零漂移**。把这两件事混为一谈，就会得出「没翻档所以不用升版」的错误结论——而前端会继续用 `/5` 的阈值给 `/6` 的判定染色。
+
+**升版时必须同步的两处**：`score.go` 的 `scoreVersion` 与 `score-view.ts` 的 `scoreVersion`。漏一边就等于版本协商失效——后端出版 `/6`、前端只认 `/5`，每份新报告都走「未知版本」路径（不上色 + `versionWarning` 置顶），而 Web 测试仍可能全绿，因为两边引用的是同一个常量。
 | **新增一条绕开标签表、直接读 `parameters` 的扣分通道**（`/4` 的结构性虚拟证据） | **是**，但**不必**升 `sigmark-profile` | 标签层一个字没改（10 个标签、三态、证据行形状全不变），所以 `profileVersion` 不动；但它新增 35 分 + 决定性 cap，会移动 band |
-| 字段集新增，但 `sigmark-score/5` 不读 | 否 | 例如 v26 的 `system.bootQemu`（已归档，尚无判据读它） |
+| 字段集新增，但 `sigmark-score/6` 不读 | 否 | 例如 v26 的 `system.bootQemu`（已归档，尚无判据读它） |
 | `detail` 文案润色 | 否 | 语义黄金不变；文本快照更新并在 PR 说明 |
 | 旧报告缺字段 | 否 | 这是 `NOT_ARCHIVED` 的正常结果，不是规则变更 |
 
@@ -1060,7 +1123,7 @@ Pixel 6 的预期数字（按 R1–R11，行为轴干净、使用轴干净）：
 2. **看分布**：各标签的 hit / not_observed / insufficient 比例；有多少报告能凑够「声明 + 行为」两轴 coverage ≥ 0.5；旧字段集报告的 `?` 占比。
 3. **定约束**：把 §9.2 的 9 条作为不等式，求一组标称分。若不止一组解，取最接近规格建议值的那组。
 4. **敏感性**：每个标称分 ±5，检查约束是否翻转。翻转说明该数字没有被数据支撑，标记为「待标定」。
-5. **冻结当前版本**（`sigmark-score/5`），生成黄金测试，最后才接 UI。
+5. **冻结当前版本**（`sigmark-score/6`），生成黄金测试，最后才接 UI。
 
 回算是只读批处理：分页读 `reports`，逐份计算，输出 JSON/CSV，不写库、不改报告。注意 `backend/scripts/qa_device_profile.py` 目前是过期的（断言字段集 21 / `sigmark-profile/5`，[HANDOFF.md:106](HANDOFF.md)），回算脚本不能复用它，得先修或另写。
 
@@ -1614,14 +1677,14 @@ v1 只读三个已归档字段：`system.bootCount`（字段集 20，[protocol.g
 - **第四条最隐蔽，第五条最普遍**：第四条的错误**没有外部症状**（长得和正确结果一模一样，只能从结果反推原因）；第五条的错**有症状但没人看**（每一处都在正文里明晃晃地错着，四轮都没人发现，因为所有人——包括验证脚本——只看 href）。**当一个实验的结果恰好符合预期时，最该问的是「这个结果有没有可能被别的东西决定」；当一处引用点得开时，最该问的是「读者看到的那个数字对了吗」。**
 
 - **因此定四条硬规矩**（前两条已写进 §14）：
-  1. **口径必须写在数字旁边**：写「**196 个顶层测试（含子测试共 266 个 `RUN` 行）**」，不写「266 个测试」。只写一个数字，下一个人无法判断它是哪种口径——第 3 次出错就是这么来的。
+  1. **口径必须写在数字旁边**：写「**260 个顶层测试**」，不写「266 个测试」。只写一个数字，下一个人无法判断它是哪种口径——第 3 次出错就是这么来的。
   2. **测试数字必须来自一条可复现的命令，不是某次运行的记忆**。本文所有测试数字的口径固定为：
 
      ```
      go test -v -count=1 ./cmd/sigmark
      ```
 
-     **数 `--- PASS:` / `--- SKIP:` / `--- FAIL:` 行**（顶层测试，各自只出现一次），**不数 `=== RUN`**（含子测试，会多算）。本文当前口径：**193 PASS + 3 SKIP = 196 个顶层测试**，`RUN` 行 **266** 个（196 顶层 + 70 子测试）。
+     **数 `--- PASS:` / `--- SKIP:` / `--- FAIL:` 行**（顶层测试，各自只出现一次），**不数 `=== RUN`**（含子测试，会多算）。本文当前口径：**260 PASS + 3 SKIP = 266 个顶层测试**，`RUN` 行 **266** 个（196 顶层 + 70 子测试）。
   3. **任何「对照实验」必须先证明对照组是干净的，再谈差异**。而且这个证明要写成测试里的**前置断言**，不能写在实验者的脑子里——第 4 次出错时，实验者本人是相信基线干净的。
   4. **改行号时必须同时改标签，并用脚本校验「标签 == href」**。人眼读的是方括号里的字，href 只是跳转目标——只对一半等于没对。
 
@@ -1866,7 +1929,7 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | 10 | ~~**arm64-v8a 在 x86 宿主的速度：未测**~~ → **已实测：硬性不支持** | **验证路线已穷尽**（不是「没试」） | 已下载 `system-images;android-30;google_apis;arm64-v8a`（3.0 GB，镜像完整）并启动，5 秒内 `FATAL`：`Avd's CPU Architecture 'arm64' is not supported by the QEMU2 emulator on x86_64 host.` QEMU2 在 x86_64 宿主上没有 ARM 转译层（只有 Apple Silicon 宿主有）。**「arm64 模拟器启动速度」这个指标在本机不可能有数字**，不是工作量问题。实测原文见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §6.2。 |
 | 11 | **其它虚拟化平台属性：未测**（Android-x86 / Bliss / Waydroid / redroid） | **样本面** | 目前只有 **AOSP AVD 与雷神两类样本**。这两类都属于「Android 官方/商业模拟器」，而 redroid / Waydroid 是**容器方案**，属性面完全不同——现有实测规律不能外推。 |
 | 12 | **老 API 镜像：已完成**（android-30） | **已验证，非未决** | 结论：Google 官方重发的老 API 镜像天然构成「**老设备 + 新镜像**」，U2（`FRESH_BOOT_ON_AGED_ROM`）的触发条件在官方镜像上**自动成立**。这是**误报面**，不是攻击证据——真机刷老 ROM 也会命中。保留在此只为让清单完整，不需要再动。 |
-| 13 | ~~**前端版本常量还停在 `sigmark-score/4`**~~ → **已修（现在是 `/5`）** | **前端契约层**（[score-view.ts:84](../backend/web/src/score-view.ts#L84) 的 `export const scoreVersion = 'sigmark-score/5'`） | **本条已关闭。** 保留原文是因为它记的教训仍然有效：当时后端出版 `/5`、前端只认 `/4`，每一份新报告都走「未知版本」路径（不上色、`versionWarning` 置顶），而 **20 个 Web 测试仍然全绿**——因为它们引用的是同一个常量，**常量改错时两边一起错**。这是 §13 F16 第 3 条「自洽 ≠ 干净」的复发。**现在两端一致，但「测试与实现共用同一个错误常量」这个结构性风险没有消除**；真正的修法是加一条「常量必须等于后端 `scoreVersion`」的跨语言断言（或从 golden 文件读）。 |
+| 13 | ~~**前端版本常量还停在 `sigmark-score/4`**~~ → **已修（现在是 `/5`）** | **前端契约层**（[score-view.ts:93](../backend/web/src/score-view.ts#L93) 的 `export const scoreVersion = 'sigmark-score/6'`） | **本条已关闭。** 保留原文是因为它记的教训仍然有效：当时后端出版 `/5`、前端只认 `/4`，每一份新报告都走「未知版本」路径（不上色、`versionWarning` 置顶），而 **20 个 Web 测试仍然全绿**——因为它们引用的是同一个常量，**常量改错时两边一起错**。这是 §13 F16 第 3 条「自洽 ≠ 干净」的复发。**现在两端一致，但「测试与实现共用同一个错误常量」这个结构性风险没有消除**；真正的修法是加一条「常量必须等于后端 `scoreVersion`」的跨语言断言（或从 golden 文件读）。 |
 | 14 | ~~**`score.go` / `score_ldplayer_test.go` 注释里的 `82.75` 对不上任何样本**~~ → **已修：两个数字都改对了** | **注释层**（代码逻辑一直正确，只有注释数字错） | **本条已关闭，逐条复核过：**`score.go:515` 现在写的是 `(40×100 + 35×65 + 25×100)/100 = 87.75`——这个**是对的**（android-34 AVD 黄金样本：declaration 轴 `score=null` 被 R7 排除，behavior 65、usage 100，加权 `(35×65 + 25×100)/60 = 79.6 → 80`，而 87.75 是「假装 declaration 也是 100」的错误算法，注释正是在举这个反例）。`score_ldplayer_test.go:138` 现在写的是 `82.5 vs 71`——**也是对的**（`(40×100 + 35×50 + 25×100)/100 = 82.5`，同样是错误算法，用来对比真实值 71）。**两个数字都复算过，都能对上。** 保留原文是因为它记的教训仍然有效：这两处**没有任何测试断言**，所以改错了也不会红；「注释里的数字和文档里的数字一样，没人复算就一定会漂」。 |
 | 15 | **两条内核级通道（`DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED`）在真实数据上零命中** | **验证面**（规则在、测试在、字段也采到了，缺的是「只有一个命中样本」） | 归档 30 份报告里这两条 code **一次都没出现过**。不是没生效，是**排在前面的通道先说话了**（R2 互斥）：雷电 `94d2f360` 被 `STRUCTURAL_VIRTUAL_EVIDENCE` 抢先，Pixel 6 `1c9526f4` 是真机（DMI=`none`、模块=`RESTRICTED`）。**所以这两条的定罪路径目前只由 `score_firmware_test.go` 的 8 个测试锁住，没有一份真实报告验证过。** 要补，需要一台「属性全擦、只留内核证据」的模拟器现场采集——雷电上造得出来（属性全能改，见 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §3），本轮没做。详见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §5。 |
 | 16 | **MI 8 没有字段集 27 报告** | **样本面** | 它最新一份是字段集 26 的 `dd334a08`，其中没有 `system.dmiIdentity` / `system.virtualModules`。所以字段集 27 只有**两台**设备的 App 口径数据（雷电 + Pixel 6），第三台缺失。**不能用 `run-as` 的 adb 观测去补这一格**——那违反视角铁律（见本文文首）。 |
@@ -1988,7 +2051,7 @@ F 系列记的是**已经发生并处理过**的缺口。下面是**还没处理
 | 字段集与值类型 | [protocol.go:87](../backend/cmd/sigmark/protocol.go#L87)、[field_dictionary.go:70](../backend/cmd/sigmark/field_dictionary.go#L70) |
 | **采集字段的四层登记（§14 第 44 项）** | 以 `Build.FINGERPRINT` 为反面样本：① Android 采集：[DeviceCollectors.kt:108](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L108)（**已采**）；② 投影：[LanDetails.kt:14](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L14)（`system` 组推送集，**缺 `fingerprint`**）、[:30](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L30)（本地集，同样缺）；③ Go 白名单：[protocol.go:34](../backend/cmd/sigmark/protocol.go#L34)（`parameterKeys["system"]`，**缺 `fingerprint`**）。`partitionField` 正则只放行 `partition_*`（[protocol.go:109](../backend/cmd/sigmark/protocol.go#L109)），无旁路。**第 ④ 层 `sysfsFields`**（[configuration_evidence.go:123](../backend/cmd/sigmark/configuration_evidence.go#L123)）是字段集 27 补的：`dmiIdentity` / `virtualModules` 都要登记，否则真机的 `RESTRICTED`+`errno` 行会让整包被拒（[:141](../backend/cmd/sigmark/configuration_evidence.go#L141) / [:147](../backend/cmd/sigmark/configuration_evidence.go#L147)）。见 §13.1 第 1b 项 |
 | 报告顶层 `coverage`（字段覆盖） | [protocol.go:501](../backend/cmd/sigmark/protocol.go#L501) |
-| 打分版本常量 `sigmark-score/5` | [score.go:67](../backend/cmd/sigmark/score.go#L67)（含 `/1` → `/2` → `/3` → `/4` → `/5` 的版本历史注释，L24–L66） |
+| 打分版本常量 `sigmark-score/6` | [score.go:83](../backend/cmd/sigmark/score.go#L83)（含 `/1` → `/2` → `/3` → `/4` → `/5` → `/6` 的版本历史注释，L24–L82） |
 | R10 两层形态 | [score.go:433](../backend/cmd/sigmark/score.go#L433)（`axisBlind` 循环）、[:464](../backend/cmd/sigmark/score.go#L464)（`declarationBlind` 循环）、[:470](../backend/cmd/sigmark/score.go#L470)（声明轴盲 → 不出版数字）、[:532](../backend/cmd/sigmark/score.go#L532)（窄形态：`bandA && axisBlind != ""` → B） |
 | U2 与 R10 的测试 | `score_usage_u2_test.go`（9 个）、`score_emulator_u2_test.go`（2 个，仿真器边界与老镜像新实例） |
 | 红队测试 | `score_redteam_decisive_test.go`（**决定性实验**：干净 100/A 基线，§13 F15 的主证据）、`score_redteam_clean_test.go`（隔离设备，基线带 30 分 `ram_dispersion`，故只到 88/B）、`score_redteam_test.go`（删 usage 证据、删身份一侧）、`score_redteam_overlay_test.go`（**被污染的作废实验，保留作方法论反面教材**） |

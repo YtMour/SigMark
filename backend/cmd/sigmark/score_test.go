@@ -278,18 +278,28 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 		decisive string // the cap code this branch must produce, "" when non-decisive
 	}
 	want := map[string]branch{
-		"HOOK_INJECTION":            {"hook_injection", 25, axisBehavior, ""},
-		"DEBUGGER_ATTACHED":         {"debugger_attached", 20, axisBehavior, ""},
-		"SELINUX_PERMISSIVE":        {"selinux_permissive", 15, axisBehavior, ""},
-		"ROOT_MANAGER_VISIBLE":      {"root_manager_visible", 12, axisBehavior, ""},
-		"MULTI_OPEN":                {"multi_open", 8, axisBehavior, ""},
-		"VIRTUAL_BUILD_MARKERS":     {"virtual_build_markers", 35, axisBehavior, "DECISIVE_VIRTUAL_BUILD"},
-		"IDENTITY_APP_UID":          {"identity_conflict", 25, axisDeclaration, "DECISIVE_IDENTITY_APP_UID"},
-		"IDENTITY_SKU":              {"identity_conflict", 15, axisDeclaration, ""},
-		"FOREIGN_PROFILE":           {"hardware_declaration_conflict", 30, axisDeclaration, "DECISIVE_FOREIGN_PROFILE"},
-		"HARDWARE_CHANNEL_CONFLICT": {"hardware_declaration_conflict", 30, axisDeclaration, ""},
-		"OVERLAY_CODENAME_MISMATCH": {"hardware_declaration_conflict", 15, axisDeclaration, ""},
-		"FRESH_BOOT_ON_AGED_ROM":    {"fresh_boot_on_aged_rom", 12, axisUsage, ""},
+		"HOOK_INJECTION":                 {"hook_injection", 25, axisBehavior, ""},
+		"DEBUGGER_ATTACHED":              {"debugger_attached", 20, axisBehavior, ""},
+		"SELINUX_PERMISSIVE":             {"selinux_permissive", 15, axisBehavior, ""},
+		"ROOT_MANAGER_VISIBLE":           {"root_manager_visible", 12, axisBehavior, ""},
+		"MULTI_OPEN":                     {"multi_open", 8, axisBehavior, ""},
+		"VIRTUAL_BUILD_MARKERS":          {"virtual_build_markers", 35, axisBehavior, "DECISIVE_VIRTUAL_BUILD"},
+		"IDENTITY_APP_UID":               {"identity_conflict", 25, axisDeclaration, "DECISIVE_IDENTITY_APP_UID"},
+		"IDENTITY_SKU":                   {"identity_conflict", 15, axisDeclaration, ""},
+		"FOREIGN_PROFILE":                {"hardware_declaration_conflict", 30, axisDeclaration, "DECISIVE_FOREIGN_PROFILE"},
+		"HARDWARE_CHANNEL_CONFLICT":      {"hardware_declaration_conflict", 30, axisDeclaration, ""},
+		"OVERLAY_CODENAME_MISMATCH":      {"hardware_declaration_conflict", 15, axisDeclaration, ""},
+		"DECLARATION_TIMELINE_INVERSION": {"declaration_timeline", 5, axisDeclaration, ""},
+		"FRESH_BOOT_ON_AGED_ROM":         {"fresh_boot_on_aged_rom", 12, axisUsage, ""},
+		// The third state of the firmware channels: the device was asked and refused. Ten
+		// points and no cap, because a locked-down handset (MDM, custom ROM, vendor SELinux
+		// policy) denies the same reads without being virtual — see score.go.
+		"FIRMWARE_READ_DENIED": {"firmware_read_denied", 10, axisBehavior, ""},
+		// Twelve, not decisive: a positive contradiction between two kernel-level facts, so
+		// above the ten charged for a refusal but below the fifteen charged for a direct
+		// overlay disagreement. See socFreqMismatchPoints in score.go for the full argument,
+		// including why a two-entry hand-measured registry must not gate a band.
+		"SOC_FREQ_TABLE_MISMATCH": {"soc_freq_table", 12, axisDeclaration, ""},
 	}
 
 	type seen struct {
@@ -369,6 +379,31 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 	record(scoreDevice(map[string]string{
 		"system.bootCount":           "2",
 		"system.partitionBuildDates": "system 2021-10-28 · vendor 2021-10-28",
+	}, nil))
+
+	// The declaration timeline branch. It is a *derived* label like
+	// fresh_boot_on_aged_rom: no profileSignal produces it, because it compares two archived
+	// rows rather than reading a label. The values are the Samsung-shaped archive
+	// (2a3d84b6), so the row is documented against a machine that really shows it.
+	record(scoreDevice(map[string]string{
+		"system.buildTime": "2024-08-13T01:28:42Z",
+		"system.patch":     "2026-07-05",
+	}, nil))
+
+	// The firmware read-denied branch: both doors shut, which is the erasure experiment.
+	record(scoreDevice(map[string]string{
+		"system.model":  "Pixel 6",
+		"system.device": "oriole",
+	}, map[string]string{
+		"system.dmiIdentity":    "RESTRICTED",
+		"system.virtualModules": "RESTRICTED",
+	}))
+
+	// The SoC frequency-table branch. The declared chip is a registered gs101 and the ladder
+	// is the Snapdragon 845 one measured on the Mi 8, so the two kernel-level facts disagree.
+	record(scoreDevice(map[string]string{
+		"system.socModel":  "gs101",
+		"cpu.cpufreqTable": "300/403/480/576..1420800;825/902/979/1056..1843200",
 	}, nil))
 
 	for code, expected := range want {
@@ -615,7 +650,16 @@ func TestScoreRule1EveryDeductionHasProvenance(t *testing.T) {
 					t.Errorf("deduction %s cites a key that is not in the report: %q", deduction.Code, key)
 				}
 			}
-			if !labelsByCode[deduction.Label] && deduction.Label != "overlay_codename" {
+			// Two kinds of label are legitimately absent from profileSignals: a channel
+			// name that is not a label at all (overlay_codename, §13 F2), and a *derived*
+			// label the score layer defines itself over archived rows (fresh_boot_on_aged_rom,
+			// declaration_timeline, soc_freq_table, §2.3 note). Both are documented, so both
+			// are named here rather than the assertion being loosened to "any non-empty
+			// string".
+			derived := deduction.Label == "fresh_boot_on_aged_rom" ||
+				deduction.Label == "declaration_timeline" ||
+				deduction.Label == "soc_freq_table"
+			if !labelsByCode[deduction.Label] && deduction.Label != "overlay_codename" && !derived {
 				t.Errorf("deduction %s cites an unknown label %q", deduction.Code, deduction.Label)
 			}
 		}

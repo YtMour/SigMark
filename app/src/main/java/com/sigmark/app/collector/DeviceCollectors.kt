@@ -138,6 +138,12 @@ private object SystemCollector : DeviceCollector {
         // "1" is direct evidence, an empty value is only "not reported", never "clean".
         declaredProperty("bootQemu", "ro.boot.qemu", "QEMU 启动标记", Regex("[01]"), false,
             "模拟器常自曝此属性；真机为空。单个属性可被 resetprop 删除，读到空值只表示未报告，不表示不是模拟器。")
+        // DMI and virtio are not properties, so an adversary cannot edit them with setprop
+        // or resetprop: one is a firmware table the kernel either registers or does not, the
+        // other is the set of drivers the running kernel actually loaded. That is why they
+        // sit above the property channel in strength, even though they are cheaper to read.
+        observation("dmiIdentity", "DMI 固件标识", SafeReader.dmiIdentity())
+        observation("virtualModules", "虚拟化驱动模块", SafeReader.virtualDeviceModules())
         if (Build.VERSION.SDK_INT >= 31) value("sku", "硬件 SKU", "Build.SKU") { Build.SKU }
         observation("baseOs", "基础系统版本", SafeReader.firstAvailable(
             { SafeReader.read("Build.VERSION.BASE_OS", "OEM 可选字段。") { normalizeValue(Build.VERSION.BASE_OS) } },

@@ -6,9 +6,9 @@ import {
   undeterminedLead,unscoredHeadline,
 } from '../src/score-view.ts';
 
-// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/5）。
+// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/6）。
 const payload=()=>({
-  version:'sigmark-score/5',
+  version:'sigmark-score/6',
   value:62,band:'C',bandLabel:'可疑',coverage:0.73,coverageLabel:'部分可判',decisive:false,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:45,coverage:0.9,deductions:[
@@ -277,22 +277,24 @@ test('all five band labels map, and each band headlines its own label',()=>{
   assert.equal(undeterminedLead,'这些通道没读到，所以本次判断不覆盖它们。');
 });
 
-// 版本协商（§8.4）。升到 sigmark-score/5 之后阈值可能变，一个还停在 /4 的前端
-// 如果照旧按 A≥85 染色，会把 /5 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
+// 版本协商（§8.4）。升到 sigmark-score/6 之后阈值可能变，一个还停在 /5 的前端
+// 如果照旧按 A≥85 染色，会把 /6 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
+// 样本故意用一个比当前更新的 /7：降级逻辑必须对「任何不认识的版本」成立，不能只对
+// 紧邻的上一版成立。这条断言如果只写 /6，那么把 scoreVersion 再升一次就会让测试自己变绿。
 test('an unknown score version stops colouring instead of guessing',()=>{
-  const raw={...payload(),version:'sigmark-score/6'};
+  const raw={...payload(),version:'sigmark-score/7'};
   const view=scoreView(raw);
   // 数字和 band 是后端算的，前端不许改写。
   assert.equal(view.band,'C');
   assert.equal(view.score,62);
   assert.equal(view.scored,true);
-  // 但颜色必须停用：我们不知道 /6 的阈值是不是还是 A≥85。
+  // 但颜色必须停用：我们不知道 /7 的阈值是不是还是 A≥85。
   assert.equal(view.tone,bandTones['?'],'未知版本不得沿用本版颜色');
   assert.notEqual(view.tone,bandTones.C);
   // 必须明说，不能静默降级。
   assert.equal(view.versionSupported,false);
-  assert.equal(view.version,'sigmark-score/6');
-  assert.ok(view.versionWarning.includes('sigmark-score/6'));
+  assert.equal(view.version,'sigmark-score/7');
+  assert.ok(view.versionWarning.includes('sigmark-score/7'));
   assert.ok(view.versionWarning.includes('颜色已停用'));
 });
 
@@ -311,17 +313,31 @@ test('the current version keeps its colour and carries no warning',()=>{
   assert.equal(view.versionSupported,true);
   assert.equal(view.versionWarning,null);
   assert.equal(view.tone,bandTones.C);
-  assert.equal(view.version,'sigmark-score/5');
+  assert.equal(view.version,'sigmark-score/6');
 });
 
-// 真实仿真器样本本身就是 /1，必须走正常路径——用真机数据兜住这次改动。
-test('the real emulator capture is still a supported version',()=>{
+// 真实仿真器样本逐字取自 API，它记录的是**当时**的 /5 输出。判据升到 /6 之后这份字节没有变，
+// 而 score 是每次请求从 parameters 重算的（device_profile.go:393），所以今天再读同一条报告
+// 会拿到 /6。两者都对，冲突只发生在「把历史字节当成当前契约」的时候。
+//
+// 所以这里断言的不是「它仍然被支持」，而是「真实字节走降级路径时的行为」——这比改 fixture 的
+// 版本号更有价值：改版本号等于伪造一份抓包，而这条测试证明降级逻辑在真机数据上成立。
+//   - band 仍是后端算的 D，前端不得改写
+//   - 数字仍然不显示，因为 null 是这份报告自己的结论，与版本无关
+//   - 颜色必须停用，并说明原因
+test('the real /5 capture now takes the downgrade path, and its verdict still renders',()=>{
   const raw=emulator();
-  const view=scoreView(raw);
+  // 前置断言：这份 fixture 必须仍是抓包时的原样，否则下面的断言在测空气。
   assert.equal(raw.version,'sigmark-score/5');
-  assert.equal(view.versionSupported,true);
-  assert.equal(view.versionWarning,null);
-  assert.equal(view.tone,bandTones.D);
+  const view=scoreView(raw);
+  assert.equal(view.versionSupported,false,'/5 已不是当前判据版本');
+  assert.equal(view.tone,bandTones['?']);
+  assert.ok(view.versionWarning.includes('sigmark-score/5'));
+  assert.ok(view.versionWarning.includes('sigmark-score/6'));
+  // 结论和数字是后端的产物，不随前端认不认得版本而改变。
+  assert.equal(view.band,'D');
+  assert.equal(view.bandLabel,'高度可疑');
+  assert.equal(view.scored,false);
 });
 
 // 第五个 reason（§8.4 / §13 F12）。它不是字段状态，是「我们登记表缺值」。
@@ -342,4 +358,65 @@ test('PROFILE_UNSET is rendered as our own data gap, not as an unread field',()=
   // 未识别的 reason 不得静默变成空字符串：原样透出比留白诚实。
   const unknown=scoreView({...payload(),undetermined:[{axis:'declaration',keys:['x'],reason:'SOMETHING_NEW'}]});
   assert.equal(unknown.undetermined[0].reasonText,'SOMETHING_NEW');
+});
+
+// 第六个 reason（sigmark-score/6）。`cpu.cpufreqTable` 读到了，但登记表里这颗 SoC 没有实测
+// 阶梯。它和 PROFILE_UNSET 同一族：修法是补登记表，不是重采设备。如果它退化成「系统限制
+// 读取」的兜底文案，运维会去排查权限，而权限是对的——这正是两句话必须不同的原因。
+test('SOC_FREQ_UNCOMPARABLE is our own registry gap, not a denied read',()=>{
+  const raw={...payload(),undetermined:[
+    {axis:'declaration',keys:['cpu.cpufreqTable'],reason:'SOC_FREQ_UNCOMPARABLE'},
+    {axis:'declaration',keys:['cpu.cpufreqTable'],reason:'RESTRICTED'},
+  ]};
+  const view=scoreView(raw);
+  const [uncomparable,denied]=view.undetermined;
+  assert.deepEqual(uncomparable.keys,['cpu.cpufreqTable']);
+  assert.equal(uncomparable.reasonText,'读到内核频率表，但该 SoC 缺实测阶梯可对照');
+  // 同一个字段，两种原因两种修法：一个补表，一个查权限。
+  assert.equal(denied.reasonText,'系统限制读取');
+  assert.notEqual(uncomparable.reasonText,denied.reasonText);
+});
+
+// ===== 证据层级 evidenceTier（字段集 28 之后新增）=====
+//
+// 它回答的是与 band 正交的另一个问题：band 说「有多可疑」，tier 说「有多少结论来自
+// 设备无法自述的证据」。两者不能互相推导，也不能拿 tier 去修正 band。
+
+test('evidence tier passes through and carries a note',()=>{
+  const view=scoreView({...payload(),evidenceTier:'ATTESTED',evidenceTierLabel:'含硬件签名证据'});
+  assert.equal(view.evidenceTier,'ATTESTED');
+  assert.equal(view.evidenceTierLabel,'含硬件签名证据');
+  assert.equal(view.hasEvidenceTier,true);
+  assert.match(view.evidenceTierNote,/Google 硬件认证根/);
+});
+
+test('a report without evidence tier renders no tier, not the weakest tier',()=>{
+  // 字段集 28 之前的报告没有这两个字段。把它渲染成「仅设备自述」是一次断言——
+  // 我们当时根本没查过认证，所以那不是「自述」，那是「没查」。
+  const view=scoreView(payload());
+  assert.equal(view.evidenceTier,'');
+  assert.equal(view.hasEvidenceTier,false);
+  assert.equal(view.evidenceTierNote,'');
+});
+
+test('evidence tier never alters band, score or decisive',()=>{
+  const base=scoreView(payload());
+  const tiers=['SELF_REPORTED','PARTIALLY_ATTESTED','ATTESTED'];
+  for(const tier of tiers){
+    const view=scoreView({...payload(),evidenceTier:tier});
+    assert.equal(view.band,base.band,`band changed for ${tier}`);
+    assert.equal(view.score,base.score,`score changed for ${tier}`);
+    assert.equal(view.headline,base.headline,`headline changed for ${tier}`);
+    assert.equal(view.decisive,base.decisive,`decisive changed for ${tier}`);
+    assert.equal(view.tone,base.tone,`tone changed for ${tier}`);
+  }
+});
+
+test('an unrecognised evidence tier is passed through, not blanked',()=>{
+  // 后端将来加了新层级、前端还没更新时，原样透出比留白诚实。
+  const view=scoreView({...payload(),evidenceTier:'STONEWALL',evidenceTierLabel:'新层级'});
+  assert.equal(view.evidenceTier,'STONEWALL');
+  assert.equal(view.hasEvidenceTier,true);
+  // 但说明文案为空——不认识的层级不能编一段解释。
+  assert.equal(view.evidenceTierNote,'');
 });

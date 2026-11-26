@@ -415,7 +415,7 @@ func TestFieldSet17To18DictionaryMetadata(t *testing.T) {
 		meta[entry.Key] = entry
 	}
 	// maxFields for field set 26 is 260: these 236 static keys plus 24 partition rows.
-	if len(meta) != 236 {
+	if len(meta) != 238 {
 		t.Fatalf("static registry = %d keys, want 236", len(meta))
 	}
 	if got := meta["system.initialSdk"]; got.SinceFieldSet != 18 || got.ValueKind != "integer_text" ||
@@ -752,7 +752,7 @@ func TestFieldSet25OverlayEvidence(t *testing.T) {
 	}
 	// The header moves with every field set that adds a key. overlayEvidence still
 	// arrives at field set 25; bootQemu arrives at 26, so the current header is 26.
-	if latestFieldSet != 26 || dictionaryVersion != "sigmark-lan-fields/17" {
+	if latestFieldSet != 27 || dictionaryVersion != "sigmark-lan-fields/18" {
 		t.Errorf("dictionary header = %d %q", latestFieldSet, dictionaryVersion)
 	}
 

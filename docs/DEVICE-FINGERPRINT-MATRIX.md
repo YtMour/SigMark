@@ -1,10 +1,10 @@
-﻿# 跨设备指纹对照矩阵
+# 跨设备指纹对照矩阵
 
 本文回答一个问题：**现有采集字段里，哪些能把「真机 / 模拟器」分开，哪些会撞车。**
 
 只写从**已归档报告**里读出来的值，不写推测。每个值都能按文末的复现步骤重新取到。
 
-最后更新：2026-11-26。
+最后更新：2026-11-26（§8 补入字段集 27 的两个新字段）。
 
 ---
 
@@ -19,6 +19,8 @@
 | **MI** | `77e577c1-c84b-4c5e-bb53-a9fe882be7bf` | 小米 MI 8 | 25 | 2025-11-25T12:44:55Z | 1.21.2 |
 
 选这三份的理由：**fieldSetVersion 都是 25**，字段集完全一致，逐字段比对才有意义。库里共 26 份报告，fieldSet 从 16 到 25 不等，跨 fieldSet 比对会把「字段没采」误读成「值不同」。
+
+> **本节是字段集 25 的快照，之后没有重做全表。** 后续两轮分别升到字段集 26（+`system.bootQemu`）和 27（+`system.dmiIdentity` / `system.virtualModules`），库内报告从 26 份增至 30 份。**新增字段单独记在 §8**，而不是把上面这张 216 键的矩阵整体重算一遍——重算会牵动 §2 的 201 个值格与 §3 的 59 个撞车字段，收益远小于风险。**这份矩阵的结论（哪些字段能区分、哪些撞车）在字段集 27 上没有变化**，因为新增的两个字段都属于「模拟器命中 / 真机阴性」型，与已有的 `cpu.cpuInfo`、`system.boardPlatform` 同族。
 
 ### 0.2 取值规则
 
@@ -42,6 +44,8 @@
 | MI | 204 | 12 | 23（21 `UNAVAILABLE` + 2 `RESTRICTED`） |
 
 `[NOFIELD]` 的差异来自 `partition_*` 与 Wi-Fi 明细两组，见 §7.2。
+
+> **本节的 216 是字段集 25 口径。** 之后两轮各新增字段（26：`system.bootQemu`；27：`system.dmiIdentity` / `system.virtualModules`），全库去重后是 **219 个 `group.key`**。见 §8.1。本节不重算，因为上面那张表的每一格都绑定在字段集 25 的三份报告上，改数字就得重取全部 201 个值格。
 
 ---
 
@@ -540,3 +544,85 @@ $p.score.axes | ForEach-Object { $_.deductions }
 - **只做字段对照，不做判决。** 哪些字段该进判据是 §6 的建议，采纳与否由打分体系决定。
 - **样本只有三台。** 「两台真机共识」不等于「所有真机共识」——`sdm845` 和 `gs101` 之外的 SoC 未覆盖，`hardware_facts.go` 的注册表也只有 6 条。
 - **`[UNAVAILABLE]` 不等于「设备没有这个能力」。** 它可能是 API 级别不够、厂商不实现、或权限不足。本文件只记录「取不到」，不推断原因。
+
+---
+
+## 8. 字段集 26 / 27 的两个新增字段（补记）
+
+§0–§7 是字段集 25 的快照。之后两轮各新增了字段，这里单独记，**不改上面那张矩阵**。
+
+### 8.1 版本推移
+
+| 字段集 | 新增 key | 库内首次出现 | 备注 |
+| --- | --- | --- | --- |
+| 25 → 26 | `system.bootQemu` | 雷电 `9d5b546e`（2026-11-26T07:51Z） | 全库 `group.key` 从 **216 → 217** |
+| 26 → 27 | `system.dmiIdentity`、`system.virtualModules` | 雷电 `94d2f360`（2026-11-26T08:35Z） | 雷电侧 **210 → 212**；全库 **217 → 219** |
+
+**逐项核对过：没有字段被删除**，两次都是纯新增。
+
+### 8.2 两个新字段的采集说明
+
+| 项 | `system.dmiIdentity` | `system.virtualModules` |
+| --- | --- | --- |
+| 标签 | DMI 固件标识 | 虚拟化驱动模块 |
+| 组 / key | `system` / `dmiIdentity` | `system` / `virtualModules` |
+| 内核路径 | `/sys/class/dmi/id/{product_name,sys_vendor,board_name}` | `/sys/module` |
+| 单位 | 固件身份三元组 | 内核模块名列表 |
+| 读取器 | [SafeReader.kt:279](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L279) | [SafeReader.kt:333](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L333) |
+| 采集登记 | [DeviceCollectors.kt:145](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L145) | [DeviceCollectors.kt:146](../app/src/main/java/com/sigmark/app/collector/DeviceCollectors.kt#L146) |
+| 投影 | [LanDetails.kt:30](../app/src/main/java/com/sigmark/app/lan/LanDetails.kt#L30)（`diagnosticFields`） | 同上 |
+| Go 白名单 | [protocol.go:97](../backend/cmd/sigmark/protocol.go#L97) | 同上 |
+| **sysfs 路径登记** | [configuration_evidence.go:141](../backend/cmd/sigmark/configuration_evidence.go#L141) | [configuration_evidence.go:147](../backend/cmd/sigmark/configuration_evidence.go#L147) |
+| 值的形状 | `product,vendor,board` 逗号拼接；缺失补空、拒绝补 `?`；三个全 `ENOENT` → `none` | 命中前缀的模块名逗号拼接；无命中 → `none`；列举被拒 → `RESTRICTED` |
+| 前缀表 | — | `virtio` / `goldfish` / `ranchu` / `qemu` / `vbox`（[SafeReader.kt:68](../app/src/main/java/com/sigmark/app/collector/SafeReader.kt#L68)） |
+
+**`sysfs 路径登记` 这一层容易被漏掉，代价是整包被拒。** 字段集 27 刚上线时 Pixel 6 的上传被 400 打回来，原因就是 `virtualModules` 是 `RESTRICTED` 且带 `errno 13`，而 `errno` 只允许出现在已登记的 sysfs 字段上。修完之后两个字段都有了登记项。`protocol_payload27_test.go` 现在锁住这条。
+
+### 8.3 新字段在三台设备上的实测值
+
+| 字段 | LD（雷电，`94d2f360`） | PX（Pixel 6，`1c9526f4`） | MI（MI 8） |
+| --- | --- | --- | --- |
+| `system.bootQemu` | **`1`** `AVAILABLE` | `''` `UNAVAILABLE` | `''` `UNAVAILABLE`（字段集 26 的 `dd334a08`） |
+| `system.dmiIdentity` | **`VirtualBox,innotek GmbH,VirtualBox`** `AVAILABLE` | **`none`** `AVAILABLE` | `[NOFIELD]` |
+| `system.virtualModules` | **`virtio_blk,virtio_gpu,virtio_net,virtio_pci,virtio_pci_modern_dev`** `AVAILABLE` | `''` `RESTRICTED` errno 13 | `[NOFIELD]` |
+
+**MI 8 是 `[NOFIELD]`，不是「取不到」**——它没有字段集 27 的报告（最新是字段集 26 的 `dd334a08`）。这正是 §0.2 那条硬纪律的实例：**「字段没有」和「字段有但值为空」必须分开读**。
+
+### 8.4 这两个字段落在本文件哪一类
+
+按 §4 的分类，它们属于**第一梯队**（一票能区分），不是「真机共识」型：
+
+| 字段 | 判定形态 | 为什么不是「共识」型 |
+| --- | --- | --- |
+| `system.dmiIdentity` | **存在即异常** | 真机是 `none`（节点根本不存在），模拟器有值。不需要「多台真机取值一致」这个前提 |
+| `system.virtualModules` | **命中即异常** | 真机列表里不含虚拟化前缀。但注意它是 `RESTRICTED`（列不出），**阴性侧不可用** |
+
+**这两个字段的强度比 §4.1 的两个更高**：`cpu.cpuInfo` 和 `system.boardPlatform` 都能被属性改写或权限收紧削弱，而这两个读的是内核启动时注册的东西。雷电上实测 root 也写不进 DMI 节点、`rmmod` 卸载不掉驱动——**改不动**。详见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md)。
+
+**但它们的阴性侧不对称，这直接影响能不能进「撞车清单」**：
+
+- `dmiIdentity` = `none` 是**有效阴性**，可以为设备背书「没有 DMI 表」；
+- `virtualModules` = `RESTRICTED` **不是阴性**，什么都不能证明。
+
+所以**只有 `dmiIdentity` 够格进 §3 的撞车清单**（三台真机应当都收敛到 `none`）——但本轮只有 Pixel 6 一台有归档值，MI 8 缺字段集 27 报告，**凑不齐三台，所以没有加进去**。这一项留待下轮补齐。
+
+### 8.5 字段集 27 的两个报告（补进 §7.3 的取数清单）
+
+| 设备 | 报告 ID | 字段集 | `parameters` | coverage 汇总 |
+| --- | --- | --- | --- | --- |
+| 雷电 LDPlayer 9 | `94d2f360-bca5-4227-8d00-ed2d49492578` | 27 | 212 | 253 |
+| Pixel 6 | `1c9526f4-de31-4bd0-979e-f135dbb06985` | 27 | 217 | 283 |
+
+```powershell
+$h = @{ Authorization = "Bearer YM" }
+$base = "http://192.168.1.114:48272"
+
+# 两个新字段
+$d = Invoke-RestMethod -Uri "$base/api/admin/reports/94d2f360-bca5-4227-8d00-ed2d49492578" -Headers $h
+$d.report.parameters | Where-Object { $_.key -in 'dmiIdentity','virtualModules','bootQemu' }
+
+# 真机侧对照
+$p = Invoke-RestMethod -Uri "$base/api/admin/reports/1c9526f4-de31-4bd0-979e-f135dbb06985" -Headers $h
+$p.report.parameters | Where-Object { $_.key -in 'dmiIdentity','virtualModules','bootQemu' }
+```
+

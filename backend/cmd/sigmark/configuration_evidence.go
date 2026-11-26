@@ -135,6 +135,19 @@ var sysfsFields = map[string]sysfsFieldSpec{
 		paths: []string{"/sys/class/power_supply/battery/temp", "/sys/class/power_supply/bms/temp"},
 		unit:  "0.1 °C",
 	},
+	// The DMI table is a single observation aggregated from three fixed nodes, so the
+	// recorded source is the brace-expanded path, not one node. A handset answers "none"
+	// because the kernel registers no DMI class there; only a guest has a table to read.
+	"system.dmiIdentity": {
+		paths: []string{"/sys/class/dmi/id/{product_name,sys_vendor,board_name}"},
+		unit:  "firmware identity triple",
+	},
+	// A listing, not a file. A handset can stat the directory and still be refused the
+	// entries, which is why the row is RESTRICTED with errno 13 rather than absent.
+	"system.virtualModules": {
+		paths: []string{"/sys/module"},
+		unit:  "kernel module names",
+	},
 }
 
 func validCPUList(value string) bool {

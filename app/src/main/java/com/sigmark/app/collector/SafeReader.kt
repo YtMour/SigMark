@@ -276,26 +276,50 @@ internal object SafeReader {
     // ENOENT on all three is a real answer ("no DMI"), so it is returned as a value rather
     // than a gap — but a partial read (one node denied, another present) is NOT collapsed
     // into "no DMI": that would turn a restricted read into a clean bill of health.
-    fun dmiIdentity(): ReadResult<String> = bounded("$dmiBase/id/{product_name,sys_vendor,board_name}", fileTimeoutMs) {
-        read("$dmiBase/id/{product_name,sys_vendor,board_name}",
-            "读取 product_name / sys_vendor / board_name 三个固定节点，按 product,vendor,board 顺序拼接；三个都不存在时返回 none（真机常态）。") {
-            val parts = mutableListOf<String>()
-            var present = 0
-            var denied = 0
-            for (target in listOf(Node.DMI_PRODUCT_NAME, Node.DMI_SYS_VENDOR, Node.DMI_BOARD_NAME)) {
-                val reading = node(target)
+    fun dmiIdentity(read: (Node) -> ReadResult<String> = ::node): ReadResult<String> {
+        // Representative failure for the gap case. read() wraps a null answer into
+        // NOT_REPORTED and drops the status, reason and errno that made it a gap, so the
+        // reading is carried out of the inner block and re-applied below. A denied read
+        // wins over a read error because "we were blocked" says more than "it threw".
+        var gap: ReadResult<String>? = null
+        val result = bounded("$dmiBase/id/{product_name,sys_vendor,board_name}", fileTimeoutMs) {
+            read("$dmiBase/id/{product_name,sys_vendor,board_name}",
+                "读取 product_name / sys_vendor / board_name 三个固定节点，按 product,vendor,board 顺序拼接；三个都不存在时返回 none（真机常态）。") {
+                val parts = mutableListOf<String>()
+                var present = 0
+                var denied = 0
+                var failed = 0
+                for (target in listOf(Node.DMI_PRODUCT_NAME, Node.DMI_SYS_VENDOR, Node.DMI_BOARD_NAME)) {
+                    val reading = read(target)
+                    when {
+                        reading.value != null -> { present++; parts += reading.value.trim() }
+                        reading.status == ValueStatus.RESTRICTED -> {
+                            denied++; parts += "?"
+                            if (gap?.status != ValueStatus.RESTRICTED) gap = reading
+                        }
+                        // ENOENT means the node genuinely does not exist, which is the handset
+                        // answer. Anything else (a read error, a stub that threw) is a gap and
+                        // must not be folded into "no DMI" — see the note above.
+                        reading.reason == ReadReason.NODE_MISSING -> parts += ""
+                        else -> { failed++; parts += ""; if (gap == null) gap = reading }
+                    }
+                }
                 when {
-                    reading.value != null -> { present++; parts += reading.value.trim() }
-                    reading.status == ValueStatus.RESTRICTED -> { denied++; parts += "?" }
-                    else -> parts += ""
+                    present == 0 && denied == 0 && failed == 0 -> "none"
+                    present == 0 -> null // nothing readable: a gap, not an answer
+                    else -> parts.joinToString(",")
                 }
             }
-            when {
-                present == 0 && denied == 0 -> "none"
-                present == 0 -> null // every node denied: a gap, not an answer
-                else -> parts.joinToString(",")
-            }
         }
+        if (result.value != null) return result
+        val failure = gap ?: return result
+        // The note must describe the gap, not the handset answer: the inner block's wording
+        // ("三个都不存在时返回 none") would be a misleading explanation of a null value.
+        val note = if (failure.status == ValueStatus.RESTRICTED)
+            "至少一个 DMI 节点被拒绝读取，其余节点也没有读出值，不能据此断言本机没有 DMI 表。"
+        else "至少一个 DMI 节点读取失败，其余节点也没有读出值，不能据此断言本机没有 DMI 表。"
+        return result.copy(status = failure.status, reason = failure.reason, errno = failure.errno,
+            detail = listOfNotNull(failure.detail, note).joinToString(" "))
     }
 
     // Virtio is the paravirtualised device family: a guest OS under QEMU/KVM/VirtualBox
@@ -306,7 +330,7 @@ internal object SafeReader {
     // directory exists on both a phone and an emulator, so EACCES says nothing about what
     // is inside it. Only a successful listing that contains no match is evidence of a
     // handset, and that is why none and unknown must stay distinguishable.
-    fun virtualDeviceModules(): ReadResult<String> = listNames(sysModuleBase, maxEntries = 512).map { names ->
+    fun virtualDeviceModules(list: (String, Int) -> ReadResult<List<String>> = ::listNames): ReadResult<String> = list(sysModuleBase, 512).map { names ->
         val hits = names.filter { name ->
             virtualModulePrefixes.any { prefix -> name.startsWith(prefix, ignoreCase = true) }
         }

@@ -125,9 +125,11 @@ ro.kernel.qemu = (空)   ← 被清掉了
 1. **空值 ≠ 干净。** 两台真机都是 `UNAVAILABLE`（属性不存在），雷电是 `'1'`。
    读到 `'1'` 是**直接证据**；读到空只表示**没报告**，不表示不是模拟器——
    一个记得 `resetprop ro.boot.qemu` 的模拟器同样会给出空值。
-2. **目前还没有规则读它。** 全库 grep `bootQemu`，除白名单 `protocol.go:96` 外
-   **没有任何规则消费它**。所以它现在的状态是「**采到了、归档了、判据还没接**」——
-   这正是 §6.5 那条方法论的实例：证据已经在库里，缺的是有人去接。
+2. ~~目前还没有规则读它。~~ **本轮已接上**：`QEMU_BOOT_FLAG`（35 分、决定性，
+   [score.go:1235](../backend/cmd/sigmark/score.go#L1235)）在字段集 26 归档之后补的。
+   从「采到了、判据没接」到「接上了」正好隔了一轮——**这本身是个可复用的教训：
+   字段先入库不等于能力已上线，两者之间隔着一次判据接入。**
+   但它仍排在五条通道的第 3 位（见 §4.5），因为它照样能被 `resetprop` 擦掉。
 
 ---
 
@@ -437,25 +439,122 @@ behavior 轴 deductions = 35 + 15 = 50
 
 所以验证不能只看 `band`：**`band` 对，不代表分数对；分数对，不代表账本对。** `TestScoreDecisiveAxisScoreMatchesItsOwnLedger` 就是为此写的——它对**每个 fixture** 断言 `轴分 == clamp(100 − Σpoints, 0, 100)`，因为「某条分支在求和之后 append」这种错从任何单条分支都看不出来，只能整体扫。
 
+### 4.5 五条虚拟化通道矩阵（字段集 27）
+
+behavior 轴的虚拟化判据从 2 条长到 **5 条**。全部 **35 分、全部决定性、互相排斥**。
+
+| # | 规则码 | 数据来源 | 字段集 | 可擦除性 | 雷电实测 | Pixel 6 实测 | MI 8 实测 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `VIRTUAL_BUILD_MARKERS` | 属性黑名单标签（`cpu.hardware` / `system.product` / `system.device`） | 早期即有 | 改三行属性即可 | **不命中**（`?`，它改成 `RMX5010`/`unicorn`） | 不命中 | 不命中 |
+| 2 | `STRUCTURAL_VIRTUAL_EVIDENCE` | `cpu.cpuInfo` + `system.boardPlatform` 自相矛盾 | 25 | 擦 `/proc/cpuinfo` 读权限（贵） | **命中 35**（`AMD Ryzen 9 9950X` + `aosp-user`） | 不命中（真 SoC + 真内核视图） | 不命中 |
+| 3 | `QEMU_BOOT_FLAG` | `system.bootQemu == "1"` | 26 | `resetprop` 删除 | `bootQemu='1'` 但有 #2 抢先 | `UNAVAILABLE` | `UNAVAILABLE` |
+| 4 | **`DMI_FIRMWARE_TABLE`** | `system.dmiIdentity != "none"` | **27** | **改不了** | `VirtualBox,innotek GmbH,VirtualBox` 有 #2 抢先 | `none` → 静默 | 未归档（§4.5.3） |
+| 5 | **`VIRTIO_DRIVER_LOADED`** | `system.virtualModules` 命中虚拟化驱动前缀 | **27** | **改不了** | `virtio_blk,…` 5 项，有 #2 抢先 | `RESTRICTED` errno 13 → 静默 | 未归档（§4.5.3） |
+
+**代码入口**：结构通道 [score.go:1104](../backend/cmd/sigmark/score.go#L1104)、boot 标记 [:1115](../backend/cmd/sigmark/score.go#L1115)、固件两条 [:1125](../backend/cmd/sigmark/score.go#L1125)，三处共用同一个 `markerHit`。
+
+#### 4.5.1 「互斥」不是省分，是 R2
+
+一台设备同时命中五条也只扣 **35 分**。这不是怕扣太多，是**一因一果**：五条问的都是「这台机器是不是虚拟化环境」，只是问的地方不同。同一事实收五次费，账本会从「可读」退化成「荒谬」——雷电同时满足 #2/#3/#4/#5，若无互斥会被扣 140 分，`value` 变负数。
+
+**顺序也有讲究，不是随意排的**：越便宜、越容易伪造的排越前。属性通道先说话；属性被擦干净了，才轮到内核级两条。**所以越往后命中，对手付出的成本越高。**
+
+#### 4.5.2 一条分裂：前三条读属性，后两条读内核
+
+| 组 | 通道 | 读的是什么 | 一行 `setprop` 能否擦掉 |
+| --- | --- | --- | --- |
+| 属性组 | #1 #2(软通道) #3 | `ro.*` 属性 / 内核视图字符串 | #1 能、#3 能、#2 的软通道能 |
+| **内核组** | **#4 #5** | **内核启动时注册的 DMI 类 / 已加载驱动清单** | **不能**（§4.5.4 实测） |
+
+「SigMark 能不能被一行 setprop 洗白」这个问题，到字段集 27 之后答案变成了**「不再能」**：属性可以全擦，DMI 表和 virtio 模块还在。这跟 `/4` 之前完全不同——那时擦干净三行属性，35 分就消失了（§4.0 的成本清单）。
+
+#### 4.5.3 一个必须点明的空档：这两条新通道在真实数据上一次都没命中过
+
+**如实记录**：库里 30 份报告，`DMI_FIRMWARE_TABLE` 与 `VIRTIO_DRIVER_LOADED` **零命中**。
+
+不是规则没生效，是**排在前面的通道先说话了**：
+
+| 报告 | 设备 | 实际扣分 | 新通道为什么静默 |
+| --- | --- | --- | --- |
+| `94d2f360`（字段集 27） | 雷电 | `STRUCTURAL_VIRTUAL_EVIDENCE:35` + `SELINUX_PERMISSIVE:15` | #2 抢先，R2 互斥 |
+| `1c9526f4`（字段集 27） | Pixel 6 | `FOREIGN_PROFILE:30` + `OVERLAY_CODENAME_MISMATCH:15` | 真机，两条都是阴性 |
+
+**所以这两条通道的定罪路径目前只由单元测试锁住**（`score_firmware_test.go` 的 8 个测试），**没有被任何一份归档报告验证过**。要补上，得有一台「属性全擦、只留内核证据」的模拟器现场采集——`TestFirmwareChannelsSurviveAPropertyScrub` 构造的就是那个场景，但还没在真机上跑。**这一项列入 §六 未完成项。**
+
+另外 **MI 8 没有字段集 27 的报告**：它最新一份是字段集 26 的 `dd334a08`，里面没有这两个字段。上表 MI 8 列只能填「未归档」，不能靠 `run-as` 的 `adb` 观测去冒充（那违反 §〇 铁律）。
+
+#### 4.5.4 内核组改不动的实测依据
+
+雷电是 adb root 环境。先证明 `su` 本身有效，再证明这两个对象对 `su` 也不可写：
+
+```
+$ adb -s 127.0.0.1:5557 shell "su -c 'id'"
+uid=0(root) gid=0(root) groups=0(root) context=u:r:su:s0
+
+# su 能写普通位置、能改属性
+$ adb -s 127.0.0.1:5557 shell "su -c 'setprop ro.board.platform pineapple; getprop ro.board.platform'"
+pineapple
+
+# 同一把 root，动 DMI：写不进、删不掉
+$ adb -s 127.0.0.1:5557 shell "su -c 'echo hacked > /sys/class/dmi/id/product_name'"
+sh: can't create /sys/class/dmi/id/product_name: Permission denied
+$ adb -s 127.0.0.1:5557 shell "su -c 'rm -f /sys/class/dmi/id/product_name'"
+rm: /sys/class/dmi/id/product_name: Operation not permitted
+
+# 同一把 root，卸驱动：工具在、权限在、卸不掉
+$ adb -s 127.0.0.1:5557 shell "su -c 'rmmod virtio_net'"
+rmmod: failed to unload virtio_net: Function not implemented
+$ adb -s 127.0.0.1:5557 shell "su -c 'mkdir /sys/module/zzprobe'"
+mkdir: '/sys/module/zzprobe': Operation not permitted
+```
+
+`Function not implemented` + 无 `refcnt` 节点 = 这些驱动是**内建（built-in）**的，不是可卸载模块。**要擦掉这条证据，代价不是一行 setprop，是重编内核。**
+
+`ro.board.platform` 已用同一条 `setprop` 改回 `aosp-user` 并复核。
+
+#### 4.5.5 最重要的不对称：DMI 双向，virtio 单向
+
+| 项 | `DMI_FIRMWARE_TABLE` | `VIRTIO_DRIVER_LOADED` |
+| --- | --- | --- |
+| 真机读数 | `none`（**`AVAILABLE`**） | 空（**`RESTRICTED`** / errno 13） |
+| 真机底层形态 | **节点不存在**（`ENOENT`） | **目录存在、`list()` 被拒**（`EACCES`） |
+| 读到命中值 | 确定是虚拟化 | 确定是虚拟化 |
+| 读到「干净」值 | **`none` = 本机确实没有 DMI 表** | **`RESTRICTED` = 什么都不知道** |
+| 能否为设备背书 | ✅ **能**（`none` 是有效阴性） | ❌ **不能**（拒绝 ≠ 干净） |
+| 方向 | **双向** | **单向** |
+
+**为什么会有这个差别**：DMI 的答案是「有 / 没有」，而「没有」可以被证明——ARM 启动链上没有 SMBIOS，手机没有 DMI 类是**结构性**的，不是碰巧。三个节点全 `ENOENT` 是一个**完整的否定**。
+
+模块清单的答案却是「看不到 / 看到了这些」。`/sys/module` 在真机和模拟器上都存在（都是 Linux 内核），区别只在内容。目录存在但列不出，只能得出「被挡住了」——可能是 SELinux 普通收紧，也可能是对手 `chcon` 掉了权限，**两者在报告里长得一样**。
+
+**所以把 `RESTRICTED` 当 `none` 读，等于给攻击者留一行洗白路径**：让 App 列不出目录，这条通道就永远静音，且报告上看起来跟干净真机没差别。
+
+**由此产生三条判据约束**（详见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §4.3）：
+
+1. 只认 `AVAILABLE`；`RESTRICTED` 记 gap，**永不记干净**（[score.go:1337](../backend/cmd/sigmark/score.go#L1337) 的 `availableParameter`）。
+2. DMI 的 `none` 要当**有效阴性**参与判定，不能当 gap——否则真机永远没有阴性样本，规则等于没被验证过。
+3. 两条互斥，一台设备只扣 35（[score.go:1310](../backend/cmd/sigmark/score.go#L1310) 的 `break`）。
+
+**这三种状态在报告里必须长得不一样**：`none` / `RESTRICTED` / `UNAVAILABLE` 不能在前端被渲染成同一个「—」。
 
 ---
 
 ## 五、平台覆盖现状
 
-| 平台 | 属性实测 | 采集上传 | **字段集 26 实测** | 状态 |
-| --- | --- | --- | --- | --- |
-| AOSP AVD `sigmark-emu34`（android-34） | ✅ | ✅ | —（未在 26 上复采） | 完成（字段集 20–25 时代） |
-| AOSP AVD android-30（老 API） | ✅ | ✅ | —（未在 26 上复采） | 完成（官方重发镜像） |
-| 雷神 LDPlayer 9 | ✅ | ✅ | ✅ `9d5b546e` | **完成（本文件主体）** |
-| **Pixel 6（真机）** | ✅ | ✅ | ✅ `2b931bd3` | 完成（伪装机型的真机样本） |
-| **MI 8（真机）** | ✅ | ✅ | ✅ `dd334a08` | 完成（原生真机对照） |
-| redroid（容器化） | ❌ | ❌ | ❌ | **环境阻塞**：Windows 内核无 `/dev/binder`，容器 exit 129 |
-| Android-x86 / Bliss | ❌ | ❌ | ❌ | 未开始（需 VirtualBox/VMware + ISO） |
-| Waydroid | ❌ | ❌ | ❌ | 未开始（需 Linux + Wayland，Windows 不可用） |
-| arm64-v8a 在 x86 宿主 | ❌ | ❌ | ❌ | **FATAL：QEMU2 不支持跨架构**（已下载镜像实测，见 §6.2） |
-| `-writable-system` 持久化 | ❌ | ❌ | ❌ | **块设备只读**：root 也解不开（`'/dev/block/sda2' is read-only`） |
+| 平台 | 属性实测 | 采集上传 | 字段集 26 实测 | **字段集 27 实测** | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| AOSP AVD `sigmark-emu34`（android-34） | ✅ | ✅ | —（未在 26 上复采） | —（未在 27 上复采） | 完成（字段集 20–25 时代） |
+| AOSP AVD android-30（老 API） | ✅ | ✅ | —（未在 26 上复采） | —（未在 27 上复采） | 完成（官方重发镜像） |
+| 雷神 LDPlayer 9 | ✅ | ✅ | ✅ `9d5b546e` | ✅ **`94d2f360`** | **完成（本文件主体）** |
+| **Pixel 6（真机）** | ✅ | ✅ | ✅ `2b931bd3` | ✅ **`1c9526f4`** | 完成（伪装机型的真机样本） |
+| **MI 8（真机）** | ✅ | ✅ | ✅ `dd334a08` | ❌ **未在 27 上复采** | 完成（原生真机对照） |
+| redroid（容器化） | ❌ | ❌ | ❌ | ❌ | **环境阻塞**：Windows 内核无 `/dev/binder`，容器 exit 129 |
+| Android-x86 / Bliss | ❌ | ❌ | ❌ | ❌ | 未开始（需 VirtualBox/VMware + ISO） |
+| Waydroid | ❌ | ❌ | ❌ | ❌ | 未开始（需 Linux + Wayland，Windows 不可用） |
+| arm64-v8a 在 x86 宿主 | ❌ | ❌ | ❌ | ❌ | **FATAL：QEMU2 不支持跨架构**（已下载镜像实测，见 §6.2） |
+| `-writable-system` 持久化 | ❌ | ❌ | ❌ | ❌ | **块设备只读**：root 也解不开（`'/dev/block/sda2' is read-only`） |
 
-### 5.0 字段集 26 的三设备实测（本轮新增）
+### 5.0 字段集 26 的三设备实测
 
 字段集 26 相对 25 **只多一个 key**：`system.bootQemu`。全库去重后 `group.key` 从 **216 → 217**，
 新增的恰好只有这一条，**没有字段被删**。
@@ -472,6 +571,30 @@ behavior 轴 deductions = 35 + 15 = 50
 
 **一句话**：字段集 26 让「模拟器自曝」这条最便宜的判据第一次进了归档，
 而且**没有动到任何真机的分数**（MI 8 仍是 A / 100）。
+
+### 5.0b 字段集 27 实测（新增两条内核级通道）
+
+字段集 27 相对 26 **只多两个 key**：`system.dmiIdentity`、`system.virtualModules`。
+雷电侧去重后 `group.key` **210 → 212**，新增的恰好只有这两条，**没有字段被删**。
+
+| 项 | 雷电 LDPlayer 9 | Pixel 6 |
+| --- | --- | --- |
+| 报告 | `94d2f360` | `1c9526f4` |
+| 字段集 | 27 | 27 |
+| App / collector | 1.21.2 | 1.21.2 |
+| `parameters` 数组长度 | 212 | 217 |
+| coverage 汇总 | 253 | 283 |
+| `system.bootQemu` | **`1`** | `''` `UNAVAILABLE` |
+| **`system.dmiIdentity`** | **`VirtualBox,innotek GmbH,VirtualBox`** `AVAILABLE` | **`none`** `AVAILABLE` |
+| **`system.virtualModules`** | **`virtio_blk,virtio_gpu,virtio_net,virtio_pci,virtio_pci_modern_dev`**（87 项中 5 命中）`AVAILABLE` | **`''`** `RESTRICTED` errno 13 |
+| band / value / decisive | D / 71 / True | D / 82 / True |
+| behavior 轴扣分 | `STRUCTURAL_VIRTUAL_EVIDENCE:35`（#2 抢先，见 §4.5.1） | 无 |
+
+**三件必须点明的事**：
+
+1. **MI 8 没有字段集 27 报告**（最新是字段集 26 的 `dd334a08`）。所以这一轮只有两台设备的 App 口径数据，不是三台。
+2. **两条新通道在归档里零命中**——不是没生效，是被前面的通道抢先。诚实结论见 §4.5.3。
+3. **`RESTRICTED` 与 `none` 是两种不同证据**：Pixel 6 的 `virtualModules` 是 `RESTRICTED`（目录在、列不出），`dmiIdentity` 是 `none`（节点真的不存在）。前者什么都不能证明，后者能证明「本机没有 DMI 表」。**混读就是给攻击者留一行洗白。** 见 §4.5.5。
 
 
 ### 5.1 老 API 镜像的结论（已完成项）
@@ -662,13 +785,26 @@ ls: /dev/binder*: No such file or directory
 | `TestVirtualPlatformsStructuralEvidenceNamesTheChannel` | 新覆盖真能到计分规则，不是死代码 |
 | `TestVirtualPlatformsMeasuredDevicesStillClean` | **Pixel 6 / MI 8 实测值仍零命中** |
 
-**全库回算验证**（当前库内 **29 份**报告，全部按 `sigmark-score/5` 实时回算）：
-A:5 / B:4 / D:13 / ?:7，`decisive` 13 份。扩展覆盖**没有误伤任何一份真实报告**。
+**全库回算验证**（当前库内 **30 份**报告，全部按 `sigmark-score/5` 实时回算）：
+**A:5 / B:4 / D:15 / ?:6**，`decisive` **15** 份。扩展覆盖**没有误伤任何一份真实报告**。
+
+按字段集拆开看（同一份数据的另一种读法）：
+
+| 字段集 | 份数 | 分布 |
+| --- | --- | --- |
+| 16 | 2 | `?` `?` |
+| 20 | 5 | `D` + `?` ×4 |
+| 22 | 1 | `B` |
+| 23 | 3 | `B` `B` `B` |
+| 24 | 2 | `D` `D` |
+| 25 | 12 | `D`×8 + `A`×4 |
+| 26 | 3 | `A` `D` `D` |
+| 27 | 2 | `D` `D` |
 
 > 口径说明：报告分数是**读时实时计算**的（`device-profile` 接口现算），不存库。
 > 所以「零漂移」只能表述为「当前分布」，不是「与历史值逐份对比」——历史分数没有留存。
-> 上一版写的「25 份 / A:4 / B:4 / D:10 / ?:7 / decisive 10」是当时库内报告的份数，
-> 本轮新增 3 份字段集 26 报告（雷电、Pixel 6、MI 8）后更新为 29 份。
+> 上一版写的「25 份 / A:4 / B:4 / D:10 / ?:7」是当时库内的份数；字段集 26 加 3 份、27 加 2 份，
+> 现在是 **30 份**。**A 没变多、D 变多**，因为新增的 5 份里 4 份是 D（2 台模拟器 + 2 份 Pixel 伪装）。
 
 
 **必须说清的限制**：这 13 个新平台名**没有一台实测过**。它们来自各平台公开的默认板名，
@@ -688,6 +824,24 @@ A:5 / B:4 / D:13 / ?:7，`decisive` 13 份。扩展覆盖**没有误伤任何一
 
 **「未测」和「测了但环境不支持」是两件事。** 前者可能是懒惰，后者是有据可查的边界。
 把后者写成前者，会让下一个接手的人重复踩同一个坑。
+
+### 6.6 字段集 27 的两条新通道：真实数据零命中
+
+这是本轮最该被下一个接手的人读到的一条空档。
+
+| 项 | 状态 | 阻塞原因 |
+| --- | --- | --- |
+| `DMI_FIRMWARE_TABLE` / `VIRTIO_DRIVER_LOADED` 的**命中样本** | ❌ 零命中 | 结构通道抢先（R2 互斥），归档里没有一条只靠内核证据定罪的报告 |
+| **MI 8 的字段集 27 报告** | ❌ 没有 | 最新一份是字段集 26 的 `dd334a08`，其中无这两个字段 |
+| 「属性全擦、只留内核证据」的现场实测 | ❌ 未做 | `TestFirmwareChannelsSurviveAPropertyScrub` 只覆盖了单元测试层，没有在真机上跑 |
+| 真机 `/sys/module` 被拒的**确切 SELinux 策略条目** | ❌ 未定位 | 只知道结果是 `EACCES` / errno 13 |
+| DMI 其他子节点（`product_uuid` / `board_serial`）是否更稳 | ❌ 未测 | 目前只读三个节点，理由是「一个问题只报一次」 |
+
+**为什么这件事必须写在「未完成」里，而不是含糊成「已实现」**：规则代码在、单元测试在、字段也采到了，**但它在真实数据上从未定过罪**。这三件事凑齐很容易被读成「验证完毕」——其实缺的正是最后一环：**一个只有内核证据的现场样本**。
+
+要补上它，需要一台这样的模拟器：把 `ro.boot.qemu` 删掉、`ro.board.platform` 改成真实代号、`/proc/cpuinfo` 的读权限也收紧，只剩 DMI 表和 virtio 模块。**这个组合在雷电上是可以造出来的**（§3 已证明属性全能改），只是本轮没做。
+
+详见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §5 与 §7。
 
 ---
 
@@ -710,26 +864,42 @@ $adb = "C:\Users\YM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 # 4. 读自曝属性（只读，不改写）
 & $adb -s 127.0.0.1:5557 shell "getprop ro.boot.qemu"     # 雷电应返回 1
 
-# 5. 采集并上传（App 内：整体获取 → 上传报告）
+# 5. 两条内核级通道（字段集 27；必须用 run-as，shell uid 会多看到 vboxguest/vboxsf）
+& $adb -s 127.0.0.1:5557 shell "run-as com.sigmark.app cat /sys/class/dmi/id/product_name"
+& $adb -s 127.0.0.1:5557 shell "run-as com.sigmark.app ls /sys/module | wc -l"   # 雷电：87
+& $adb -s 127.0.0.1:5557 shell "run-as com.sigmark.app ls /sys/module | grep -E '^(virtio|goldfish|ranchu|qemu|vbox)'"
+
+# 6. 内核级通道确实改不动（需要 root；见 §4.5.4）
+& $adb -s 127.0.0.1:5557 shell "su -c 'echo hacked > /sys/class/dmi/id/product_name'"   # Permission denied
+& $adb -s 127.0.0.1:5557 shell "su -c 'rmmod virtio_net'"                              # Function not implemented
+
+# 7. 采集并上传（App 内：整体获取 → 上传报告）
 & $adb -s 127.0.0.1:5557 shell "am start -n com.sigmark.app/.MainActivity"
 ```
 
-取打分（字段集 26 的三份）：
+取打分（字段集 27 的两份）：
 
 ```powershell
 curl.exe -s -H "Authorization: Bearer YM" `
-  "http://192.168.1.114:48272/api/admin/reports/9d5b546e-11d6-4c1d-9236-539eb4842736/device-profile"
+  "http://192.168.1.114:48272/api/admin/reports/94d2f360-bca5-4227-8d00-ed2d49492578/device-profile"
 
 curl.exe -s -H "Authorization: Bearer YM" `
-  "http://192.168.1.114:48272/api/admin/reports/2b931bd3-18d7-4dfe-a7ca-3e354c37ee09/device-profile"
-
-curl.exe -s -H "Authorization: Bearer YM" `
-  "http://192.168.1.114:48272/api/admin/reports/dd334a08-d646-4208-bc09-e4a974c7671b/device-profile"
+  "http://192.168.1.114:48272/api/admin/reports/1c9526f4-de31-4bd0-979e-f135dbb06985/device-profile"
 ```
+
+字段集 26 的三份（上一轮的对照）：
+
+| 设备 | 报告 ID |
+| --- | --- |
+| 雷电 | `9d5b546e-11d6-4c1d-9236-539eb4842736` |
+| Pixel 6 | `2b931bd3-18d7-4dfe-a7ca-3e354c37ee09` |
+| MI 8 | `dd334a08-d646-4208-bc09-e4a974c7671b` |
 
 取原始参数（`report.parameters` 是**数组**，元素 `{group,key,label,value,source,status}`，不是 map）：
 
 ```powershell
-$d = Invoke-RestMethod -Uri "http://192.168.1.114:48272/api/admin/reports/9d5b546e-11d6-4c1d-9236-539eb4842736" -Headers @{ Authorization = "Bearer YM" }
-$d.report.parameters | Where-Object { $_.key -eq 'bootQemu' }
+$h = @{ Authorization = "Bearer YM" }
+$d = Invoke-RestMethod -Uri "http://192.168.1.114:48272/api/admin/reports/94d2f360-bca5-4227-8d00-ed2d49492578" -Headers $h
+$d.report.parameters | Where-Object { $_.key -in 'bootQemu','dmiIdentity','virtualModules' }
 ```
+

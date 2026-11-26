@@ -414,9 +414,20 @@ func TestFieldSet17To18DictionaryMetadata(t *testing.T) {
 	for _, entry := range dictionary() {
 		meta[entry.Key] = entry
 	}
-	// maxFields for field set 26 is 260: these 236 static keys plus 24 partition rows.
-	if len(meta) != 238 {
-		t.Fatalf("static registry = %d keys, want 236", len(meta))
+	// The ceiling is a hand-maintained constant; the key count is derived from three tables.
+	// Nothing used to tie them together, which is how the last field-set bump could have
+	// shipped a ceiling one below the real key count and turned every Pixel 6 upload into a
+	// 400. This is that tie: the current field set's ceiling must be exactly the registry
+	// plus the dynamic partition allowance.
+	if got, want := maxFieldsFor(latestFieldSet), len(meta)+partitionFieldCeiling; got != want {
+		t.Fatalf("maxFields for field set %d = %d, but the registry holds %d fixed keys plus "+
+			"%d dynamic partition rows = %d. One of the two was bumped without the other, and "+
+			"a report carrying every fixed key would be rejected with a 400",
+			latestFieldSet, got, len(meta), partitionFieldCeiling, want)
+	}
+	// And the count itself, so a table edit that forgets a version entry is visible.
+	if len(meta) != 239 {
+		t.Fatalf("static registry = %d keys, want 239", len(meta))
 	}
 	if got := meta["system.initialSdk"]; got.SinceFieldSet != 18 || got.ValueKind != "integer_text" ||
 		got.Unit != "api_level" || got.MinSchema != 4 || got.Scope != "lan_projection" {
@@ -750,9 +761,9 @@ func TestFieldSet25OverlayEvidence(t *testing.T) {
 		got.Observer != "APP_PROC_MAPS+APP_DIR_LIST" {
 		t.Errorf("overlayEvidence metadata = %+v", got)
 	}
-	// The header moves with every field set that adds a key. overlayEvidence still
-	// arrives at field set 25; bootQemu arrives at 26, so the current header is 26.
-	if latestFieldSet != 27 || dictionaryVersion != "sigmark-lan-fields/18" {
+	// The header moves with every field set that adds a key. overlayEvidence arrives at
+	// field set 25, bootQemu at 26, the two firmware rows at 27, and the OPP ladder at 28.
+	if latestFieldSet != 28 || dictionaryVersion != "sigmark-lan-fields/19" {
 		t.Errorf("dictionary header = %d %q", latestFieldSet, dictionaryVersion)
 	}
 

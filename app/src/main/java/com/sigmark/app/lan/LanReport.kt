@@ -16,7 +16,10 @@ internal val reportFields = linkedMapOf(
 )
 
 internal data class LanMetric(val key: String, val status: String, val reason: String?)
-internal const val LanFieldSetVersion = 27
+// Field set 28 adds cpu.cpufreqTable, the kernel OPP ladder. The number moves with the
+// projection registry in test/resources, the Go allowlist and the Go field ceiling — all four
+// in one change, or the server rejects the whole report.
+internal const val LanFieldSetVersion = 28
 
 internal data class LanReport(
     val model: String, val androidApi: Int, val network: String, val wifiBand: String, val radio: String,

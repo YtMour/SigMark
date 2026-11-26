@@ -54,6 +54,20 @@
 4. **双向通道才有背书价值。** 五条通道里只有 DMI 是双向的（真机 `none` 是答案），virtio 在真机上恒为 `RESTRICTED`，只能定罪不能背书。
 5. **新增字段必须走六层锁步**，不只是五层：`latestFieldSet` / `dictionaryVersion` / `maxFields` / `versionedParameters` / `LanFieldSetVersion` / **`sysfsFields`（或显式豁免）**。第六层没有编译期保护，只能靠测试。
 
+### 机型伪装专题（单独目录）
+
+伪装是唯一一类「判据本身会被对手主动改写」的问题，所以单独收在 [`disguise/`](disguise/README.md)：
+
+| 文档 | 内容 |
+| --- | --- |
+| [索引](disguise/README.md) | 与其它文档的分工、目录结构 |
+| [Pixel 6 伪装三星实测](disguise/pixel6-samsung-disguise.md) | 18 个属性 13 个分裂、内核层铁证、时间线矛盾 |
+| [逐 UID 分裂](disguise/per-uid-split.md) | 为什么 `adb shell` 和 App 读到不同值，三条产品约束 |
+| [覆盖盲区](disguise/blind-spots.md) | 三层结构、五通道擦除成本、DMI 双向 vs virtio 单向 |
+| [后续路线](disguise/roadmap.md) | 传感器指纹、isolated process、时间线自洽、登记表扩充 |
+
+**其中一条已经验证完可以直接实现**：`system.patch > system.buildTime` 判「时间线矛盾」。三台设备实测，两台非伪装设备零误报，三星伪装机精确命中（patch 比 build 晚 23 个月）。零新采集成本。
+
 ## 当前优先级 · 1.21.2 / 字段集 25（2026-11-25）
 
 > 以下为历史记录，字段集已到 27。新的优先级看上面「总路线」一节。

@@ -40,7 +40,14 @@ android {
         }
         release {
             isMinifyEnabled = false
-            buildConfigField("String", "LAN_ORIGIN", "\"\"")
+            // A release build still ships no upload origin unless one is passed explicitly, so a
+            // plain assembleRelease cannot phone home by accident. Passing SIGMARK_LAN_URL is the
+            // opt-in, and it is the only difference from the debug branch.
+            val origin = providers.gradleProperty("SIGMARK_LAN_URL").orElse("").get()
+            require(origin.isEmpty() || Regex("""http://[0-9.]+:[0-9]{1,5}""").matches(origin)) {
+                "SIGMARK_LAN_URL must be an HTTP numeric IPv4 origin with a port"
+            }
+            buildConfigField("String", "LAN_ORIGIN", "\"$origin\"")
         }
     }
 

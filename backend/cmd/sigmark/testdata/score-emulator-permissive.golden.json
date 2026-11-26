@@ -1,11 +1,13 @@
 {
-  "version": "sigmark-score/5",
+  "version": "sigmark-score/6",
   "value": 52,
   "band": "D",
   "bandLabel": "高度可疑",
   "coverage": 0.73,
   "coverageLabel": "部分可判",
   "decisive": true,
+  "evidenceTier": "SELF_REPORTED",
+  "evidenceTierLabel": "仅设备自述",
   "axes": [
     {
       "code": "declaration",

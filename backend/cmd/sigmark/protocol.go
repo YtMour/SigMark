@@ -95,6 +95,10 @@ var versionedParameters = []versionedParameter{
 	{"environment", "overlayEvidence", 25},
 	{"system", "bootQemu", 26},
 	{"system", "dmiIdentity", 27}, {"system", "virtualModules", 27},
+	// Field set 28: the kernel's own OPP table, one block per cluster. Not a property, so
+	// a setprop-level disguise cannot reach it — forging it means editing the kernel device
+	// tree or intercepting sysfs. Compared against socProfiles, never decisive.
+	{"cpu", "cpufreqTable", 28},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -309,7 +313,8 @@ func validAcceptanceValue(group, key, value string) bool {
 	case "environment.tracerPid":
 		return compactIntRange(value, 0, 4_194_304)
 	case "environment.rootMountHints":
-		return orderedObservation(value, "overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path")
+		return orderedObservation(value, "overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path",
+			"bind_proc_cpuinfo", "bind_sys_module", "bind_sys_dmi")
 	case "environment.rootManagerVisible":
 		return orderedObservation(value, "magisk", "kernelsu", "supersu", "superuser", "kingroot")
 	case "environment.userProfile":
@@ -535,53 +540,70 @@ func decodeStrict(r io.Reader, dst any) error {
 	return nil
 }
 
+// maxFieldsFor is the wire field ceiling for one field set: the fixed allowlist for that set
+// plus up to 24 dynamic partition rows.
+//
+// It lives in its own function, rather than inline in valid(), so a test can read the number
+// the server will actually enforce. The ceiling is a hand-maintained constant and the fixed
+// key count is derived from three tables; the only thing that ever keeps the two in step is an
+// assertion that compares them, and such an assertion needs a way to ask. That is this.
+func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 28 {
+		return 263 // 239 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 27 {
+		return 262 // 238 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 26 {
+		return 260 // 236 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 25 {
+		return 259 // 235 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 24 {
+		return 258 // 234 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 23 {
+		return 256 // 232 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 22 {
+		return 255 // 231 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 21 {
+		return 250 // 226 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 20 {
+		return 248 // 224 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 19 {
+		return 246 // 222 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 18 {
+		return 243 // 219 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 17 {
+		return 242 // 218 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 16 {
+		return 231
+	}
+	if fieldSet >= 15 {
+		return 228 // 204 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 13 {
+		return 224
+	}
+	if fieldSet >= 12 {
+		return 208 // Covers the static allowlist plus up to 24 partition rows.
+	}
+	return 192
+}
+
+// partitionFieldCeiling is how many dynamic partition rows the ceiling reserves room for.
+const partitionFieldCeiling = 24
+
 func (p Report) valid() bool {
-	maxFields := 192
-	if p.FieldSetVersion >= 12 {
-		maxFields = 208 // Covers the static allowlist plus up to 24 partition rows.
-	}
-	if p.FieldSetVersion >= 13 {
-		maxFields = 224
-	}
-	if p.FieldSetVersion >= 15 {
-		maxFields = 228 // 204 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 16 {
-		maxFields = 231
-	}
-	if p.FieldSetVersion >= 17 {
-		maxFields = 242 // 218 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 18 {
-		maxFields = 243 // 219 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 19 {
-		maxFields = 246 // 222 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 20 {
-		maxFields = 248 // 224 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 21 {
-		maxFields = 250 // 226 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 22 {
-		maxFields = 255 // 231 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 23 {
-		maxFields = 256 // 232 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 24 {
-		maxFields = 258 // 234 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 25 {
-		maxFields = 259 // 235 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 26 {
-		maxFields = 260 // 236 fixed keys and up to 24 dynamic partition rows.
-	}
-	if p.FieldSetVersion >= 27 {
-		maxFields = 262 // 238 fixed keys and up to 24 dynamic partition rows.
-	}
+	maxFields := maxFieldsFor(p.FieldSetVersion)
 	if (p.SchemaVersion < 1 || p.SchemaVersion > 4) || !requestPattern.MatchString(p.RequestID) || p.AndroidAPI < 0 || p.AndroidAPI > 999 ||
 		!modelPattern.MatchString(p.Model) || !versionPattern.MatchString(p.AppVersion) ||
 		p.CapturedAt < 946684800000 || p.CapturedAt >= 4102444800000 ||

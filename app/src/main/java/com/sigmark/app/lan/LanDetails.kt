@@ -53,7 +53,9 @@ private val acceptanceFields = mapOf(
 )
 
 private val observationFields = mapOf(
-    "cpu" to setOf("processBitness","kernelMachine"),
+    // Field set 28 adds cpufreqTable: a kernel OPP reading, so it projects like the other
+    // observations rather than through the SysfsField enum, which assumes one fixed node.
+    "cpu" to setOf("processBitness","kernelMachine","cpufreqTable"),
     "system" to setOf("interfaceCapabilities"),
     "runtime" to setOf("externalInputTypes"),
 )

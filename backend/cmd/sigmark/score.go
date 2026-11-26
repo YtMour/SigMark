@@ -64,7 +64,23 @@ import (
 //	    charged twice. The suppression is one-way: on real hardware the rule is untouched.
 //	    Both are verdict changes for archived emulator reports (the LDPlayer capture moves
 //	    from `value: null` to 71, and its usage axis from 88 to 100), so the version moves.
-const scoreVersion = "sigmark-score/5"
+//	/6  three new judgement rules, each of which can move a report across the A/B boundary on
+//	    its own. R11 says any deduction costs the top band, so the published delta is small while
+//	    the band delta is not — which is exactly the shape that needs a version bump rather than a
+//	    client constant left alone.
+//	    (a) DECLARATION_TIMELINE_INVERSION (5, declaration axis): `system.patch` newer than
+//	    `system.buildTime` is a date that cannot be true — a ROM cannot ship a fix that did not
+//	    exist when it was compiled. Measured on the MI 8 anchor: 100/A becomes 98/B. Five axis
+//	    points are two published points, so the number barely moves and the band still drops.
+//	    (b) FIRMWARE_READ_DENIED (10, behavior axis): the DMI table and the module listing were
+//	    refused. Before this, "the device would not say" priced at zero, which told an attacker
+//	    that refusing the read is free. It is not: a refusal is the absence of an answer, and the
+//	    absence is now worth ten points.
+//	    (c) SOC_FREQ_TABLE_MISMATCH (12, declaration axis): the kernel's own OPP ladder disagrees
+//	    with the declared SoC. `scaling_available_frequencies` comes from the device tree at boot
+//	    and setprop cannot reach it, so it is an independent witness against ro.board.platform.
+//	    All three change band placement for new reports, so the version moves.
+const scoreVersion = "sigmark-score/6"
 
 const (
 	axisDeclaration = "declaration"
@@ -315,16 +331,100 @@ type scoreUndetermined struct {
 }
 
 type deviceScore struct {
-	Version       string              `json:"version"`
-	Value         *int                `json:"value"`
-	Band          string              `json:"band"`
-	BandLabel     string              `json:"bandLabel"`
-	Coverage      float64             `json:"coverage"`
-	CoverageLabel string              `json:"coverageLabel"`
-	Decisive      bool                `json:"decisive"`
-	Axes          []scoreAxis         `json:"axes"`
-	Caps          []scoreCap          `json:"caps"`
-	Undetermined  []scoreUndetermined `json:"undetermined"`
+	Version       string  `json:"version"`
+	Value         *int    `json:"value"`
+	Band          string  `json:"band"`
+	BandLabel     string  `json:"bandLabel"`
+	Coverage      float64 `json:"coverage"`
+	CoverageLabel string  `json:"coverageLabel"`
+	Decisive      bool    `json:"decisive"`
+	// EvidenceTier answers a different question from Band: not "how suspicious is this
+	// device" but "how much of this verdict rests on evidence the device could not author".
+	// Borrowed from Play Integrity's verdict tiering (BASIC / DEVICE / STRONG), which returns
+	// what was *proven* rather than a pass/fail.
+	//
+	// It is deliberately NOT a deduction, NOT a multiplier, and NOT part of the band
+	// computation. Changing it must never move Value or Band — a test pins that.
+	EvidenceTier      string              `json:"evidenceTier"`
+	EvidenceTierLabel string              `json:"evidenceTierLabel"`
+	Axes              []scoreAxis         `json:"axes"`
+	Caps              []scoreCap          `json:"caps"`
+	Undetermined      []scoreUndetermined `json:"undetermined"`
+}
+
+// Evidence tier values. Ordered from weakest to strongest.
+const (
+	// TierSelfReported: every conclusion rests on values the device itself reports
+	// (properties, Build.*, /proc reads). An attacker who controls the ROM controls all of it.
+	TierSelfReported = "SELF_REPORTED"
+	// TierPartiallyAttested: at least one conclusion rests on a channel that is expensive
+	// to author, but the chain was not verifiable end-to-end (no signature check, or the
+	// root was not the Google hardware root).
+	TierPartiallyAttested = "PARTIALLY_ATTESTED"
+	// TierAttested: a hardware-signed attestation chain with the Google hardware root was
+	// present AND its fields were parsed. Only then can we say a claim came from outside
+	// the device's own property store.
+	TierAttested = "ATTESTED"
+)
+
+func evidenceTierLabel(tier string) string {
+	switch tier {
+	case TierAttested:
+		return "含硬件签名证据"
+	case TierPartiallyAttested:
+		return "含不可伪造渠道，但未验签"
+	default:
+		return "仅设备自述"
+	}
+}
+
+// evidenceTier derives the evidence tier from what the capture actually contains.
+//
+// It reads environment.keyProtection's detail, which the App fills with the Key
+// Attestation probe result. The detail strings are produced by
+// SecurityObservations.probeKey — see AttestationProbe for the probe itself.
+//
+// Design constraints, each learned the hard way:
+//
+//  1. Missing evidence must NOT read as weak evidence *and* must NOT read as strong.
+//     A capture with no keyProtection field at all is SELF_REPORTED, not ATTESTED.
+//  2. Only the Google hardware root counts as ATTESTED. A software root (emulators) or
+//     an unrecognised OEM root is PARTIALLY_ATTESTED at most — we did not verify a
+//     signature, and we cannot vouch for a root we do not ship.
+//  3. This never changes Value or Band. It is a separate axis of meaning: Band says
+//     "how suspicious", tier says "how much of this rests on something the device could
+//     not author".
+func evidenceTier(parameters []Parameter) (string, string) {
+	var detail string
+	var found bool
+	for _, p := range parameters {
+		if p.Key == "keyProtection" {
+			v := ""
+			if p.Value != nil {
+				v = *p.Value
+			}
+			detail, found = v+"\x00"+p.Note, true
+			break
+		}
+	}
+	if !found {
+		return TierSelfReported, evidenceTierLabel(TierSelfReported)
+	}
+	// The detail text is written by the App; we look for the exact phrases it emits.
+	// Using Contains on fixed Chinese phrases is brittle in principle, but the alternative
+	// — trusting a separate boolean the App also authors — is no better, and this way the
+	// evidence and the tier cannot drift apart.
+	switch {
+	case strings.Contains(detail, "信任根=Google 硬件认证根"):
+		return TierAttested, evidenceTierLabel(TierAttested)
+	case strings.Contains(detail, "信任根=软件认证根"),
+		strings.Contains(detail, "信任根=非 Google 根"):
+		// A chain existed but we cannot vouch for it. Still better than pure self-report:
+		// producing a well-formed attestation chain is not something a property edit does.
+		return TierPartiallyAttested, evidenceTierLabel(TierPartiallyAttested)
+	default:
+		return TierSelfReported, evidenceTierLabel(TierSelfReported)
+	}
 }
 
 // orderScoreAxes makes each axis's deduction ledger deterministic and readable:
@@ -389,7 +489,7 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 		Caps:         []scoreCap{},
 		Undetermined: []scoreUndetermined{},
 	}
-	declaration, declarationCaps, declarationUndetermined := declarationAxis(labels)
+	declaration, declarationCaps, declarationUndetermined := declarationAxis(labels, parameters)
 	behavior, behaviorCaps, behaviorUndetermined := behaviorAxis(labels, parameters)
 	usage, usageUndetermined := usageAxis(parameters, capturedAt, virtualEvidenceConfirmed(labels, parameters))
 	out.Axes = []scoreAxis{declaration, behavior, usage}
@@ -397,6 +497,7 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 	out.Undetermined = append(append(out.Undetermined, declarationUndetermined...), behaviorUndetermined...)
 	out.Undetermined = append(out.Undetermined, usageUndetermined...)
 	out.Decisive = len(out.Caps) > 0
+	out.EvidenceTier, out.EvidenceTierLabel = evidenceTier(parameters)
 	// Order is part of the contract, not cosmetics: two captures of the same device must
 	// produce byte-identical documents, otherwise a golden diff cannot tell "the device
 	// changed" from "the map iteration order changed".
@@ -841,7 +942,11 @@ func overlayCodenameState(label profileLabel) (state string, keys []string, deta
 	return "not_observed", nil, "", ""
 }
 
-func declarationAxis(labels []profileLabel) (scoreAxis, []scoreCap, []scoreUndetermined) {
+// declarationAxis prices what the device *says* about itself. It takes the raw parameters as
+// well as the labels because the timeline cross-check (buildTime vs patch) reads two archived
+// rows directly: neither is a profile label, and inventing a label for them would put a
+// twelfth name in the ledger that no document lists.
+func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []scoreCap, []scoreUndetermined) {
 	axis := newScoreAxis(axisDeclaration)
 	caps := []scoreCap{}
 	undetermined := []scoreUndetermined{}
@@ -971,8 +1076,284 @@ func declarationAxis(labels []profileLabel) (scoreAxis, []scoreCap, []scoreUndet
 	// emitted as a fifth reason code: the reader can already see the marker in the
 	// behavior ledger, and inventing a status would corrupt the reason enum.
 
+	// timeline: is the declared security patch newer than the declared build?
+	if deduction, gap := declarationTimeline(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	} else if gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+
+	// freq table: does the kernel's own OPP ladder agree with the declared SoC?
+	if deduction, gap := declarationFreqTable(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	} else if gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+
 	finalizeScoreAxis(&axis, decided, total)
 	return axis, caps, undetermined
+}
+
+// declarationTimelinePoints is the smallest weight this ledger can express, and that is the
+// whole argument for it.
+//
+// The finding is a date that cannot be true: `system.patch` (Build.VERSION.SECURITY_PATCH)
+// names a security patch *later* than the build that carries it. A ROM cannot ship a fix
+// that did not exist when it was compiled. Measured on three machines (2026-11-26):
+//
+//	MI 8, factory build      buildTime 2021-10-28  patch 2020-12-01  → patch 11 months earlier, clean
+//	LDPlayer 9               buildTime 2026-06-15  patch 2024-02-05  → patch 16 months earlier, clean
+//	Samsung-shaped disguise  buildTime 2024-08-13  patch 2026-07-05  → patch 23 months *later*, contradiction
+//
+// Why not decisive, and why not 30 points. One device out of three is not calibration, and
+// there is an innocent mechanism that produces the same shape: a vendor can push a
+// patch-level OTA without rebuilding `ro.build.date`, in which case the running system
+// legitimately reports a patch newer than the recorded build time. That is a real
+// (if sloppy) release process, not an attack, so this must never cap a band. Five points
+// keeps it visible in the ledger and in the ordering without letting a bookkeeping quirk
+// decide a device's grade on its own.
+//
+// Five axis points is 2 published points, not 5. Deduction points are on a 0–100 scale inside
+// their axis, and the total is the weight-averaged combination of the three axes
+// (declaration 40 / behavior 35 / usage 25), so this costs 5 × 40/100 = 2 of the total. Ten
+// would cost 4. Two points is deliberately small: the finding is a strong signal but the
+// innocent explanation is real, and a number that moves four points on a suspicion invites
+// people to tune it away instead of investigating it.
+//
+// What five points *does* do, and it is worth being explicit: R11 forbids band A as soon as
+// any axis carries a deduction, so a hit costs the A band regardless of the point value. The
+// weight therefore tunes the number, not the gate. That is the intended behaviour here — a
+// contradictory date pair means "nothing disagreed" cannot honestly be claimed — but it means
+// "low weight" must not be read as "low consequence".
+const declarationTimelinePoints = 5
+
+// declarationTimeline compares system.buildTime with system.patch.
+//
+// It returns a deduction when the patch date is more than one day after the build date, or a
+// gap when either row is present but could not answer. It never does both: a contradiction is a
+// finding, and the unreadable rows that accompany it are already named by the
+// hardware/identity/overlay channels above.
+//
+// One day of slack is not laziness. `system.patch` is a calendar date with no zone — it is
+// whatever string the ROM declares — while `system.buildTime` is an instant that must be
+// reduced to a calendar date before they can be compared. Reducing an instant to a date can
+// legitimately land one day either side of the declared patch date for a build finished near
+// midnight UTC, so a one-day inversion is indistinguishable from a timezone artefact and is
+// not reported. Two days is no longer explainable that way.
+func declarationTimeline(parameters []Parameter) (*scoreDeduction, *scoreUndetermined) {
+	rows := map[string]profileEvidence{}
+	for _, parameter := range parameters {
+		key := parameter.Group + "." + parameter.Key
+		if key != "system.buildTime" && key != "system.patch" {
+			continue
+		}
+		row := profileEvidence{Key: key, Status: parameter.Status, Reason: parameter.Reason}
+		if parameter.Status == "AVAILABLE" && parameter.Value != nil {
+			row.Value = strings.TrimSpace(*parameter.Value)
+		}
+		rows[key] = row
+	}
+	usable := func(key string) (profileEvidence, bool, bool) {
+		row, ok := rows[key]
+		if !ok {
+			// Absent and unreadable are different facts and must not be conflated.
+			//
+			// Absent means the capture never carried the row at all — the ordinary case for a
+			// report from a field set that predates it, and for a synthetic fixture. Calling
+			// that "a gap" would put two keys into every such document and make the rule look
+			// like it had looked and failed, when it never had anything to look at. When
+			// *both* rows are absent the check is simply not applicable and stays silent.
+			return profileEvidence{Key: key, Status: "NOT_ARCHIVED"}, false, true
+		}
+		if row.Status != "AVAILABLE" || row.Value == "" ||
+			strings.EqualFold(row.Value, "unknown") {
+			return row, false, false
+		}
+		return row, true, false
+	}
+
+	buildRow, buildOK, buildAbsent := usable("system.buildTime")
+	patchRow, patchOK, patchAbsent := usable("system.patch")
+	if buildAbsent && patchAbsent {
+		// Neither row exists: there is no timeline to check, and inventing a gap would claim
+		// we tried. A real capture always carries both (Build.TIME and
+		// Build.VERSION.SECURITY_PATCH are ordinary API reads).
+		return nil, nil
+	}
+	gaps := []string{}
+	// The two failure kinds are collected separately and ranked once at the end, because
+	// their precedence is not the wire-status order: an unparsable row is AVAILABLE on the
+	// wire, and scoreReasonRank would rank that below everything and let it be overwritten.
+	// A refusal to answer outranks a value we could not interpret, which in turn outranks
+	// "nothing was there".
+	sawUnparsable := false
+	failed := []profileEvidence{}
+	unreadable := func(row profileEvidence) {
+		gaps = append(gaps, row.Key)
+		failed = append(failed, row)
+	}
+	unparsable := func() { sawUnparsable = true }
+
+	var buildDay time.Time
+	if buildOK {
+		// RFC3339 carries its own offset; `.UTC()` is what makes the comparison independent
+		// of the server's local zone. Dropping the offset and reading the wall-clock date
+		// would shift the build day for any ROM built near midnight.
+		parsed, err := time.Parse(time.RFC3339, buildRow.Value)
+		if err != nil {
+			buildOK = false
+			unparsable()
+		} else {
+			year, month, day := parsed.UTC().Date()
+			buildDay = time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+		}
+	}
+	if !buildOK {
+		unreadable(buildRow)
+	}
+
+	var patchDay time.Time
+	if patchOK {
+		parsed, err := time.Parse("2006-01-02", patchRow.Value)
+		if err != nil {
+			patchOK = false
+			unparsable()
+		} else {
+			patchDay = parsed.UTC()
+		}
+	}
+	if !patchOK {
+		unreadable(patchRow)
+	}
+
+	if !buildOK || !patchOK {
+		// Precedence is resolved once, over the rows that actually failed: a refusal outranks
+		// an uninterpretable value, which outranks an absent one. Ranking while walking the
+		// rows would let whichever failure happened to be visited last win, and an unparsable
+		// row carries status AVAILABLE on the wire, so it would rank below everything and be
+		// overwritten by a sibling's mere absence.
+		reason := ""
+		for _, row := range failed {
+			reason = scoreReasonRank(row.Status, reason)
+		}
+		if sawUnparsable && reason != "RESTRICTED" {
+			reason = "UNPARSEABLE_TIMELINE"
+		}
+		if reason == "" || reason == "AVAILABLE" {
+			reason = "UNAVAILABLE"
+		}
+		return nil, &scoreUndetermined{Axis: axisDeclaration, Keys: gaps, Reason: reason}
+	}
+	if patchDay.Sub(buildDay) <= 24*time.Hour {
+		return nil, nil
+	}
+	days := int(patchDay.Sub(buildDay).Hours() / 24)
+	return &scoreDeduction{
+		Code: "DECLARATION_TIMELINE_INVERSION", Label: "declaration_timeline",
+		Axis: axisDeclaration, Points: declarationTimelinePoints,
+		Keys: []string{"system.buildTime", "system.patch"},
+		Detail: fmt.Sprintf("安全补丁日期晚于构建日期：system.patch=%s 比 system.buildTime=%s 晚 %d 天，"+
+			"构建不可能包含当时尚不存在的补丁；需人工确认是否厂商只推补丁而未重建构建时间",
+			patchRow.Value, buildRow.Value, days),
+	}, nil
+}
+
+// socFreqMismatchPoints prices a disagreement between the declared SoC and the kernel's own
+// OPP ladder.
+//
+// Why it is worth more than the 10 charged for a denied firmware read: that one is the
+// *absence* of an answer, and this is a positive contradiction between two independent
+// kernel-level facts. Why it is worth less than the 15 charged for an overlay codename
+// mismatch: that one is a direct disagreement about the same question (what device is this?),
+// while this compares a declaration against a table that a vendor kernel may legitimately
+// re-rate — undervolted and thermally-capped OPP tables exist, and a cluster can be fused down
+// in production without the SoC changing.
+//
+// Why not decisive, beyond the generic "auxiliary evidence" instruction: the registry in
+// socFreqTables holds two SoCs out of the six in socProfiles, both measured by hand once. A
+// decisive cap resting on a two-entry hand-measured table would be a confident verdict built
+// on a very thin floor. Twelve points keeps it in the ordering and out of the band gate.
+const socFreqMismatchPoints = 12
+
+// socFreqUncomparable is the reason attached when the ladder was readable but the registry
+// had nothing to hold it against. It is deliberately its own code rather than one of the four
+// field states: the row was AVAILABLE, and saying otherwise would misreport what happened.
+const socFreqUncomparable = "SOC_FREQ_UNCOMPARABLE"
+
+// declarationFreqTable checks the one SoC fingerprint a property-level disguise cannot reach.
+//
+// `cpu.cpufreqTable` is the kernel's OPP ladder, written from the device tree at boot and
+// world-readable on every shipping handset. `ro.board.platform` is a string a setprop can
+// rewrite in one line; the ladder is not, so the two are independent witnesses to the same
+// question and disagreement between them is worth reporting.
+//
+// The three-state discipline matches declarationTimeline, and for the same reason: a report
+// from a field set that predates the row never asked the question, so it must stay silent.
+//
+//   - absent / UNAVAILABLE: silence. Nothing was asked.
+//   - RESTRICTED: a gap. The device was asked and refused, which is never a clean result.
+//   - AVAILABLE and comparable: a verdict — deduction on disagreement, silence on agreement.
+//   - AVAILABLE and not comparable: a gap, because an AVAILABLE input that produced no verdict
+//     must be visible somewhere. This is the case the "AVAILABLE goes into basis or
+//     undetermined" rule is actually about, and it is the case a handset with an unregistered
+//     SoC lands in.
+func declarationFreqTable(parameters []Parameter) (*scoreDeduction, *scoreUndetermined) {
+	status, value := "", ""
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != "cpu.cpufreqTable" {
+			continue
+		}
+		status = p.Status
+		if p.Status == "AVAILABLE" && p.Value != nil {
+			value = strings.TrimSpace(*p.Value)
+		}
+	}
+	switch status {
+	case "RESTRICTED":
+		return nil, &scoreUndetermined{Axis: axisDeclaration,
+			Keys: []string{"cpu.cpufreqTable"}, Reason: "RESTRICTED"}
+	case "AVAILABLE":
+		// fall through to the comparison
+	case "ERROR":
+		return nil, &scoreUndetermined{Axis: axisDeclaration,
+			Keys: []string{"cpu.cpufreqTable"}, Reason: "ERROR"}
+	default:
+		// "" (absent) and UNAVAILABLE: the field set predates this row.
+		return nil, nil
+	}
+
+	// The declared SoC comes from the same resolver the hardware label uses, so this layer
+	// never forms a second opinion about which chip the report claims.
+	read := func(key string) string {
+		for _, p := range parameters {
+			if p.Group+"."+p.Key == key && p.Status == "AVAILABLE" && p.Value != nil {
+				return *p.Value
+			}
+		}
+		return ""
+	}
+	socID, _, known := declaredSoc(read)
+	if !known {
+		// No declaration, or a chip the registry has never heard of. Either way there is
+		// nothing to hold the ladder against, and that is worth saying out loud: an operator
+		// reading "no finding" here would otherwise assume the ladder was checked.
+		return nil, &scoreUndetermined{Axis: axisDeclaration,
+			Keys: []string{"cpu.cpufreqTable"}, Reason: socFreqUncomparable}
+	}
+	compared, agree, detail := socFreqComparison(socID, value)
+	if !compared {
+		return nil, &scoreUndetermined{Axis: axisDeclaration,
+			Keys: []string{"cpu.cpufreqTable"}, Reason: socFreqUncomparable}
+	}
+	if agree {
+		return nil, nil
+	}
+	return &scoreDeduction{
+		Code: "SOC_FREQ_TABLE_MISMATCH", Label: "soc_freq_table",
+		Axis: axisDeclaration, Points: socFreqMismatchPoints,
+		Keys:   []string{"cpu.cpufreqTable", "cpu.cpuParts"},
+		Detail: detail + "；需人工确认是否为厂商改配的频率表",
+	}, nil
 }
 
 // identityConflictEvidence names the exact pair that disagreed. The comparison only
@@ -1127,6 +1508,10 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
 		markerHit = true
 	}
+	// A refusal to answer is not a conviction, so it is appended after every decisive channel
+	// has had its chance (R2) and it never adds a cap. It is the last thing the axis says
+	// because it is the weakest thing the axis can say: something was asked and not answered.
+	axis.Deductions = append(axis.Deductions, firmwareReadDeniedDeductions(parameters, markerHit)...)
 	finalizeScoreAxis(&axis, decided, total)
 	return axis, caps, undetermined
 }
@@ -1310,6 +1695,104 @@ func firmwareVirtualDeductions(parameters []Parameter, alreadyPriced bool) []sco
 		break
 	}
 	return deductions
+}
+
+// firmwareReadDeniedPoints prices a *refusal to answer* on the two firmware channels.
+//
+// Why it exists at all. A denial used to be free. `availableParameter` returns false for a
+// RESTRICTED row, so `firmwareVirtualDeductions` skipped it and the ledger showed nothing —
+// which told an attacker that closing the door is cheaper than answering. Measured in the
+// erasure experiment (docs/disguise/erasure-experiment.md §4.3): `chmod 000 /sys/module` on
+// LDPlayer 9 produced RESTRICTED and the verdict did not move.
+//
+// Why 10 and not 35, and why not decisive. These two reads are *supposed* to succeed on an
+// honest handset — `/sys/module` is `-r-xr-xr-x` on every real device, and `/sys/class/dmi`
+// is absent (ENOENT) rather than denied — so a denial is anomalous. But "anomalous" is not
+// "convicted": a hardened custom ROM, an enterprise MDM profile, or a vendor SELinux policy
+// can deny a plain app the same listing without the device being virtual at all. Charging the
+// full 35 would turn a locked-down fleet phone into a confirmed emulator. Ten points is under
+// a third of the real proof, so the ledger ranks it as a suspicion, and it is never decisive.
+//
+// Ten and not eight or twelve: eight and ten are indistinguishable in effect, while ten reads
+// as a deliberate fraction of the 35 rather than a tuned constant; twelve is what
+// FRESH_BOOT_ON_AGED_ROM already costs, and that is a *measured* fact, whereas this is the
+// absence of a measurement — pricing an absence like a measurement would flatten the
+// difference the whole score is built on.
+//
+// What ten points still does: R11 forbids band A as soon as any axis carries a deduction, so
+// on an MDM phone this costs the top band. That is a real false-positive cost and it is
+// deliberate — "nothing disagreed" cannot be claimed about a device that refused to be read —
+// but it is the reason the points stay small: the band is already the whole consequence.
+const firmwareReadDeniedPoints = 10
+
+// firmwareReadDeniedDeductions is the third state of the firmware channels, and it is
+// deliberately a *separate* function from firmwareVirtualDeductions rather than a third branch
+// inside it. Two reasons, both mechanical:
+//
+//   - The caller attaches DECISIVE_VIRTUAL_BUILD to everything firmwareVirtualDeductions
+//     returns. A 10-point non-decisive trace returned from the same slice would inherit a
+//     decisive cap, which is exactly what this rule must never have.
+//   - `virtualEvidenceConfirmed` asks firmwareVirtualDeductions "is this machine known to be
+//     virtual?". A denial answers "we could not look", which is the opposite question. If it
+//     shared the slice, a locked-down handset would suppress its own
+//     FRESH_BOOT_ON_AGED_ROM deduction — one wrong answer silently fixing another.
+//
+// `alreadyPriced` carries R2: when a genuine channel has already convicted this device, the
+// denial is the same machine refusing the same read, not a second finding.
+func firmwareReadDeniedDeductions(parameters []Parameter, alreadyPriced bool) []scoreDeduction {
+	if alreadyPriced {
+		return nil
+	}
+	for _, channel := range []struct {
+		key, code, label, detail string
+	}{
+		{
+			key: "system.dmiIdentity", code: "FIRMWARE_READ_DENIED", label: "firmware_read_denied",
+			detail: "固件通道被拒绝读取（真机 /sys/class/dmi 不存在，返回 ENOENT 而非 EACCES）",
+		},
+		{
+			key: "system.virtualModules", code: "FIRMWARE_READ_DENIED", label: "firmware_read_denied",
+			detail: "模块列表被拒绝读取（真机 /sys/module 为 -r-xr-xr-x，普通 App 可列）",
+		},
+	} {
+		if parameterStatus(parameters, channel.key) != "RESTRICTED" {
+			continue
+		}
+		return []scoreDeduction{{
+			Code:   channel.code,
+			Label:  channel.label,
+			Axis:   axisBehavior,
+			Points: firmwareReadDeniedPoints,
+			Keys:   []string{channel.key},
+			Detail: channel.detail + "：" + channel.key + "=RESTRICTED",
+		}}
+	}
+	return nil
+}
+
+// parameterStatus returns the archived status of one key, or "" when the row is absent.
+//
+// Absent and UNAVAILABLE are both silent here and are treated as the same thing: a report from
+// a field set that predates these two rows never asked the question, so it has nothing to
+// answer for. Only RESTRICTED — the device was asked and refused — is a finding.
+//
+// A denial anywhere wins over any other row for the same key. A real capture carries exactly
+// one row per key, so this only matters for fixtures that describe a key twice; when they do,
+// the honest reading is the refusal, because that is the one fact that must never be dropped.
+func parameterStatus(parameters []Parameter, key string) string {
+	status := ""
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != key {
+			continue
+		}
+		if p.Status == "RESTRICTED" {
+			return "RESTRICTED"
+		}
+		if status == "" {
+			status = p.Status
+		}
+	}
+	return status
 }
 
 // dmiIdentityIsGuest reports whether the DMI table looks like a virtual machine's.

@@ -2,16 +2,23 @@ package main
 
 // Red team finding 1: an unregistered SoC silently skips four channels.
 //
-// Every SoC-conditional branch in hardwareFactsLabel is gated on `known &&`:
+// Two of the four SoC-conditional branches in hardwareFactsLabel are gated on `known &&`:
 //
 //	hardware_facts.go  cpu_core_set    (cpu.cpuParts)
 //	                   gpu_family      (runtime.glesRenderer)
-//	                   cpu_capacity    (cpu.cpuCapacity)
-//	                   cma_total       (memory.cmaTotal)
 //
-// When declaredSoc cannot resolve the declaration to an entry in socProfiles, all four are
-// skipped and nothing is written down. The label then aggregates only the channels that did
-// run — ram_dispersion and overlay_codename — and reports `not_observed` if they agreed.
+// The other two — cpu_capacity and cma_total — used to be gated as well, inside a single
+// `if known { ... }` block. That gating was itself a vulnerability, found on 2026-11-26:
+// the foreign-profile arm compares the measured value against *every other* registered SoC,
+// which is a meaningful comparison whether or not the declared SoC is in the registry. With
+// the gate in place, renaming the declared SoC to any unregistered string dropped the device
+// from band D to band B while every measured hardware value stayed identical. Those two arms
+// now run unconditionally, and only their confirmed/profile_unset halves remain gated (see
+// hardware_foreign_unregistered_test.go for the regression tests).
+//
+// When declaredSoc cannot resolve the declaration to an entry in socProfiles, the remaining
+// gated branches are skipped and nothing is written down. The label then aggregates only the
+// channels that did run and reports `not_observed` if they agreed.
 //
 // That is the same shape of error as F12: "we never compared anything" is rendered
 // identically to "we compared it and it agreed". A device whose SoC is not in the registry
@@ -67,14 +74,59 @@ func TestRedteamUnregisteredSocNamesTheChannelsItSkipped(t *testing.T) {
 	}
 }
 
-// The aggregate state must not move. Naming an omission is an audit improvement, not a new
-// verdict: a device that agreed on the channels that did run is still not_observed, and
-// inventing `insufficient` here would downgrade every unregistered device in the archive.
+// The aggregate state must not be moved by *naming* an omission. Publishing a gap is an
+// audit improvement, not a new verdict.
+//
+// This test used to assert `not_observed` for the fixture below, and that assertion was
+// itself the residual vulnerability: the fixture declares "Snapdragon 8 Gen 3" (unregistered)
+// while reporting core parts 0xd4e / 0xd4d / 0xd46 — the exact set sm8550 registers. An
+// adversary could therefore claim an unregistered SoC and forge cpuCapacity/cmaTotal to
+// non-registry values, and every hardware channel would stay silent.
+//
+// `foreignCores` (hardware_facts.go) now closes that: when the declared SoC is unknown but
+// every measured part belongs to exactly one registered SoC, the conflict arm fires. So this
+// fixture is now correctly `hit`, and the honest statement of the invariant is the one below:
+// the verdict may only move when a *positive identification* is made, never merely because a
+// gap marker was added. `TestRedteamUnregisteredSocNamesTheChannelsItSkipped` keeps the
+// gap-naming half honest, and the `nothing to compare` half is pinned separately.
 func TestRedteamUnregisteredSocKeepsTheAggregateState(t *testing.T) {
-	label := factsFrom(unregisteredFixture())
+	// A device whose measured cores match no registered SoC combination: naming the omission
+	// must leave the verdict alone.
+	unidentified := map[string]string{
+		"memory.totalRam":                   "11.20 GiB",
+		"memory.physicalRam":                "11.20 GiB",
+		"memory.kernelMemTotal":             "11.20 GiB",
+		"system.socModel":                   "Exynos 2400",
+		"cpu.cpuParts":                      "0x41:0xd85×1 / 0x41:0xd87×3 / 0x41:0xd88×4",
+		"runtime.glesRenderer":              "Xclipse 940",
+		"system.device":                     "e3q",
+		"environment.overlayDeviceCodename": "e3q",
+	}
+	label := factsFrom(unidentified)
 	if label.State != "not_observed" {
 		t.Fatalf("state = %q, want not_observed: naming an omission must not change the "+
-			"verdict", label.State)
+			"verdict when nothing identifies the SoC", label.State)
+	}
+	gaps := 0
+	for _, basis := range label.Basis {
+		if hasPrefix(basis, "unregistered_soc:") {
+			gaps++
+		}
+	}
+	if gaps == 0 {
+		t.Fatalf("basis = %v, want the skipped channels named", label.Basis)
+	}
+
+	// The fixture that used to sit here is now a positive identification, not a gap: its
+	// core set is sm8550's. That is the point of the fix, so pin it.
+	identifiable := unregisteredFixture()
+	identified := factsFrom(identifiable)
+	if identified.State != "hit" {
+		t.Fatalf("state = %q, want hit: an unregistered declaration whose core set matches a "+
+			"registered SoC must be identified, not silently skipped", identified.State)
+	}
+	if !containsString(identified.Basis, "foreign_profile:cpu.cpuParts") {
+		t.Fatalf("basis = %v, want foreign_profile:cpu.cpuParts", identified.Basis)
 	}
 }
 

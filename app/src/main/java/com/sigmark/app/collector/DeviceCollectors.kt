@@ -266,6 +266,12 @@ private object CpuCollector : DeviceCollector {
                         "不是性能跑分，也不单独判定 SoC 型号。")
                 else reading
             })
+        // Field set 28. The kernel's OPP ladder, per cluster. This is the one SoC fingerprint
+        // a property-level disguise cannot reach: ro.board.platform is a setprop string, while
+        // these nodes are generated from the device tree at boot. Reading both is what makes
+        // them independent witnesses, so a forged platform string now has something to
+        // contradict it.
+        observation("cpufreqTable", "CPU 频率表（内核 OPP）", SafeReader.cpuFreqTable())
         sysfsObservations(key, Build.VERSION.SDK_INT)
     }
 }

@@ -10,8 +10,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,12 +26,18 @@ const clusterRebuildLimit = 20000
 
 const clusterClassifiedBy = "rule/1"
 
-// clusterGapChannel 是缺口队列认的通道名。名字与打分轴里的 basis 保持一致，
-// 这样运维看到「缺 cpu_capacity」时能直接对上报告里的 `cpu_capacity` 证据行。
+// 缺口队列认的通道名。三条缺口的可执行性完全不同，名字就必须能区分开——
+// 混在一张清单里会让运维以为都需要去买机器。
 const (
-	gapChannelCPUCapacity  = "cpu_capacity"
-	gapChannelCMATotal     = "cma_total"
-	gapChannelSecondSample = "second_sample"
+	// gapChannelModelRepeat：这个机型只采过一次。**现在就能关**：同一台机器隔天或重启后
+	// 再采一次即可，它证明的是「这台机器稳定这样」。
+	gapChannelModelRepeat = "model_repeat"
+	// gapChannelSocCrossModel：这个 SoC 只有一个机型。**要新硬件才能关**：需要另一台同 SoC
+	// 的机器，用来验证「跨机型是否一致」。它不代表数据有问题。
+	gapChannelSocCrossModel = "soc_cross_model"
+	// gapChannelCapacityUnreadable：这台 ROM 不暴露 cpu_capacity。**换 ROM 才能关**：
+	// 小米 8、vivo X21A、MI 9 SE 三台真机就是这种——不是没采，是内核没给。
+	gapChannelCapacityUnreadable = "capacity_unreadable"
 )
 
 type clusterSample struct {
@@ -39,6 +47,111 @@ type clusterSample struct {
 	Kind     clusterKind
 	Captured time.Time
 	Asset    string
+	// 机型级身份与容量读数。型号为空（老报告没有 system.model）时，这一条样本只进簇计数，
+	// 不参与机型期望值——用空型号当键会把所有老报告并成一个假机型。
+	Model      string
+	Device     string
+	Capacities string
+	CmaMiB     int
+}
+
+// modelExpectation 是一台**真机**量出来的机型级期望值。
+//
+// 这是这一版最重要的改动：期望值的粒度从「SoC」降到「机型」。理由是实测的——线上 8 台真机
+// 的 (cpu_capacity, CmaTotal) 是 8 组互不相同的值（160/498/1024+652、325/828/1024+360、
+// 277/832/1024+488、478/1024+244、356/1024+336，另外三台干脆读不到 capacity 但 CMA 分别是
+// 200/172/196 MiB）。`cpu_capacity` 来自内核 OPP 表、`CmaTotal` 来自设备树，两者都是**机型
+// 级**而不是 SoC 级常量。所以「同 SoC 的第二个机型」永远证明不了 SoC 级不变量——那不是一个
+// 还缺数据的结论，而是一个不存在的结论。一台机器量一次，就够立它的机型期望值。
+type modelExpectation struct {
+	Key        string // model|device，小写归一
+	Model      string
+	Device     string
+	SocKey     string
+	CoreSet    string
+	Gpu        string
+	Capacities string
+	CmaMiB     int
+	Samples    int
+	// Conflicts 记录同一型号内互相矛盾的通道。为空表示这台机器的读数一致。
+	// 不一致不下结论、不取平均：取平均等于把两次矛盾抹成一次「差不多」。
+	Conflicts []string
+}
+
+// buildModelExpectations 从**真机样本**推出机型级期望值。伪装样本一律不参与：它们的容量读数
+// 是整套复制来的（39 份伪装报告的 `cpu_capacity` 全是 `160/498/1024`、`CmaTotal` 全是
+// `652 MiB`，正是那台 Pixel 6 的值），拿它当期望值等于把模板当基准。
+func buildModelExpectations(samples []clusterSample) []modelExpectation {
+	byKey := map[string]*modelExpectation{}
+	unreadable := map[string]bool{}
+	for _, sample := range samples {
+		if sample.Origin != clusterReal || sample.Model == "" {
+			continue
+		}
+		key := strings.ToLower(sample.Model) + "|" + strings.ToLower(sample.Device)
+		row, ok := byKey[key]
+		if !ok {
+			byKey[key] = &modelExpectation{Key: key, Model: sample.Model, Device: sample.Device,
+				SocKey: sample.Kind.SocKey, CoreSet: sample.Kind.CoreSet, Gpu: sample.Gpu,
+				Capacities: sample.Capacities, CmaMiB: sample.CmaMiB, Samples: 1}
+			unreadable[key] = sample.Capacities == ""
+			continue
+		}
+		row.Samples++
+		if sample.Capacities != "" && row.Capacities == "" {
+			row.Capacities = sample.Capacities
+			unreadable[key] = false
+		}
+		if sample.CmaMiB != 0 && row.CmaMiB == 0 {
+			row.CmaMiB = sample.CmaMiB
+		}
+		if !unreadable[key] && sample.Capacities != "" && sample.Capacities != row.Capacities &&
+			!containsChannel(row.Conflicts, "cpu_capacity") {
+			row.Conflicts = append(row.Conflicts, "cpu_capacity")
+		}
+		if sample.CmaMiB != 0 && row.CmaMiB != 0 && sample.CmaMiB != row.CmaMiB &&
+			!containsChannel(row.Conflicts, "cma_total") {
+			row.Conflicts = append(row.Conflicts, "cma_total")
+		}
+	}
+	out := make([]modelExpectation, 0, len(byKey))
+	for _, row := range byKey {
+		out = append(out, *row)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+func containsChannel(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+// availableValue 取一个 AVAILABLE 的读数。第二个返回值区分「读到空值」与「没这个字段」，
+// 因为前者是设备的回答、后者是我们的覆盖缺口，两者的处理不同。
+func availableValue(parameters []Parameter, key string) (string, bool) {
+	for i := range parameters {
+		if parameters[i].Group+"."+parameters[i].Key != key {
+			continue
+		}
+		if parameters[i].Status != "AVAILABLE" || parameters[i].Value == nil {
+			return "", false
+		}
+		return *parameters[i].Value, true
+	}
+	return "", false
+}
+
+func paramText(parameters []Parameter, key string) string {
+	value, ok := availableValue(parameters, key)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 // rebuildClusters 全量重算。调用方保证只在前台或显式接口里跑。
@@ -75,8 +188,21 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 			g = &group{kind: kind}
 			groups[kind.Key] = g
 		}
+		// 机型级期望值需要「哪个型号、量出来多少」，所以这里顺手把两项容量读数取出来。
+		// 取不到就是空串/0，不是 0 分——`cpu_capacity` 在部分内核上根本不暴露（小米 8、
+		// vivo X21A、MI 9 SE 三台真机都没有），那是通道不可用，不是读数等于零。
+		capacities, _ := availableValue(report.Parameters, "cpu.cpuCapacity")
+		cmaMiB := 0
+		if raw, ok := availableValue(report.Parameters, "memory.cmaTotal"); ok {
+			if parsed, ok := cmaValue(raw); ok {
+				cmaMiB = parsed
+			}
+		}
 		g.samples = append(g.samples, clusterSample{ReportID: id, Origin: kind.Origin,
-			Gpu: kind.Gpu, Kind: kind, Captured: receivedAt, Asset: asset})
+			Gpu: kind.Gpu, Kind: kind, Captured: receivedAt, Asset: asset,
+			Model:      strings.TrimSpace(report.Model),
+			Device:     paramText(report.Parameters, "system.device"),
+			Capacities: strings.TrimSpace(capacities), CmaMiB: cmaMiB})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -90,6 +216,7 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 
 	kept := make([]string, 0, len(groups))
 	gapsOpened, gapsClosed := 0, 0
+	totalExpectations := 0
 	for key, g := range groups {
 		kept = append(kept, key)
 		real, forge, unknown := 0, 0, 0
@@ -147,12 +274,27 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 			}
 		}
 
-		opened, closed, err := syncClusterGaps(ctx, tx, clusterID, g.kind, real)
+		// 机型级期望值：只吃 real 样本，按 model|device 归并。
+		models := buildModelExpectations(g.samples)
+		if err := writeModelExpectations(ctx, tx, clusterID, models); err != nil {
+			return nil, err
+		}
+
+		readable := false
+		for _, model := range models {
+			if model.Capacities != "" {
+				readable = true
+				break
+			}
+		}
+		opened, closed, err := syncClusterGaps(ctx, tx, clusterID, models, real, readable)
 		if err != nil {
 			return nil, err
 		}
 		gapsOpened += opened
 		gapsClosed += closed
+		expectations, _ := expectationCount(ctx, tx, clusterID)
+		totalExpectations += expectations
 	}
 
 	// 消失的簇（报告被删除或 trash）连同关系与缺口一起删掉。
@@ -167,46 +309,54 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 		"clusters":       len(kept),
 		"gapsOpened":     gapsOpened,
 		"gapsClosed":     gapsClosed,
+		"expectations":   totalExpectations,
 		"limit":          clusterRebuildLimit,
 		"truncated":      scanned >= clusterRebuildLimit,
 		"classifiedBy":   clusterClassifiedBy,
 	}, nil
 }
 
-// desiredGaps 按簇的当前状态算出「还缺什么」。判据尽量窄：只说得出具体补采动作的才建缺口，
-// 否则缺口队列会变成一张永远清不空的愿望清单。
-func desiredGaps(kind clusterKind, realSamples int) map[string]string {
+// desiredGaps 按簇的当前状态算出「还缺什么」。
+//
+// 这一版把「还缺什么」拆成三类，因为它们的可执行性完全不同——混在一张清单里会让运维以为
+// 都需要去买机器：
+//
+//  1. `model_repeat`（单一机型只采过一次）：**现在就能关**，把同一台机器隔天或重启后再采
+//     一次即可。它证明的是「这台机器稳定这样」，不是「这颗芯片都这样」。
+//  2. `soc_cross_model`（同 SoC 只有 1 个机型）：**要新硬件才能关**。线上 8 个 SoC 各只有
+//     一台机器，所以这条对全部 8 个簇都会挂着。它不代表数据有问题，只代表我们没有第二个
+//     机型来验证「跨机型是否一致」。
+//  3. `capacity_unreadable`（这台 ROM 不暴露 cpu_capacity）：**换 ROM 才能关**。小米 8、
+//     vivo X21A、MI 9 SE 三台真机就是这种——不是没采，是内核没给。
+//
+// 以前这里报的是 SoC 级的 `cpu_capacity`/`cma_total`（「never_measured」）。那条判据是错的：
+// 实测 8 台真机给出 8 组互不相同的容量值（见 modelExpectation 的注释），说明这两个量是
+// **机型级**的，SoC 级的期望值不存在，等再久也等不到。
+func desiredGaps(models []modelExpectation, realSamples int, capacityReadable bool) map[string]string {
 	out := map[string]string{}
-	profile, known := socProfiles[kind.SocKey]
-	if known {
-		if profile.capacities == "" {
-			out[gapChannelCPUCapacity] = "never_measured"
+	repeated := false
+	for _, model := range models {
+		if model.Samples >= 2 {
+			repeated = true
+			break
 		}
-		if profile.cmaMiB == 0 {
-			out[gapChannelCMATotal] = "never_measured"
-		}
-	} else {
-		// 没登记的 SoC，连核集都是猜的，两个容量通道一起记。
-		out[gapChannelCPUCapacity] = "soc_unregistered"
-		out[gapChannelCMATotal] = "soc_unregistered"
 	}
-	// 一条样本只能证明「这台机器量出来是多少」，不能证明「这颗芯片都是多少」。
-	// 所以任何簇想要把读数提升成不变量，都需要第二条独立样本。
-	// 只数 real 样本，不数 forge。改装样本描述的是改机手段，不是这颗芯片在这台机器上量出来
-	// 多少；拿它去关「第二台样本」等于让伪装者替我们把缺口补上，而缺口本来就是「我们没有
-	// 真机」。这条以前数的是全部样本，只是因为目前每个簇的 forge 样本都恰好落在 gs101
-	// 那个另有 3 条 real 的簇里，所以看不出差别——一旦某天有人在真机上刷伪装模板，它就会
-	// 悄悄把一个从没量过的通道标成「够了」。
-	if realSamples < 2 {
-		out[gapChannelSecondSample] = "single_sample"
+	if !repeated {
+		out[gapChannelModelRepeat] = "single_capture"
+	}
+	if len(models) < 2 {
+		out[gapChannelSocCrossModel] = "needs_hardware"
+	}
+	if realSamples > 0 && !capacityReadable {
+		out[gapChannelCapacityUnreadable] = "kernel_or_rom"
 	}
 	return out
 }
 
 // syncClusterGaps 让缺口队列与当前状态一致：已经补上的关掉（保留行，记下关闭时间），
 // 新出现的打开，仍在缺的保持原样——`opened_at` 不动，否则「缺了多久」会被每次重算清零。
-func syncClusterGaps(ctx context.Context, tx pgx.Tx, clusterID string, kind clusterKind, realSamples int) (int, int, error) {
-	want := desiredGaps(kind, realSamples)
+func syncClusterGaps(ctx context.Context, tx pgx.Tx, clusterID string, models []modelExpectation, realSamples int, capacityReadable bool) (int, int, error) {
+	want := desiredGaps(models, realSamples, capacityReadable)
 	rows, err := tx.Query(ctx, `SELECT channel,closed_at FROM cluster_gaps WHERE cluster_id=$1`, clusterID)
 	if err != nil {
 		return 0, 0, err
@@ -277,7 +427,14 @@ func (s server) listDeviceClusters(w http.ResponseWriter, r *http.Request) {
 	               coalesce((SELECT json_agg(json_build_object(
 	                   'channel',g.channel,'reason',g.reason,'openedAt',g.opened_at) ORDER BY g.channel)
 	                 FROM cluster_gaps g WHERE g.cluster_id=c.id AND g.closed_at IS NULL),
-	                 '[]'::json) AS gaps
+	                 '[]'::json) AS gaps,
+	               coalesce((SELECT json_agg(json_build_object(
+	                   'model',e.model,'device',e.device,'socKey',e.soc_key,
+	                   'coreSet',e.core_set,'capacities',e.capacities,'cmaMiB',e.cma_mib,
+	                   'samples',e.samples,'conflicts',e.conflicts,'measuredAt',e.measured_at)
+	                   ORDER BY e.model_key)
+	                 FROM device_expectations e WHERE e.cluster_id=c.id),
+	                 '[]'::json) AS expectations
 	        FROM device_clusters c
 	      ) t), '[]'::json) AS clusters,
 	    (SELECT max(rebuilt_at) FROM device_clusters) AS rebuilt_at`).Scan(&payload, &rebuiltAt)
@@ -299,8 +456,50 @@ func (s server) rebuildDeviceClusters(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := s.rebuildClusters(ctx)
 	if err != nil {
+		// 一次重算失败必须留痕。以前这里只回 503，日志里什么都没有，
+		// 排查时只能靠猜——「接口说存储不可用」和「我们的 SQL 写错了」看起来一样。
+		log.Printf("cluster rebuild failed: %v", err)
 		fail(w, 503, "storage_unavailable")
 		return
 	}
 	send(w, 200, result)
+}
+
+// writeModelExpectations 落库机型级期望值。按 cluster_id + model_key upsert：
+// 「这台机器量出来多少」一旦成立就长期成立，重算不该刷新它的 measured_at，
+// 否则「这条期望值是什么时候量的」会跟着重算时间漂移。
+func writeModelExpectations(ctx context.Context, tx pgx.Tx, clusterID string, models []modelExpectation) error {
+	keys := make([]string, 0, len(models))
+	for _, model := range models {
+		keys = append(keys, model.Key)
+		// nil 切片会被驱动当成 NULL，而这一列是 NOT NULL。空的意思是「没有矛盾」，
+		// 必须写成空数组——两者在数据库里不是同一件事。
+		if model.Conflicts == nil {
+			model.Conflicts = []string{}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO device_expectations
+		    (cluster_id,model_key,model,device,soc_key,core_set,gpu_family,capacities,cma_mib,samples,conflicts)
+		  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		  ON CONFLICT (cluster_id,model_key) DO UPDATE SET
+		    model=EXCLUDED.model, device=EXCLUDED.device, soc_key=EXCLUDED.soc_key,
+		    core_set=EXCLUDED.core_set, gpu_family=EXCLUDED.gpu_family,
+		    capacities=EXCLUDED.capacities, cma_mib=EXCLUDED.cma_mib,
+		    samples=EXCLUDED.samples, conflicts=EXCLUDED.conflicts`,
+			clusterID, model.Key, model.Model, model.Device, model.SocKey, model.CoreSet,
+			model.Gpu, model.Capacities, model.CmaMiB, model.Samples, model.Conflicts); err != nil {
+			return err
+		}
+	}
+	// 被删掉/被 trash 的报告让某个机型消失时，它的期望值也要跟着消失。
+	if _, err := tx.Exec(ctx, `DELETE FROM device_expectations
+	    WHERE cluster_id=$1 AND NOT (model_key = ANY($2))`, clusterID, keys); err != nil {
+		return err
+	}
+	return nil
+}
+
+func expectationCount(ctx context.Context, tx pgx.Tx, clusterID string) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM device_expectations WHERE cluster_id=$1`, clusterID).Scan(&n)
+	return n, err
 }

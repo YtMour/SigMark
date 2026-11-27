@@ -394,7 +394,10 @@ func (s server) deviceProfile(w http.ResponseWriter, r *http.Request) {
 			out.Linked = linked
 			out.CapturedAt = doc.CapturedAt
 			out.Labels = profileSignals(doc.Parameters)
-			out.Score = buildDeviceScore(doc.Parameters, out.Labels, doc.CapturedAt)
+			// 判定入口必须带字段集：字段集决定这份报告有没有决定 actor 的通道
+			// （<24 不出结论）以及有没有环境通道（<26 环境记 unknown）。不带字段集的
+			// buildDeviceScore 只留给内部与单测，见 score.go 的 scoreGate。
+			out.Score = buildDeviceScoreForFieldSet(doc.Parameters, out.Labels, doc.CapturedAt, doc.FieldSetVersion)
 			out.recordIdentity(rid, doc)
 		} else {
 			out.recordHistory(rid, doc)

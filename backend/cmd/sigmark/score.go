@@ -118,7 +118,18 @@ import (
 //	foreign_profile match keeps its single DECISIVE_FOREIGN_PROFILE cap. The three emulator
 //	and two handset golden files are byte-identical under this rule; the corpus replay moves
 //	exactly two reports (32632a5c, 77ac0fc8 — both RMX5010 spoofers carried by gpu_family).
-const scoreVersion = "sigmark-score/8"
+//
+//	/9 — 字段集闸门。判定链现在要读 `fieldSetVersion`，并能对旧字段集**拒绝出结论**
+//	（`field_set_too_old`）或**拒绝判环境轴**（`field_set_no_environment`）。这不是阈值微调：
+//	同一份参数，字段集 20 和 29 现在可能得到不同的 band。JSON 形状还多了一个
+//	`undecidedReasons`（空则整个键不出现）。版本号必须跟着走，否则存档里一条
+//	`sigmark-score/8` 会指向两种不同的判定语义。
+//
+//	升版本的实际代价很小，这也是它必须升的原因：当前线上 50 份报告的 band 与 value
+//	**一个都没动**（fieldSet 25×7 / 28×2 / 29×41，fs≥26 的 43 份 JSON 逐字节相同，
+//	fs=25 的 7 份只多了原因码）。也就是说 /9 不是靠改判换来的，它是把「什么时候不出结论」
+//	写进了契约——而这正是最容易在半年后没人说得清的那类变化。
+const scoreVersion = "sigmark-score/9"
 
 const (
 	axisDeclaration = "declaration"
@@ -331,6 +342,111 @@ func usageSdkYear(raw string) (int, bool) {
 // R8: below this overall coverage no number is published.
 const scoreCoverageFloor = 0.5
 
+// 字段集闸门（设计依据：docs/DEVICE-LIBRARY.md §三「判定语义」）。
+//
+// 判定链过去只读参数，不问「这些参数是哪个字段集采的」，于是老报告也能拿到一个数值
+// 分数。但分数一出现在界面上就会被当结论用，而字段集决定的是「这份报告里有没有这条
+// 通道」，不是「这条通道读到了什么」——和「读失败」完全是两件事。
+//
+// 两个门槛的来历：
+//
+//	minFieldSetForVerdict = 24
+//	  字段集 24 才带上 cpu.cpuCapacity 与 memory.cmaTotal（protocol.go 的
+//	  versionedParameters：since=24）。这两条是内核在启动时写下的算力权重与预留连续
+//	  内存池，进程侧 hook（Build/getprop/sysconf）改不动，也是
+//	  DECISIVE_PROFILE_UNMATCHED 唯一能落在「实测 ≠ 声明」上的依据。24 之前的报告
+//	  缺这条通道，给出的数值分数会被读成「这台机器的结论」，而它其实只是「声明面
+//	  自洽」或「声明面读不到」。所以这里不出结论：band 置 ?，原因码
+//	  field_set_too_old。
+//
+//	minFieldSetForEnvironment = 26
+//	  system.bootQemu 自字段集 26 起才归档（since=26），它是「环境是不是虚拟化」
+//	  最便宜的那条独立通道。字段集 24/25 的报告没有它，环境维度就无法判定，所以
+//	  环境证据一律记 unknown（原因码 field_set_no_environment）。数值分数照给：
+//	  缺环境通道影响的是「这台机器是不是虚拟环境」，不影响已经读到的声明轴与行为轴
+//	  那几条事实，而把整份报告打成 ? 会让一台可判的设备看起来和纪录空白一样。
+//
+// 覆盖率下限不在这里重定：沿用上面的 scoreCoverageFloor（唯一一处定义，R8/R7/R10
+// 和 coverageLabel 都读它）。docs/ROADMAP.md 里写的 0.30 与代码里的 0.5 不一致，
+// 本轮按「不改既有行为」处理，只复用这一个常量，不写第二套判定。
+const (
+	// 字段集 24 之前的报告缺决定 actor 的硬件身份通道，不能出结论。
+	minFieldSetForVerdict = 24
+	// 字段集 26 之前的报告没有 system.bootQemu，环境维度无法判定。
+	minFieldSetForEnvironment = 26
+)
+
+// 可判定性原因码（deviceScore.UndecidedReasons）。这五个码是「为什么这份报告没有
+// 结论」的完整枚举，每一个都对应判定链上一处真实的闸门，不是文案分类：
+//
+//	field_set_too_old               —— 结论闸门（字段集 < 24）。修法只有一个：换新
+//	                                   字段集重采，补不了别的。
+//	field_set_no_environment        —— 环境闸门（字段集 < 26）。数值分照给，只有环境
+//	                                   维度记 unknown。
+//	coverage_below_floor            —— R8，总体覆盖低于 scoreCoverageFloor。
+//	weights_all_zero                —— 三条轴没有任何一条进入加权平均，没有可平均的东西。
+//	declaration_blind_and_undecisive —— R10，声明轴读到的通道数低于下限、零扣分，且
+//	                                   没有决定性项兜底。
+//
+// 为什么要拆成码而不是一句「数据不足」：前两个是**我们没看**（字段集里没有这条
+// 通道），后三个是**读了但不够**。两种情况的修法完全不同——前者要重采，后者要么
+// 补采集面要么补判据——混成一句，运维就会去重采一台采集完全正常的设备。
+const (
+	// 字段集 <24：缺决定 actor 的硬件身份通道。
+	scoreUndecidedFieldSetTooOld = "field_set_too_old"
+	// 字段集 <26：没有环境通道，环境维度未判。
+	scoreUndecidedFieldSetNoEnvironment = "field_set_no_environment"
+	// R8：总体覆盖低于下限。
+	scoreUndecidedCoverageBelowFloor = "coverage_below_floor"
+	// 没有一条轴进入加权平均（weight=0）。
+	scoreUndecidedWeightsAllZero = "weights_all_zero"
+	// R10：声明轴盲且没有决定性项兜底。
+	scoreUndecidedDeclarationBlind = "declaration_blind_and_undecisive"
+)
+
+// scoreGate 是一份报告能支撑到哪一步的边界，由它声明的字段集版本决定。
+//
+// enabled=false（零值）表示调用方没有给出字段集：既有单测与 cluster 的簇划分走的是
+// 「只读参数、不看采集口径」的旧路径，闸门在那里必须是 no-op，否则一次内部调用就会
+// 悄悄改判。真实报告的字段集永远 >= 0，所以「不知道」和「字段集 0」（schemaVersion<4
+// 的远古报告）必须能区分——这就是 fieldSet = -1 的用处：-1 是「未提供」，0 是
+// 「采集时还没有字段集这个概念」，后者比任何一份 fs=29 的报告都老，必须被闸门拦住。
+type scoreGate struct {
+	fieldSet int
+	enabled  bool
+}
+
+// gateForFieldSet 把报告的字段集版本翻成一个闸门。负值 = 调用方没有字段集。
+func gateForFieldSet(fieldSet int) scoreGate {
+	if fieldSet < 0 {
+		return scoreGate{}
+	}
+	return scoreGate{fieldSet: fieldSet, enabled: true}
+}
+
+// verdictWithheld：字段集太老，这份报告连「一致 / 高度可疑」都不该说。
+func (g scoreGate) verdictWithheld() bool {
+	return g.enabled && g.fieldSet < minFieldSetForVerdict
+}
+
+// environmentUnknown：环境通道在这份字段集里根本不存在，只能记 unknown。
+//
+// 结论闸门已经触发时它返回 false：一个更老的闸门已经解释了全部，再叠一条
+// field_set_no_environment 会让读者以为这是两个独立缺口，而修法只有一条。
+func (g scoreGate) environmentUnknown() bool {
+	return g.enabled && g.fieldSet < minFieldSetForEnvironment && !g.verdictWithheld()
+}
+
+// scoreGateOf 取轴函数收到的可选闸门。轴函数用可变参数，是因为它们既被报告入口
+// （带着字段集）调用，也被只测一条轴的单元测试调用（没有字段集）；后者要测的是这条
+// 轴本身，不是闸门。
+func scoreGateOf(gates []scoreGate) scoreGate {
+	if len(gates) == 0 {
+		return scoreGate{}
+	}
+	return gates[0]
+}
+
 type scoreDeduction struct {
 	Code   string   `json:"code"`
 	Label  string   `json:"label"`
@@ -399,6 +515,16 @@ type deviceScore struct {
 	Axes             []scoreAxis         `json:"axes"`
 	Caps             []scoreCap          `json:"caps"`
 	Undetermined     []scoreUndetermined `json:"undetermined"`
+	// UndecidedReasons 回答「为什么这份报告没有结论」，是原因码而不是文案：
+	// field_set_too_old / field_set_no_environment / coverage_below_floor /
+	// weights_all_zero / declaration_blind_and_undecisive。
+	//
+	// 它和 Undetermined 回答的是两个问题：Undetermined 说「哪条通道没读到」，这里说
+	// 「是哪一道闸门让结论缺席」。过去这两件事在界面上都塌成一个 `?`，读者分不清
+	// 「我们没读到」和「我们没看」——前者要补采集，后者说明这份报告的字段集里压根
+	// 没有那条通道。空则整个字段省略：没有闸门触发时，线上的 JSON 一个字节都不变
+	// （黄金文件因此也逐字不变）。
+	UndecidedReasons []string `json:"undecidedReasons,omitempty"`
 }
 
 // Evidence tier values. Ordered from weakest to strongest.
@@ -720,16 +846,31 @@ func dedupeStrings(values []string) []string {
 // the three axes. parameters are only read for system.bootCount /
 // system.partitionBuildDates / system.initialSdk; every other number comes from
 // labels.
+//
+// 这个入口不带字段集，因此闸门不生效（scoreGate 零值）。报告入口用
+// buildDeviceScoreForFieldSet：一份报告是哪个字段集采的，是判定的一部分，不能靠
+// 调用方记得传——所以生产路径只该走那一个入口。
 func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt int64) deviceScore {
+	return buildDeviceScoreGated(parameters, labels, capturedAt, scoreGate{})
+}
+
+// buildDeviceScoreForFieldSet 是报告入口：把报告的 fieldSetVersion 交给闸门。
+// fieldSetVersion 传报告里的原值（schemaVersion<4 的远古报告是 0，会被闸门拦住）；
+// 传 -1 表示「调用方没有字段集」，等同于 buildDeviceScore。
+func buildDeviceScoreForFieldSet(parameters []Parameter, labels []profileLabel, capturedAt int64, fieldSetVersion int) deviceScore {
+	return buildDeviceScoreGated(parameters, labels, capturedAt, gateForFieldSet(fieldSetVersion))
+}
+
+func buildDeviceScoreGated(parameters []Parameter, labels []profileLabel, capturedAt int64, gate scoreGate) deviceScore {
 	out := deviceScore{
 		Version:      scoreVersion,
 		Axes:         []scoreAxis{},
 		Caps:         []scoreCap{},
 		Undetermined: []scoreUndetermined{},
 	}
-	declaration, declarationCaps, declarationUndetermined := declarationAxis(labels, parameters)
-	behavior, behaviorCaps, behaviorUndetermined := behaviorAxis(labels, parameters)
-	usage, usageUndetermined := usageAxis(parameters, capturedAt, virtualEvidenceConfirmed(labels, parameters))
+	declaration, declarationCaps, declarationUndetermined := declarationAxis(labels, parameters, gate)
+	behavior, behaviorCaps, behaviorUndetermined := behaviorAxis(labels, parameters, gate)
+	usage, usageUndetermined := usageAxis(parameters, capturedAt, virtualEvidenceConfirmed(labels, parameters, gate))
 	out.Axes = []scoreAxis{declaration, behavior, usage}
 	out.Caps = append(append(out.Caps, declarationCaps...), behaviorCaps...)
 	out.Undetermined = append(append(out.Undetermined, declarationUndetermined...), behaviorUndetermined...)
@@ -828,6 +969,41 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 			declarationBlind = true
 		}
 	}
+	// 可判定性原因码在**同一个判定点**产出：每一个码都用下面这个分支真正用的条件，
+	// 所以「界面说没有结论」和「后端说为什么没有结论」不可能互相矛盾。顺序固定为常量
+	// 表的顺序（字段集 → 覆盖 → 权重 → 声明盲），两份同样的报告一定给出同样的序列，
+	// 前端不需要自己排序。
+	undecided := []string{}
+	if gate.verdictWithheld() {
+		undecided = append(undecided, scoreUndecidedFieldSetTooOld)
+	}
+	if gate.environmentUnknown() {
+		undecided = append(undecided, scoreUndecidedFieldSetNoEnvironment)
+	}
+	if out.Coverage < scoreCoverageFloor {
+		undecided = append(undecided, scoreUndecidedCoverageBelowFloor)
+	}
+	if weights == 0 {
+		undecided = append(undecided, scoreUndecidedWeightsAllZero)
+	}
+	if declarationBlind && !out.Decisive {
+		undecided = append(undecided, scoreUndecidedDeclarationBlind)
+	}
+
+	// 结论闸门排在最前面：字段集 < 24 的报告缺决定 actor 的硬件身份通道。它压过下面
+	// 每一条规则，也压过 R5——R5 的前提是「band 已经是结论，只差一个排序用的数字」，
+	// 而这里连「这份报告有没有那条能下结论的通道」都不确定，cap 只是证据，不是结论。
+	// 决定了的前提下（fs>=24）R5 照旧：一条决定性命中不需要覆盖率也能成立。
+	if gate.verdictWithheld() {
+		out.Band = bandUnknown
+		out.BandLabel = scoreBandLabels[bandUnknown]
+		out.CoverageLabel = scoreCoverageLabel(out.Coverage)
+		for i := range out.Axes {
+			out.Axes[i].Score = nil
+		}
+		out.UndecidedReasons = undecided
+		return out
+	}
 	if out.Coverage < scoreCoverageFloor || weights == 0 || (declarationBlind && !out.Decisive) {
 		out.Band = bandUnknown
 		out.BandLabel = scoreBandLabels[bandUnknown]
@@ -846,8 +1022,11 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 			out.Band = bandD
 			out.BandLabel = scoreBandLabels[bandD]
 		}
+		out.UndecidedReasons = undecided
 		return out
 	}
+	// 出版分数时只可能剩环境闸门这一条（其它三个条件都在上面那个分支里返回了）。
+	out.UndecidedReasons = undecided
 	value := int(math.Round(divide(weighted, weights)))
 	out.Value = &value
 	out.Band = scoreBandOf(value)
@@ -1293,7 +1472,10 @@ func overlayCodenameState(label profileLabel) (state string, keys []string, deta
 // well as the labels because the timeline cross-check (buildTime vs patch) reads two archived
 // rows directly: neither is a profile label, and inventing a label for them would put a
 // twelfth name in the ledger that no document lists.
-func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []scoreCap, []scoreUndetermined) {
+//
+// gates 是可选闸门（见 scoreGateOf）：只测一条轴的单元测试不传，闸门保持 no-op。
+func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...scoreGate) (scoreAxis, []scoreCap, []scoreUndetermined) {
+	gate := scoreGateOf(gates)
 	axis := newScoreAxis(axisDeclaration)
 	caps := []scoreCap{}
 	undetermined := []scoreUndetermined{}
@@ -1475,7 +1657,7 @@ func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, 
 	evidence := attestationEvidence(parameters)
 	// R2: a machine already convicted of being virtual is not charged again for contradicting
 	// itself about its boot chain — see the guard's argument in attestationConflict.
-	if deduction := attestationConflict(parameters, evidence, virtualEvidenceConfirmed(labels, parameters)); deduction != nil {
+	if deduction := attestationConflict(parameters, evidence, virtualEvidenceConfirmed(labels, parameters, gate)); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 	// The attestation gap is recorded whenever nothing was submitted for verification, and it is
@@ -1857,7 +2039,11 @@ func identityConflictEvidence(label profileLabel) ([]string, string) {
 	return keys, detail
 }
 
-func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []scoreCap, []scoreUndetermined) {
+// behaviorAxis prices what the device *does*: the ten profile labels the behaviour table
+// owns, plus the three virtualization channels that read raw parameters (structural,
+// qemu boot flag, firmware). gates 是可选闸门（见 scoreGateOf）。
+func behaviorAxis(labels []profileLabel, parameters []Parameter, gates ...scoreGate) (scoreAxis, []scoreCap, []scoreUndetermined) {
+	gate := scoreGateOf(gates)
 	axis := newScoreAxis(axisBehavior)
 	caps := []scoreCap{}
 	undetermined := []scoreUndetermined{}
@@ -1910,10 +2096,17 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 	//
 	// It only speaks when neither of the other two did (R2), so a device that reports all
 	// three does not collect 105 points for one cause.
-	if deduction, ok := qemuBootFlagDeduction(parameters, markerHit); ok {
-		axis.Deductions = append(axis.Deductions, deduction)
-		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
-		markerHit = true
+	//
+	// 环境闸门：字段集 <26 的报告里 system.bootQemu 这条通道根本不存在（since=26）。
+	// 「不存在」不能被读成「读到了干净的 0」——真机和缺字段的老报告在文档上会变得
+	// 一模一样，而这恰恰是这一整轮要消灭的那类误读。所以这里不判它：既不扣分，也不
+	// 让它的缺席冒充阴性，改由下面的环境缺口把它记成 unknown。
+	if !gate.environmentUnknown() {
+		if deduction, ok := qemuBootFlagDeduction(parameters, markerHit); ok {
+			axis.Deductions = append(axis.Deductions, deduction)
+			caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
+			markerHit = true
+		}
 	}
 	// The firmware and driver channels are stronger than any property, because they are not
 	// properties: DMI is a table the kernel registers or does not, and /sys/module is the set
@@ -1936,7 +2129,19 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 	// ledger: the channel said nothing and the axis printed the same document it prints for
 	// a handset that was read and agreed.
 	undetermined = append(undetermined, structuralChannelGaps(parameters)...)
-	undetermined = append(undetermined, qemuBootFlagGaps(parameters)...)
+	// 环境闸门：字段集 24/25 的报告没有 environment.overlayEvidence（since=25）与
+	// system.bootQemu（since=26）——这两条就是这份报告里「环境维度」的全部通道。
+	// 一条都不存在时，环境既不能判成虚拟，也不能判成干净，只能记成 unknown 并说明
+	// 原因是字段集，不是权限，也不是设备拒绝回答（那是 RESTRICTED 的语义）。
+	// 记成一条缺口而不是两条：修法是同一个（换字段集重采），拆成两条会让运维以为
+	// 有两处独立问题要处理。
+	if gate.environmentUnknown() {
+		undetermined = append(undetermined, scoreUndetermined{Axis: axisBehavior,
+			Keys:   []string{"environment.overlayEvidence", "system.bootQemu"},
+			Reason: scoreUndecidedFieldSetNoEnvironment})
+	} else {
+		undetermined = append(undetermined, qemuBootFlagGaps(parameters)...)
+	}
 	// environment.capBnd is deliberately NOT priced here. It is collected, projected and
 	// archived, and the archived value is always 0000000000000000 for this process — measured
 	// on a Pixel 6 and on LDPlayer 14, and true of every app-uid process on both (only init,
@@ -1956,7 +2161,12 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 // without re-deriving the verdict: the marker label is read from the labels that were
 // already computed, and the structural channel from the same two parameters the deduction
 // reads. No third opinion is formed here.
-func virtualEvidenceConfirmed(labels []profileLabel, parameters []Parameter) bool {
+//
+// gates 是可选闸门（见 scoreGateOf）。环境闸门触发时这里也必须跳过 qemu 通道：一条
+// 「本轮不判」的通道若还能改变使用轴的 U2 抑制，它就是被一个别的轴的规则偷偷用了，
+// 而「不判」这两个字在报告上就成了一句空话。
+func virtualEvidenceConfirmed(labels []profileLabel, parameters []Parameter, gates ...scoreGate) bool {
+	gate := scoreGateOf(gates)
 	if marker, ok := scoreLabelByCode(labels, "virtual_build_markers"); ok && marker.State == "hit" {
 		return true
 	}
@@ -1967,8 +2177,10 @@ func virtualEvidenceConfirmed(labels []profileLabel, parameters []Parameter) boo
 	// the behaviour axis but did not confirm virtualisation, a device whose sole evidence
 	// is ro.boot.qemu=1 would be charged 35 points and then *also* charged 12 for a fresh
 	// boot on an aged image — the same cause billed twice, which is what R2 forbids.
-	if _, ok := qemuBootFlagDeduction(parameters, false); ok {
-		return true
+	if !gate.environmentUnknown() {
+		if _, ok := qemuBootFlagDeduction(parameters, false); ok {
+			return true
+		}
 	}
 	// And the firmware channels, for the same reason: a device convicted by its DMI table
 	// must not also be charged for a fresh boot on an aged image.

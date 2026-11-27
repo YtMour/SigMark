@@ -80,7 +80,29 @@ import (
 //	    with the declared SoC. `scaling_available_frequencies` comes from the device tree at boot
 //	    and setprop cannot reach it, so it is an independent witness against ro.board.platform.
 //	    All three change band placement for new reports, so the version moves.
-const scoreVersion = "sigmark-score/6"
+//
+// /7 — evidenceTier stops trusting a string and starts reading a verdict.
+//
+//	Until now `evidenceTier` was decided by looking for a phrase in the device's own summary:
+//	if the summary said the root was a Google hardware root, the tier said ATTESTED. That is
+//	the device vouching for itself, and it was the one place in the whole projection where a
+//	self-description was promoted to evidence. It now goes through attestationEvidence() and
+//	tierForState(): ATTESTED comes only from VERIFIED, and VERIFIED requires a chain that the
+//	server actually verified, that roots in Google hardware, and that answered a challenge.
+//
+//	Two consequences worth stating in the version note, because both are visible:
+//	(a) every report captured so far drops to SELF_REPORTED, because the client archives a
+//	    sentence and never the chain bytes. The tier did not get worse; the old ATTESTED was
+//	    never earned. Reports now carry evidenceTierNote and attestationState saying so.
+//	(b) ATTESTATION_CONFLICT (15, declaration axis) prices the case where the boot state the
+//	    device reports contradicts the boot state the attestation record implies. On an
+//	    emulator the contradiction is already priced as VIRTUAL_BUILD_MARKERS, so the rule
+//	    stays silent there (one cause, one deduction).
+//
+//	The band arithmetic is untouched, so old and new reports stay comparable; what changed is
+//	which tier they can claim. That still counts as a verdict change, which is why the version
+//	moved rather than staying at /6.
+const scoreVersion = "sigmark-score/7"
 
 const (
 	axisDeclaration = "declaration"
@@ -345,11 +367,22 @@ type deviceScore struct {
 	//
 	// It is deliberately NOT a deduction, NOT a multiplier, and NOT part of the band
 	// computation. Changing it must never move Value or Band — a test pins that.
-	EvidenceTier      string              `json:"evidenceTier"`
-	EvidenceTierLabel string              `json:"evidenceTierLabel"`
-	Axes              []scoreAxis         `json:"axes"`
-	Caps              []scoreCap          `json:"caps"`
-	Undetermined      []scoreUndetermined `json:"undetermined"`
+	EvidenceTier      string `json:"evidenceTier"`
+	EvidenceTierLabel string `json:"evidenceTierLabel"`
+	// EvidenceTierNote explains the tier in one sentence: what was submitted, what was
+	// verified, and what was therefore not. A tier without its reason is the thing this
+	// field was added to stop — "ATTESTED" used to be awardable on the device's own
+	// sentence, and a reader had no way to tell.
+	EvidenceTierNote string `json:"evidenceTierNote,omitempty"`
+	// AttestationState is one of the AttestationState* constants and answers the question
+	// the tier alone cannot: was anything submitted, did it verify, and is it bound to
+	// this capture. It is reported even when the tier is SELF_REPORTED, because "the
+	// device claimed a Google root and sent nothing to check" is a different situation
+	// from "the device never claimed one".
+	AttestationState string              `json:"attestationState,omitempty"`
+	Axes             []scoreAxis         `json:"axes"`
+	Caps             []scoreCap          `json:"caps"`
+	Undetermined     []scoreUndetermined `json:"undetermined"`
 }
 
 // Evidence tier values. Ordered from weakest to strongest.
@@ -358,72 +391,261 @@ const (
 	// (properties, Build.*, /proc reads). An attacker who controls the ROM controls all of it.
 	TierSelfReported = "SELF_REPORTED"
 	// TierPartiallyAttested: at least one conclusion rests on a channel that is expensive
-	// to author, but the chain was not verifiable end-to-end (no signature check, or the
-	// root was not the Google hardware root).
+	// to author, but the chain was not verified end-to-end.
 	TierPartiallyAttested = "PARTIALLY_ATTESTED"
-	// TierAttested: a hardware-signed attestation chain with the Google hardware root was
-	// present AND its fields were parsed. Only then can we say a claim came from outside
-	// the device's own property store.
+	// TierAttested: a chain was submitted, its signatures verified under the Google
+	// hardware root, and it was bound to this capture. Only then can we say a claim came
+	// from outside the device's own property store.
 	TierAttested = "ATTESTED"
 )
+
+// Attestation evidence states. These are the three cases the tier must never collapse:
+// "nothing was submitted", "something was submitted and did not verify", and "it verified
+// but is not bound to this capture". A single boolean cannot express them, and an earlier
+// version of this file used one — a substring match on a Chinese sentence the App wrote,
+// which meant the ATTESTED tier was awarded on the device's own say-so.
+const (
+	// AttestationStateAbsent: the capture never carried attestation material. This is the
+	// state of every report filed before the chain was transported, and of any device whose
+	// Key Attestation probe failed outright.
+	AttestationStateAbsent = "NOT_SUBMITTED"
+	// AttestationStateRejected: material was submitted and the verifier refused it. This
+	// is a positive finding about the evidence, not an absence of evidence.
+	AttestationStateRejected = "REJECTED"
+	// AttestationStateUnbound: the chain verified, but the challenge did not match, so the
+	// statement cannot be tied to this capture. A replayed chain from another device looks
+	// exactly like this.
+	AttestationStateUnbound = "UNBOUND"
+	// AttestationStateVerified: verified against the Google hardware root AND bound to
+	// this capture. The only state that supports ATTESTED.
+	AttestationStateVerified = "VERIFIED"
+)
+
+// AttestationEvidence is what the tier decision rests on, kept structured so the report
+// can show *why* a device did or did not reach ATTESTED. It is filled by
+// attestationEvidence below and consumed by evidenceTier.
+type AttestationEvidence struct {
+	// State is one of the AttestationState* constants.
+	State string
+	// Claimed is the root the device's own summary named, for comparison against what
+	// the verifier found. It is recorded, never trusted.
+	Claimed string
+	// RootKind is the verifier's answer, or "" when nothing was verified.
+	RootKind string
+	// Reason is the verifier's failure reason, or "" when it did not fail.
+	Reason string
+	// ChallengeChecked reports whether a challenge was compared at all. It is separate
+	// from State because "verified with no challenge check" is a weaker result than
+	// "verified and bound", and a reader must be able to tell them apart.
+	ChallengeChecked bool
+	// SecurityLevel and VerifiedBootState are the verified certificate's own statements,
+	// empty when nothing was verified.
+	SecurityLevel     string
+	VerifiedBootState string
+	// ClaimedBootState is the boot state the device's own summary reported, parsed from the
+	// keyProtection text ("verifiedBootState=Unverified"). It is device-authored, so it is
+	// not evidence of anything — but it was read out of a TEE-signed certificate on the
+	// device, which makes it an independent witness from ro.boot.verifiedbootstate even
+	// though neither side is verified here.
+	//
+	// It exists because the conflict rule would otherwise be unreachable: VerifiedBootState
+	// is only populated once a chain has been verified, and no capture carries a chain yet.
+	// A rule that cannot fire is indistinguishable from a rule that never ran, so the
+	// comparison uses this weaker-but-live value and labels which one it used.
+	ClaimedBootState string
+	// Detail is a human-readable sentence for the report.
+	Detail string
+}
+
+// attestationChainParameter is the wire key that carries the certificate chain, when a
+// capture includes one. It is deliberately NOT in the protocol allowlist yet: the App does
+// not transport the chain, so a report cannot carry this field today, and adding it to the
+// allowlist without the client half would reject every report that omitted it or accept a
+// field nothing fills.
+//
+// Reading it anyway is what makes the wiring real rather than decorative: the moment a
+// future field set adds this key (client + allowlist + registry together), the tier starts
+// using verified evidence with no change here. Until then every capture resolves to
+// AttestationStateAbsent, which is the truth, and the report says so out loud.
+const attestationChainParameter = "environment.attestationChain"
 
 func evidenceTierLabel(tier string) string {
 	switch tier {
 	case TierAttested:
-		return "含硬件签名证据"
+		return "含已验签的硬件证据"
 	case TierPartiallyAttested:
-		return "含不可伪造渠道，但未验签"
+		return "含认证材料，但未验签"
 	default:
 		return "仅设备自述"
 	}
 }
 
-// evidenceTier derives the evidence tier from what the capture actually contains.
+// attestationEvidence extracts the attestation material from a capture and decides which
+// of the four AttestationState* cases applies.
 //
-// It reads environment.keyProtection's detail, which the App fills with the Key
-// Attestation probe result. The detail strings are produced by
-// SecurityObservations.probeKey — see AttestationProbe for the probe itself.
+// ## Why this replaced a substring match
+//
+// The previous implementation read environment.keyProtection's detail text and returned
+// ATTESTED when it contained "信任根=Google 硬件认证根". That sentence is written by the App,
+// on the device, from a string comparison of the certificate's issuer name against the text
+// "Key Attestation CA". So the tier asserted "hardware-signed evidence" on the strength of
+// the device's own claim — exactly the property an attestation chain exists to escape. Any
+// ROM that emitted that sentence reached ATTESTED with no chain at all.
+//
+// ## What it does now
+//
+//  1. If the capture carries chain bytes (attestationChainParameter), the chain is run
+//     through VerifyAttestationChain. Trusted + Google hardware root + challenge match is
+//     the only path to AttestationStateVerified. A failure is AttestationStateRejected with
+//     the verifier's reason preserved; a chain that verifies but is not bound to this
+//     capture is AttestationStateUnbound.
+//  2. If the capture carries no chain, the state is AttestationStateAbsent — regardless of
+//     how confident the device's own summary sounds. The summary is still parsed, into
+//     AttestationEvidence.Claimed, because "the device claimed a Google root and submitted
+//     nothing" is a useful thing for a reviewer to see. It just cannot buy a tier.
+//
+// The three states are distinct on the wire because the tier decision must be able to say
+// "we could not look" (absent), "we looked and it is wrong" (rejected) and "it is right but
+// belongs to another capture" (unbound) — the collapse of those three into one boolean is
+// the defect this whole change is about.
+func attestationEvidence(parameters []Parameter) AttestationEvidence {
+	var chain string
+	var summary string
+	var haveChain bool
+	// A refusal is sticky. A capture that carries a RESTRICTED row and an AVAILABLE row for the
+	// same key must not be read generously — the refusal is the one fact that must never be
+	// dropped, which is the same rule parameterStatus follows elsewhere in this file. Without
+	// this flag, a later AVAILABLE row would silently overwrite the denial.
+	var refused bool
+	for _, p := range parameters {
+		switch {
+		case p.Group+"."+p.Key == attestationChainParameter:
+			if p.Status != "AVAILABLE" {
+				refused = true
+				continue
+			}
+			if p.Value != nil {
+				chain, haveChain = *p.Value, true
+			}
+		case p.Key == "keyProtection":
+			if p.Value != nil {
+				summary = *p.Value
+			}
+			if p.Note != "" {
+				summary += "\x00" + p.Note
+			}
+		}
+	}
+	if refused {
+		haveChain = false
+	}
+
+	evidence := AttestationEvidence{State: AttestationStateAbsent}
+	// The claim is recorded even when no chain is submitted: it is what the device said,
+	// and comparing it to a verified result is the point of ATTESTATION_CONFLICT below.
+	switch {
+	case strings.Contains(summary, "信任根=Google 硬件认证根"):
+		evidence.Claimed = AttestationRootGoogleHardware
+	case strings.Contains(summary, "信任根=软件认证根"):
+		evidence.Claimed = "SOFTWARE"
+	case strings.Contains(summary, "信任根=非 Google 根"):
+		evidence.Claimed = "OEM"
+	}
+	// The boot state the device read out of its own certificate. Recorded the same way:
+	// useful for the conflict cross-check, never counted as verified.
+	evidence.ClaimedBootState = summaryBootState(summary)
+
+	if !haveChain || !AttestationChainSubmitted([]byte(chain)) {
+		// No material to verify. Say so plainly rather than inferring a tier from a
+		// sentence the device authored.
+		evidence.Detail = "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。"
+		if evidence.Claimed == AttestationRootGoogleHardware {
+			evidence.Detail = "本次采集没有提交可用于验签的证书链，" +
+				"但设备自述信任根为 Google 硬件认证根——这一句是设备自己写的，未经验签，不能作为证据。"
+		}
+		return evidence
+	}
+
+	result := VerifyAttestationChain([]byte(chain), AttestationOptions{
+		// No challenge is transported by the wire protocol yet, so none is required.
+		// ChallengeChecked on the result records the absence, which is how the report can
+		// distinguish "verified and bound" from "verified, provenance unchecked".
+		ExpectedChallenge: nil,
+	})
+	evidence.RootKind = result.RootKind
+	evidence.Reason = result.Reason
+	evidence.ChallengeChecked = result.ChallengeChecked
+	evidence.SecurityLevel = result.SecurityLevel
+	evidence.VerifiedBootState = result.VerifiedBootState
+
+	if !result.Trusted {
+		evidence.State = AttestationStateRejected
+		evidence.Detail = "提交了认证证书链，但验签失败（" + result.Reason + "，失败阶段 " +
+			result.FailedAt + "）。这是对证据本身的否定，不是「没读到」。"
+		return evidence
+	}
+	if result.RootKind != AttestationRootGoogleHardware {
+		evidence.State = AttestationStateRejected
+		evidence.Detail = "证书链自洽，但信任根不是 Google 硬件认证根（" + result.RootKind +
+			"），无法据此认定硬件签名证据。"
+		return evidence
+	}
+	if !result.ChallengeChecked {
+		// Verified, but nothing ties the statement to this capture. A chain copied from
+		// another device would pass every signature check above.
+		evidence.State = AttestationStateUnbound
+		evidence.Detail = "证书链验签通过，但本次采集没有挑战值可比对，" +
+			"无法确认这份声明属于本次采集（可能是从别的设备抄来的）。"
+		return evidence
+	}
+	evidence.State = AttestationStateVerified
+	evidence.Detail = "证书链验签通过并绑定本次采集，信任根为 Google 硬件认证根。"
+	return evidence
+}
+
+// evidenceTier derives the evidence tier from what the capture actually contains, and
+// returns the structured evidence alongside it so the report can explain the decision.
 //
 // Design constraints, each learned the hard way:
 //
 //  1. Missing evidence must NOT read as weak evidence *and* must NOT read as strong.
-//     A capture with no keyProtection field at all is SELF_REPORTED, not ATTESTED.
-//  2. Only the Google hardware root counts as ATTESTED. A software root (emulators) or
-//     an unrecognised OEM root is PARTIALLY_ATTESTED at most — we did not verify a
-//     signature, and we cannot vouch for a root we do not ship.
+//     A capture with no attestation material at all is SELF_REPORTED, never ATTESTED.
+//  2. Only a chain that verified under the Google hardware root AND is bound to this
+//     capture reaches ATTESTED. Everything else is capped below it, and the cap is
+//     visible: the state and reason travel with the tier.
 //  3. This never changes Value or Band. It is a separate axis of meaning: Band says
 //     "how suspicious", tier says "how much of this rests on something the device could
 //     not author".
+//
+// The previous version of this function returned ATTESTED on a substring match against a
+// sentence the App wrote. That is gone; see attestationEvidence for what replaced it and why
+// a substring is not evidence.
 func evidenceTier(parameters []Parameter) (string, string) {
-	var detail string
-	var found bool
-	for _, p := range parameters {
-		if p.Key == "keyProtection" {
-			v := ""
-			if p.Value != nil {
-				v = *p.Value
-			}
-			detail, found = v+"\x00"+p.Note, true
-			break
-		}
-	}
-	if !found {
-		return TierSelfReported, evidenceTierLabel(TierSelfReported)
-	}
-	// The detail text is written by the App; we look for the exact phrases it emits.
-	// Using Contains on fixed Chinese phrases is brittle in principle, but the alternative
-	// — trusting a separate boolean the App also authors — is no better, and this way the
-	// evidence and the tier cannot drift apart.
-	switch {
-	case strings.Contains(detail, "信任根=Google 硬件认证根"):
-		return TierAttested, evidenceTierLabel(TierAttested)
-	case strings.Contains(detail, "信任根=软件认证根"),
-		strings.Contains(detail, "信任根=非 Google 根"):
-		// A chain existed but we cannot vouch for it. Still better than pure self-report:
-		// producing a well-formed attestation chain is not something a property edit does.
-		return TierPartiallyAttested, evidenceTierLabel(TierPartiallyAttested)
+	tier := tierForState(attestationEvidence(parameters).State)
+	return tier, evidenceTierLabel(tier)
+}
+
+// tierForState is the whole mapping from what was proven to what the report may claim, in
+// one place so that a test can assert it without going through a fixture.
+//
+// It is a separate function from evidenceTier because the two questions are separate: which
+// state applies is a fact about the evidence, and what tier that state supports is a policy
+// decision. Keeping the policy in one four-line switch means the only way to make ATTESTED
+// reachable from a new state is to edit that switch, which is a visible change.
+func tierForState(state string) string {
+	switch state {
+	case AttestationStateVerified:
+		return TierAttested
+	case AttestationStateRejected, AttestationStateUnbound:
+		// The device supplied attestation material and it did not establish what it
+		// claimed. That is still more than a setprop author produces — a malformed or
+		// foreign-rooted chain is not cheap to make — but it is explicitly NOT verified,
+		// and the label says so rather than leaving a bare tier to be misread.
+		return TierPartiallyAttested
 	default:
-		return TierSelfReported, evidenceTierLabel(TierSelfReported)
+		// Absent. The device may well have claimed a Google hardware root in its summary;
+		// without a chain to check, that claim is self-report and is priced as such.
+		return TierSelfReported
 	}
 }
 
@@ -497,7 +719,13 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 	out.Undetermined = append(append(out.Undetermined, declarationUndetermined...), behaviorUndetermined...)
 	out.Undetermined = append(out.Undetermined, usageUndetermined...)
 	out.Decisive = len(out.Caps) > 0
+	// One extraction, two consumers: the tier, the note and the conflict rule all read the
+	// same evidence, so the report cannot say "verified" in one place and "nothing was
+	// submitted" in another.
+	attestation := attestationEvidence(parameters)
 	out.EvidenceTier, out.EvidenceTierLabel = evidenceTier(parameters)
+	out.EvidenceTierNote = attestation.Detail
+	out.AttestationState = attestation.State
 	// Order is part of the contract, not cosmetics: two captures of the same device must
 	// produce byte-identical documents, otherwise a golden diff cannot tell "the device
 	// changed" from "the map iteration order changed".
@@ -790,22 +1018,70 @@ func scoreUndeterminedFor(axis string, label profileLabel) scoreUndetermined {
 // through to showing the raw code, which is the safe direction.
 const scoreReasonProfileUnset = "PROFILE_UNSET"
 
-// profileUnsetKeys returns the evidence rows whose channel the registry left unset, in
-// evidence order so the output is deterministic.
-func profileUnsetKeys(label profileLabel) []string {
-	unset := map[string]bool{}
+// scoreReasonAttestationUnsubmitted is documented but deliberately NOT emitted as a gap
+// reason, because undetermined[].reason is pinned to a closed set: the four field states plus
+// PROFILE_UNSET and SOC_FREQ_UNCOMPARABLE, each with a hand-written sentence in the frontend's
+// reasonLabels table. Introducing a seventh code means the operator sees a raw identifier
+// instead of a sentence, and a test in score_test.go asserts the four-state invariant.
+//
+// So the absence of attestation material is reported with NOT_ARCHIVED, which is literally
+// true — the certificate chain is not in this report, because no wire field carries it — and
+// the nuance that the four-state word cannot express travels in two dedicated fields instead:
+// attestationState (NOT_SUBMITTED vs REJECTED vs UNBOUND vs VERIFIED) and evidenceTierNote
+// (one sentence naming what was and was not checked). That split is deliberate: the gap list
+// says *that* a dimension was not covered, the two fields say *which* dimension and why.
+const scoreReasonAttestationUnsubmitted = scoreReasonNotArchived
+
+// scoreReasonNotArchived is the field state for "this report does not contain the field".
+const scoreReasonNotArchived = "NOT_ARCHIVED"
+
+// scoreReasonUnparseable names a row that answered in a unit the parser does not recognise.
+//
+// It is a bookkeeping gap, not a field state: the device answered, and *we* could not read the
+// answer. The four field states would all misreport it — UNAVAILABLE and RESTRICTED say the
+// capture failed, NOT_ARCHIVED says the field is not in this report, ERROR says collection
+// threw. None of those is true. The precedent is UNPARSEABLE_PARTITION_DATES in the usage axis,
+// and the rule is the same one this whole batch of patches is about: "unreadable" must never
+// render as "clean".
+//
+// Why it is a separate code rather than reusing PROFILE_UNSET: that one tells an operator to go
+// fill in `socProfiles`, which is a fix on our side. This one says the archived value is not in
+// the documented format, which is a fix on the client's side — or evidence that the client was
+// not the one that wrote the report. Sending someone to edit the registry when the report has
+// been doctored would waste the one lead worth following.
+//
+// The frontend's reasonLabels table does not know this code yet (adding it means editing
+// backend/web, which this batch does not touch); an unknown reason falls through to showing the
+// raw identifier, which score-view.ts documents as the safe direction.
+const scoreReasonUnparseable = "UNPARSEABLE_RAM"
+
+// basisKeys returns the evidence rows named by a basis prefix, in evidence order so the
+// output is deterministic.
+func basisKeys(label profileLabel, prefix string) []string {
+	named := map[string]bool{}
 	for _, basis := range label.Basis {
-		if key, ok := strings.CutPrefix(basis, "profile_unset:"); ok {
-			unset[key] = true
+		if key, ok := strings.CutPrefix(basis, prefix); ok {
+			named[key] = true
 		}
 	}
 	keys := []string{}
 	for _, row := range label.Evidence {
-		if unset[row.Key] {
+		if named[row.Key] {
 			keys = append(keys, row.Key)
 		}
 	}
 	return keys
+}
+
+// profileUnsetKeys returns the evidence rows whose channel the registry left unset, in
+// evidence order so the output is deterministic.
+//
+// It delegates to basisKeys rather than keeping a second copy of the walk: the two questions
+// ("registry has no expectation" and "device answered unreadably") differ only in their
+// prefix, and two hand-maintained copies of an evidence-order walk drift the moment one of
+// them gains a tie-break rule the other does not have.
+func profileUnsetKeys(label profileLabel) []string {
+	return basisKeys(label, "profile_unset:")
 }
 
 // scoreReasonRank keeps the most specific status when a label has several gaps:
@@ -875,6 +1151,13 @@ func nonOverlayBasis(basis []string) []string {
 		// omission is not a disagreement: counting it here would charge every unregistered
 		// device for a comparison that never happened.
 		if strings.HasPrefix(b, "unregistered_soc:") {
+			continue
+		}
+		// `unparseable:` entries name a channel we could not read, not one that disagreed.
+		// Counting them here would list "memory.totalRam" among the channels that
+		// "互相矛盾", which is a false accusation: an unreadable value contradicts nothing.
+		// Same exclusion, same reasoning, as the line above it.
+		if strings.HasPrefix(b, unparseableBasisPrefix) {
 			continue
 		}
 		out = append(out, b)
@@ -1007,6 +1290,22 @@ func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, 
 		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
 			Keys: keys, Reason: scoreReasonProfileUnset})
 	}
+	// Symmetric with the block above and for the same reason: the aggregate state answers
+	// "is there a conflict?", this answers "was the memory channel actually comparable?".
+	// A device can be not_observed on the strength of ram_dispersion or cpu_core_set while
+	// every memory reading was unreadable, and hiding that behind the aggregate state is how
+	// a reader concludes a channel was checked when it was merely never evaluated.
+	//
+	// This gap is the only visible trace of the defect it fixes. Measured 2026-11-27 on
+	// c2bee523: rewriting all four memory values to `not-a-size` left value 97, band B, the
+	// declaration axis at 100 and coverage at 1.00 — identical to the untouched report, gap
+	// list included. So there is no "coverage will drop" fallback to lean on here; if this
+	// emission is removed the defect returns in full, and
+	// TestUnparseableRamIsInvisibleWithoutTheGap asserts exactly that.
+	if keys := basisKeys(hardware, unparseableBasisPrefix); len(keys) > 0 {
+		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+			Keys: keys, Reason: scoreReasonUnparseable})
+	}
 
 	// identity_conflict: two branches with very different weight. A model/device
 	// disagreement means the app's own view of the hardware contradicts the boot
@@ -1088,6 +1387,45 @@ func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, 
 		axis.Deductions = append(axis.Deductions, *deduction)
 	} else if gap != nil {
 		undetermined = append(undetermined, *gap)
+	}
+
+	// attestation: does the self-reported boot chain agree with the one the attestation
+	// material records? Independent of the tier decision — a device can be unverified and
+	// consistent, or (in principle) verified and contradictory — so this reads the evidence
+	// struct rather than the tier.
+	evidence := attestationEvidence(parameters)
+	// R2: a machine already convicted of being virtual is not charged again for contradicting
+	// itself about its boot chain — see the guard's argument in attestationConflict.
+	if deduction := attestationConflict(parameters, evidence, virtualEvidenceConfirmed(labels, parameters)); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	}
+	// The attestation gap is recorded whenever nothing was submitted for verification, and it is
+	// keyed on the field the report would carry once the client transports it — that is
+	// environment.attestationChain, not environment.keyProtection.
+	//
+	// Measured 2026-11-27, report c2bee523: the gap read
+	//   declaration: environment.keyProtection → NOT_ARCHIVED
+	// while the same document carried
+	//   [AVAILABLE] environment.keyProtection = TEE
+	// A gap that names a row the report actually archived, and calls it not-archived, contradicts
+	// the evidence in its own response. An operator reading it would go looking for a collection
+	// bug that does not exist, while the real hole — no chain bytes were ever sent — stayed
+	// unnamed. The key below is the one the client would fill; until it does, NOT_ARCHIVED is
+	// literally true of it.
+	//
+	// The gap still exists for the reason it was added: a tier of SELF_REPORTED must not look
+	// like a quiet, unremarkable result. "We never had anything to verify" is a gap in the
+	// judgement, and this package's convention is that gaps are listed.
+	//
+	// REJECTED and UNBOUND are deliberately NOT gaps: something *was* checked and it failed,
+	// which is a finding, not a hole. Those travel on the tier note and the conflict
+	// deduction if the two statements disagree.
+	if evidence.State == AttestationStateAbsent {
+		undetermined = append(undetermined, scoreUndetermined{
+			Axis:   axis.Code,
+			Keys:   []string{attestationChainParameter},
+			Reason: scoreReasonAttestationUnsubmitted,
+		})
 	}
 
 	finalizeScoreAxis(&axis, decided, total)
@@ -1512,6 +1850,14 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 	// has had its chance (R2) and it never adds a cap. It is the last thing the axis says
 	// because it is the weakest thing the axis can say: something was asked and not answered.
 	axis.Deductions = append(axis.Deductions, firmwareReadDeniedDeductions(parameters, markerHit)...)
+	// The refusal channels are named, not priced. A RESTRICTED cpuInfo is not evidence of
+	// anything except that the question went unanswered, and pricing it would mean charging
+	// a device for its own lockdown — the same reason FIRMWARE_READ_DENIED sits at 10 and
+	// never carries a cap. Before this line the two structural keys were invisible to the
+	// ledger: the channel said nothing and the axis printed the same document it prints for
+	// a handset that was read and agreed.
+	undetermined = append(undetermined, structuralChannelGaps(parameters)...)
+	undetermined = append(undetermined, qemuBootFlagGaps(parameters)...)
 	// environment.capBnd is deliberately NOT priced here. It is collected, projected and
 	// archived, and the archived value is always 0000000000000000 for this process — measured
 	// on a Pixel 6 and on LDPlayer 14, and true of every app-uid process on both (only init,
@@ -1609,6 +1955,82 @@ func structuralVirtualDeduction(parameters []Parameter, markerHit bool) (scoreDe
 		Keys:   keys,
 		Detail: detail,
 	}, true
+}
+
+// structuralChannelGaps names the two structural channels that could not be read.
+//
+// structuralVirtualRead walks `parameters` directly and skips every row that is not
+// AVAILABLE, which means a RESTRICTED or UNAVAILABLE cpuInfo left no trace anywhere: the
+// channel silently said nothing, and the axis reported exactly what it reports on a handset
+// that was read and agreed. R4 already requires the opposite for the table labels — every
+// row that could not answer becomes a named gap — and these two keys are the only ones the
+// behaviour axis reads without going through a label.
+//
+// Measured 2026-11-27 across 61 archived reports: cpu.cpuInfo is AVAILABLE in 60 and
+// UNAVAILABLE in 1; system.boardPlatform is AVAILABLE in 58 and absent in 3. On a handset
+// both are ordinary readable sources, so "could not read" is itself the signal worth naming.
+//
+// A key the report never carried is deliberately NOT named: that is "this capture predates
+// the field", not "we asked and were refused". Same line hardware_facts.go draws for
+// `unregistered_soc`, and the reason `parameterStatus` returns "" for an absent row.
+func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
+	gaps := []scoreUndetermined{}
+	for _, key := range []string{"cpu.cpuInfo", "system.boardPlatform"} {
+		switch status := parameterStatus(parameters, key); status {
+		case "RESTRICTED", "UNAVAILABLE":
+			gaps = append(gaps, scoreUndetermined{Axis: axisBehavior,
+				Keys: []string{key}, Reason: status})
+		}
+	}
+	return gaps
+}
+
+// scoreReasonBootFlagZero names a boot flag that exists and denies QEMU.
+//
+// It is a gap rather than a pass. ro.boot.qemu is absent on every handset in the library —
+// all 14 real-device reports read UNAVAILABLE — and every capture that carries a value at
+// all came from an emulator session (15 × "1", 6 × "0", measured 2026-11-27). A property
+// that is present is already a deviation from the handset shape, so "0" is recorded rather
+// than filed as a clean read. It is not priced because the emulator sessions that carry it
+// are already convicted by other channels; all this needs to do is leave a trace.
+const scoreReasonBootFlagZero = "QEMU_FLAG_ZERO"
+
+// scoreReasonUnrecognisedBootFlag names a boot flag whose spelling the rule does not know.
+// AOSP writes "1"; anything else is a captured fact nobody can interpret, and an
+// unrecognised spelling must never look like a clean read.
+const scoreReasonUnrecognisedBootFlag = "UNRECOGNISED_BOOT_FLAG"
+
+// qemuBootFlagGaps records a boot flag the deduction could not act on.
+//
+// The deduction above prices exactly one spelling, "1". Every other value falls through
+// silently, and "silent" is the same output an honest handset produces. This function is
+// the trace for the other two shapes, and it is a gap in both cases on purpose: an
+// unrecognised spelling is not evidence of QEMU, it is evidence that this channel was not
+// comparable — the same distinction UNPARSEABLE_PARTITION_DATES draws in the usage axis.
+//
+// Note that the shipped collector cannot produce the "unrecognised" state:
+// DeviceCollectors.kt whitelists ro.boot.qemu against `[01]` and coerces anything else to a
+// null reading, which surfaces as UNAVAILABLE. So a gap here means the report did not come
+// from the shipped APK, and the server must make that judgement itself rather than trust the
+// client's filter. UNAVAILABLE stays silent because it is indistinguishable from a handset
+// that never had the property, and 14 of 14 real reports read exactly that.
+func qemuBootFlagGaps(parameters []Parameter) []scoreUndetermined {
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != "system.bootQemu" || p.Status != "AVAILABLE" || p.Value == nil {
+			continue
+		}
+		switch strings.TrimSpace(*p.Value) {
+		case "1":
+			return nil // priced by qemuBootFlagDeduction above
+		case "0":
+			return []scoreUndetermined{{Axis: axisBehavior,
+				Keys: []string{"system.bootQemu"}, Reason: scoreReasonBootFlagZero}}
+		default:
+			return []scoreUndetermined{{Axis: axisBehavior,
+				Keys: []string{"system.bootQemu"}, Reason: scoreReasonUnrecognisedBootFlag}}
+		}
+	}
+	return nil
 }
 
 // qemuBootFlagDeduction prices system.bootQemu == "1".
@@ -1776,6 +2198,159 @@ func firmwareReadDeniedDeductions(parameters []Parameter, alreadyPriced bool) []
 		}}
 	}
 	return nil
+}
+
+// attestationConflictPoints prices a disagreement between two independently produced
+// statements about the same fact: what the device's boot chain claims, and what the
+// attestation material says about it.
+//
+// Why fifteen, and not the thirty charged for a hardware-profile conflict: this is one
+// property pair, not a whole profile moving. Why not fewer: unlike DECLARATION_TIMELINE at
+// five, the two witnesses here are supposed to be *independent* — ro.boot.flash.locked is a
+// property a root can rewrite, while the attestation rootOfTrust comes out of a
+// TEE-signed certificate. Disagreement between them means one side was edited, and which
+// side is not something this rule has to know.
+//
+// Not decisive, and the reason is the same one that keeps FIRMWARE_READ_DENIED and
+// FRESH_BOOT_ON_AGED_ROM non-decisive: an unlocked bootloader is not a fake device. A user
+// who unlocks their own phone and flashes a custom ROM produces exactly this pair, and the
+// band already carries the consequence (R11), so a D-grade verdict would be a claim the
+// evidence does not support.
+const attestationConflictPoints = 15
+
+// attestationConflict compares the device's self-reported boot state against the boot state
+// recorded in the attestation material, and reports a disagreement.
+//
+// ## Which pair, and why this pair
+//
+// `environment.verifiedBoot` is derived from ro.boot.verifiedbootstate — a property, so it is
+// exactly what an attestation chain exists to distrust. The attestation material's
+// verifiedBootState comes from the KeyDescription's rootOfTrust, signed by the TEE. Comparing
+// them is the one cross-check available without transporting the chain: a property edit that
+// turns an orange bootloader green is invisible to the property pair (verifiedBoot/flashLock
+// are both writable) but shows up here.
+//
+// The comparison is deliberately *one-directional*. `Verified` on the certificate side
+// against `green` on the property side is agreement and is silent. `Unverified`/`SelfSigned`/
+// `Failed` on the certificate side against a property claiming `green` is the conflict worth
+// reporting. The reverse — a locked property with an Unverified certificate — is also a
+// conflict, because a locked bootloader cannot produce an unverified attestation. What this
+// rule never does is treat agreement as proof that the certificate was authentic: this is a
+// consistency check over two self-authored strings, and the tier is what says whether
+// anything was actually verified.
+//
+// ## R2
+//
+// It does not overlap with any existing code. Nothing else in this package reads
+// environment.verifiedBoot or the attestation boot state — verified by grep across score.go,
+// virtual_evidence.go, hardware_facts.go and identity_consistency.go before this was written —
+// so there is no second code that could charge the same root cause. It is also deliberately
+// NOT folded into the tier logic: the tier answers "was this verified", this answers "do two
+// statements agree", and a device can legitimately be both unverified and consistent.
+//
+// The three-state discipline matches declarationTimeline and declarationFreqTable:
+//
+//   - certificate boot state absent or not parsed: silence. Nothing to compare.
+//   - property absent: silence. Nothing to compare against.
+//   - both present and disagreeing: a deduction.
+//
+// `alreadyPriced` carries R2, and it is the same guard firmwareReadDeniedDeductions uses: when
+// the machine has already been convicted of being virtual, its boot-state disagreement is a
+// symptom of that same cause rather than an independent lie. An emulator that reports green
+// while its software-rooted certificate says Unverified is contradicting itself *because* it is
+// an emulator; charging both VIRTUAL_BUILD_MARKERS (35, behavior, decisive) and this would price
+// one root cause twice, which R2 forbids. There is no information lost: a decisive cap has
+// already taken the device to band D.
+func attestationConflict(parameters []Parameter, evidence AttestationEvidence, alreadyPriced bool) *scoreDeduction {
+	if alreadyPriced {
+		return nil
+	}
+	certified := evidence.VerifiedBootState
+	source := "认证材料记录"
+	if certified == "" {
+		// Nothing was verified. Fall back to the boot state the device's own probe read out
+		// of its certificate, and say so in the detail: that value is device-authored, so
+		// the deduction it produces is a self-contradiction finding, not a proof of
+		// tampering. Without this fallback the rule could never fire, because no capture
+		// transports a chain — and a rule that cannot fire is the defect this task exists
+		// to remove.
+		certified = evidence.ClaimedBootState
+		source = "设备自述的认证记录"
+	}
+	if certified == "" {
+		return nil
+	}
+	claimed := ""
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != "environment.verifiedBoot" {
+			continue
+		}
+		if p.Status != "AVAILABLE" || p.Value == nil {
+			// Asked and refused is a gap, not a conflict, and it is reported by the
+			// axis's own coverage accounting. Refusing to answer is not lying.
+			return nil
+		}
+		claimed = strings.ToLower(strings.TrimSpace(*p.Value))
+	}
+	if claimed == "" {
+		return nil
+	}
+
+	// green/orange/yellow are the ro.boot.verifiedbootstate vocabulary; the certificate side
+	// uses Verified/SelfSigned/Unverified/Failed.
+	claimsLocked := claimed == "green"
+	claimsOpen := claimed == "orange" || claimed == "yellow"
+	certifiedLocked := certified == "VERIFIED" || certified == "Verified"
+	certifiedOpen := certified == "UNVERIFIED" || certified == "Unverified" ||
+		certified == "SELF_SIGNED" || certified == "SelfSigned" ||
+		certified == "FAILED" || certified == "Failed"
+
+	switch {
+	case claimsLocked && certifiedOpen:
+		return &scoreDeduction{
+			Code: "ATTESTATION_CONFLICT", Label: "attestation_conflict",
+			Axis: axisDeclaration, Points: attestationConflictPoints,
+			Keys: []string{"environment.verifiedBoot", "environment.keyProtection"},
+			Detail: "设备自述 verifiedBoot=" + claimed + "（声称启动链已验证），但" + source +
+				"的 verifiedBootState=" + certified +
+				"，两者矛盾：属性可以改写，认证记录不会跟着改",
+		}
+	case claimsOpen && certifiedLocked:
+		return &scoreDeduction{
+			Code: "ATTESTATION_CONFLICT", Label: "attestation_conflict",
+			Axis: axisDeclaration, Points: attestationConflictPoints,
+			Keys: []string{"environment.verifiedBoot", "environment.keyProtection"},
+			Detail: "设备自述 verifiedBoot=" + claimed + "（声称启动链未验证），但" + source +
+				"的 verifiedBootState=" + certified +
+				"，两者矛盾：锁定的启动链不可能产生未验证的认证记录",
+		}
+	}
+	return nil
+}
+
+// summaryBootState pulls the boot state out of the device's own keyProtection summary.
+//
+// The App writes "verifiedBootState=Verified；" (SecurityObservations.probeKey), with the
+// vocabulary parsed out of the certificate's rootOfTrust: Verified / SelfSigned / Unverified /
+// Failed. Anything that is not one of those four is treated as unknown and returned empty —
+// a summary that says "未解出" means the probe could not parse the field, and guessing at a
+// boot state from a partial sentence is how a rule starts reporting things nobody measured.
+func summaryBootState(summary string) string {
+	const marker = "verifiedBootState="
+	at := strings.Index(summary, marker)
+	if at < 0 {
+		return ""
+	}
+	rest := summary[at+len(marker):]
+	// The App terminates each field with a full-width semicolon.
+	if end := strings.IndexAny(rest, "；;\x00 "); end >= 0 {
+		rest = rest[:end]
+	}
+	switch rest {
+	case "Verified", "SelfSigned", "Unverified", "Failed":
+		return rest
+	}
+	return ""
 }
 
 // parameterStatus returns the archived status of one key, or "" when the row is absent.

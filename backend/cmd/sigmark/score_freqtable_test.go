@@ -146,15 +146,11 @@ func TestScoreFreqTableVerdictDoesNotDependOnRegistrySpelling(t *testing.T) {
 			{"collector spelling (kHz)", khz},
 		} {
 			// Every block needs its own "..peak": the parser rejects a table where any block
-			// lacks one, so appending the peak once at the end would test the parser's rejection
-			// path rather than the normalisation.
-			peak := table.peakKhz
-			if peak == 0 {
-				// No measured peak for this SoC: give the block a peak the registry will not
-				// check, so the comparison still exercises the prefix.
-				peak = 4_000_000
-			}
-			value := ladderWithPeak(spelling.prefix, peak)
+			// lacks one, so appending one peak at the end would test the parser's rejection path
+			// rather than the normalisation. The peaks are now per cluster, so the fixture has
+			// to be per cluster too — a single shared peak would make every registered SoC
+			// mismatch its own ladder and the test would be asserting the fixture's bug.
+			value := ladderWithClusterPeaks(spelling.prefix, table.clusterPeaks)
 			compared, agree, detail := socFreqComparison(id, value)
 			if !compared || !agree {
 				t.Errorf("%s in %s: compared=%v agree=%v detail=%q, want a clean match",
@@ -162,6 +158,22 @@ func TestScoreFreqTableVerdictDoesNotDependOnRegistrySpelling(t *testing.T) {
 			}
 		}
 	}
+}
+
+// ladderWithClusterPeaks turns "300/574/738/930;400/553/696/799" plus the registered per-cluster
+// peaks into a complete ladder. When the registry has no measured peaks, every cluster gets a
+// deliberately unregistered peak so the comparison still exercises the prefix and stays silent
+// on the peak check rather than accidentally agreeing with it.
+func ladderWithClusterPeaks(prefix string, peaks []int) string {
+	blocks := strings.Split(prefix, ";")
+	for i := range blocks {
+		peak := 4_000_000
+		if i < len(peaks) && peaks[i] > 0 {
+			peak = peaks[i]
+		}
+		blocks[i] = blocks[i] + ".." + strconv.Itoa(peak)
+	}
+	return strings.Join(blocks, ";")
 }
 
 // ladderWithPeak turns "300/574/738/930;400/553/696/799" into a complete ladder by appending
@@ -296,17 +308,28 @@ func TestScoreFreqTableUsesAPartialRegistryEntry(t *testing.T) {
 	}
 }
 
-// An AVAILABLE row that could not be compared must be visible. A sweep of "no finding" across
-// an unregistered chip would read as "the ladder was checked and agreed", which is the opposite
-// of what happened.
+// An AVAILABLE row that produced no verdict must be visible. A sweep of "no finding" across an
+// unregistered chip would read as "the ladder was checked and agreed", which is the opposite of
+// what happened.
+//
+// This test used to cover one situation and now covers two, because they are genuinely different
+// and used to be conflated:
+//
+//   - the declaration names no SoC the registry has heard of (`qcom`, a marketing model string):
+//     nothing to hold the ladder against, so a gap — unchanged.
+//   - the declaration names a registered chip that has no measured ladder (`mt6985`): the ladder
+//     still speaks, because socFreqComparison asks the ladder who owns it. Measured 2026-11-27 on
+//     a disguised Pixel 6, this second case used to be swallowed by the first, which is how a
+//     one-line `setprop` turned the channel off. A Dimensity caption over a Snapdragon 845 ladder
+//     is not "uncomparable"; it is two claims that contradict each other, and it is now priced.
 func TestScoreFreqTableUnregisteredSocLeavesAGapNotAVerdict(t *testing.T) {
-	for _, socModel := range []string{"mt6985", "qcom", "SM-S918B"} {
+	for _, socModel := range []string{"qcom", "SM-S918B"} {
 		score := freqScore(map[string]string{
 			"system.socModel":  socModel,
 			"cpu.cpufreqTable": sdm845Table,
 		}, nil)
 		if got := freqDeductions(t, score); len(got) != 0 {
-			t.Fatalf("%s: deductions = %+v, want none: no registry entry, no verdict", socModel, got)
+			t.Fatalf("%s: deductions = %+v, want none: the declaration names no registered SoC", socModel, got)
 		}
 		gaps := freqGaps(t, score)
 		if len(gaps) != 1 {
@@ -315,6 +338,24 @@ func TestScoreFreqTableUnregisteredSocLeavesAGapNotAVerdict(t *testing.T) {
 		if gaps[0].Reason != socFreqUncomparable {
 			t.Errorf("%s: reason = %q, want %q", socModel, gaps[0].Reason, socFreqUncomparable)
 		}
+	}
+}
+
+// A registered chip with no measured ladder, carrying another chip's ladder, is a verdict.
+func TestScoreFreqTableKnownChipWithForeignLadderIsAVerdict(t *testing.T) {
+	score := freqScore(map[string]string{
+		"system.socModel":  "mt6985",
+		"cpu.cpufreqTable": sdm845Table,
+	}, nil)
+	got := freqDeductions(t, score)
+	if len(got) != 1 {
+		t.Fatalf("deductions = %+v, want one mismatch: the ladder belongs to sdm845", got)
+	}
+	if !strings.Contains(got[0].Detail, "sdm845") {
+		t.Fatalf("detail must name the ladder's owner, got %q", got[0].Detail)
+	}
+	if gaps := freqGaps(t, score); len(gaps) != 0 {
+		t.Fatalf("gaps = %+v, want none: the row produced a verdict", gaps)
 	}
 }
 

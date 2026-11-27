@@ -2,13 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-  bandLabels,bandOrder,bandTones,capExplanation,coverageFloor,scoreQualifier,scoreView,
-  undeterminedLead,unscoredHeadline,
+  attestationStateLabels,bandLabels,bandOrder,bandTones,capExplanation,coverageFloor,
+  evidenceTierNotes,scoreQualifier,scoreView,undeterminedLead,unscoredHeadline,
 } from '../src/score-view.ts';
 
-// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/6）。
+// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/7）。
 const payload=()=>({
-  version:'sigmark-score/6',
+  version:'sigmark-score/7',
   value:62,band:'C',bandLabel:'可疑',coverage:0.73,coverageLabel:'部分可判',decisive:false,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:45,coverage:0.9,deductions:[
@@ -277,24 +277,25 @@ test('all five band labels map, and each band headlines its own label',()=>{
   assert.equal(undeterminedLead,'这些通道没读到，所以本次判断不覆盖它们。');
 });
 
-// 版本协商（§8.4）。升到 sigmark-score/6 之后阈值可能变，一个还停在 /5 的前端
-// 如果照旧按 A≥85 染色，会把 /6 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
-// 样本故意用一个比当前更新的 /7：降级逻辑必须对「任何不认识的版本」成立，不能只对
-// 紧邻的上一版成立。这条断言如果只写 /6，那么把 scoreVersion 再升一次就会让测试自己变绿。
+// 版本协商（§8.4）。升到 sigmark-score/7 之后阈值可能变，一个还停在 /6 的前端
+// 如果照旧按 A≥85 染色，会把 /7 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
+// 样本故意用一个比当前更新的 /8：降级逻辑必须对「任何不认识的版本」成立，不能只对
+// 紧邻的上一版成立。这条断言如果写成 /7（当前版），那就是在测「认识当前版本」，
+// 把 scoreVersion 再升一次测试就会自己变绿。
 test('an unknown score version stops colouring instead of guessing',()=>{
-  const raw={...payload(),version:'sigmark-score/7'};
+  const raw={...payload(),version:'sigmark-score/8'};
   const view=scoreView(raw);
   // 数字和 band 是后端算的，前端不许改写。
   assert.equal(view.band,'C');
   assert.equal(view.score,62);
   assert.equal(view.scored,true);
-  // 但颜色必须停用：我们不知道 /7 的阈值是不是还是 A≥85。
+  // 但颜色必须停用：我们不知道 /8 的阈值是不是还是 A≥85。
   assert.equal(view.tone,bandTones['?'],'未知版本不得沿用本版颜色');
   assert.notEqual(view.tone,bandTones.C);
   // 必须明说，不能静默降级。
   assert.equal(view.versionSupported,false);
-  assert.equal(view.version,'sigmark-score/7');
-  assert.ok(view.versionWarning.includes('sigmark-score/7'));
+  assert.equal(view.version,'sigmark-score/8');
+  assert.ok(view.versionWarning.includes('sigmark-score/8'));
   assert.ok(view.versionWarning.includes('颜色已停用'));
 });
 
@@ -313,12 +314,25 @@ test('the current version keeps its colour and carries no warning',()=>{
   assert.equal(view.versionSupported,true);
   assert.equal(view.versionWarning,null);
   assert.equal(view.tone,bandTones.C);
-  assert.equal(view.version,'sigmark-score/6');
+  assert.equal(view.version,'sigmark-score/7');
 });
 
-// 真实仿真器样本逐字取自 API，它记录的是**当时**的 /5 输出。判据升到 /6 之后这份字节没有变，
+// 每一代版本号都必须落到降级路径上，而不能被当成当前版本。之前这条测试只钉了 /5，
+// 版本一升，/5 仍是历史、断言继续成立，但 /6 悄悄变成了「旧版」却没人检查——
+// 谁把 scoreVersion 写回 /6，界面就会把一份 /7 的报告当成「认识的版本」去染色。
+test('the previous version /6 is no longer current either',()=>{
+  const view=scoreView({...payload(),version:'sigmark-score/6'});
+  assert.equal(view.versionSupported,false,'/6 已不是当前判据版本');
+  assert.equal(view.tone,bandTones['?']);
+  assert.ok(view.versionWarning.includes('sigmark-score/6'));
+  // 只是不上色，数字和等级照旧是后端给的。
+  assert.equal(view.band,'C');
+  assert.equal(view.score,62);
+});
+
+// 真实仿真器样本逐字取自 API，它记录的是**当时**的 /5 输出。判据升到 /7 之后这份字节没有变，
 // 而 score 是每次请求从 parameters 重算的（device_profile.go:393），所以今天再读同一条报告
-// 会拿到 /6。两者都对，冲突只发生在「把历史字节当成当前契约」的时候。
+// 会拿到 /7。两者都对，冲突只发生在「把历史字节当成当前契约」的时候。
 //
 // 所以这里断言的不是「它仍然被支持」，而是「真实字节走降级路径时的行为」——这比改 fixture 的
 // 版本号更有价值：改版本号等于伪造一份抓包，而这条测试证明降级逻辑在真机数据上成立。
@@ -333,7 +347,8 @@ test('the real /5 capture now takes the downgrade path, and its verdict still re
   assert.equal(view.versionSupported,false,'/5 已不是当前判据版本');
   assert.equal(view.tone,bandTones['?']);
   assert.ok(view.versionWarning.includes('sigmark-score/5'));
-  assert.ok(view.versionWarning.includes('sigmark-score/6'));
+  // 警告要提到界面当前认得的版本，否则运维不知道该刷新到哪一版。
+  assert.ok(view.versionWarning.includes('sigmark-score/7'));
   // 结论和数字是后端的产物，不随前端认不认得版本而改变。
   assert.equal(view.band,'D');
   assert.equal(view.bandLabel,'高度可疑');
@@ -377,6 +392,50 @@ test('SOC_FREQ_UNCOMPARABLE is our own registry gap, not a denied read',()=>{
   assert.notEqual(uncomparable.reasonText,denied.reasonText);
 });
 
+// 内存值有值但按它自己声明的单位读不出数（`8 GB`、`not-a-size`）。同样是「我们这边」的缺口：
+// 修法是补解析器，不是重采设备。过去这种值被后端静默丢弃，于是「把内存全改乱」和「一切正常」
+// 在报告上长得一模一样——这条文案存在的意义就是让那个差别重新可见。
+test('UNPARSEABLE_RAM is a parser gap we own, not a denied read or a missing field',()=>{
+  const raw={...payload(),undetermined:[
+    {axis:'declaration',keys:['memory.physicalRam','memory.cmaTotal'],reason:'UNPARSEABLE_RAM'},
+    {axis:'declaration',keys:['memory.physicalRam'],reason:'RESTRICTED'},
+    {axis:'declaration',keys:['memory.physicalRam'],reason:'NOT_ARCHIVED'},
+  ]};
+  const view=scoreView(raw);
+  const [unparseable,denied,notArchived]=view.undetermined;
+  assert.deepEqual(unparseable.keys,['memory.physicalRam','memory.cmaTotal']);
+  assert.equal(unparseable.reasonText,'读到内存值，但按它声明的单位读不出数');
+  // 三条同字段、三种修法：补解析器 / 查权限 / 换字段集重采。文案必须互不相同。
+  assert.equal(denied.reasonText,'系统限制读取');
+  assert.equal(notArchived.reasonText,'这份报告未保存该字段');
+  assert.notEqual(unparseable.reasonText,denied.reasonText);
+  assert.notEqual(unparseable.reasonText,notArchived.reasonText);
+  // 而且是记账缺口——它绝不能把 band 或分数改掉。
+  assert.equal(view.band,scoreView(payload()).band);
+});
+
+// 启动标记的两族缺口。它们既不是「字段状态」（App 没读到），也不是现有的记账缺口：
+// 属性**读到了**，问题在值的形状——真机上这个属性通常根本不存在，所以「存在且为 0」
+// 和「存在但写法不认识」都必须与「没读到」分开显示，否则运维会把一台改过的设备当成
+// 权限问题去处理。
+test('boot flag gaps are shape problems, not denied reads',()=>{
+  const raw={...payload(),undetermined:[
+    {axis:'behavior',keys:['system.bootQemu'],reason:'QEMU_FLAG_ZERO'},
+    {axis:'behavior',keys:['system.bootQemu'],reason:'UNRECOGNISED_BOOT_FLAG'},
+    {axis:'behavior',keys:['system.bootQemu'],reason:'UNAVAILABLE'},
+  ]};
+  const view=scoreView(raw);
+  const [zero,unrecognised,absent]=view.undetermined;
+  assert.equal(zero.reasonText,'启动标记存在但值为 0（真机上该属性通常不存在）');
+  assert.equal(unrecognised.reasonText,'启动标记的取值格式无法识别');
+  assert.equal(absent.reasonText,'采样时未取得读数');
+  const texts=[zero.reasonText,unrecognised.reasonText,absent.reasonText];
+  assert.equal(new Set(texts).size,3,'三种情形三种修法，文案必须互不相同');
+  // 抽查文案不是判据：真正的契约是这三条都不许改判 band 或分数。
+  assert.equal(view.band,scoreView(payload()).band);
+  assert.equal(view.value,scoreView(payload()).value);
+});
+
 // ===== 证据层级 evidenceTier（字段集 28 之后新增）=====
 //
 // 它回答的是与 band 正交的另一个问题：band 说「有多可疑」，tier 说「有多少结论来自
@@ -397,6 +456,10 @@ test('a report without evidence tier renders no tier, not the weakest tier',()=>
   assert.equal(view.evidenceTier,'');
   assert.equal(view.hasEvidenceTier,false);
   assert.equal(view.evidenceTierNote,'');
+  // 认证状态同理：没有这个字段不等于 NOT_SUBMITTED，那是另一句我们没做过的断言。
+  assert.equal(view.attestationState,'');
+  assert.equal(view.hasAttestationState,false);
+  assert.equal(view.attestationStateText,'');
 });
 
 test('evidence tier never alters band, score or decisive',()=>{
@@ -419,4 +482,81 @@ test('an unrecognised evidence tier is passed through, not blanked',()=>{
   assert.equal(view.hasEvidenceTier,true);
   // 但说明文案为空——不认识的层级不能编一段解释。
   assert.equal(view.evidenceTierNote,'');
+});
+
+// ===== /7：后端给的层级说明 + 认证四态 =====
+//
+// 上一版的事故：ATTESTED 是拿「App 在摘要里写了信任根是 Google 硬件认证根」做子串匹配
+// 判出来的，而那句话是设备自己写的。现在层级只由验签结论决定，并且后端把「查到哪一步」
+// 作为独立字段发出来。前端这一半的活是把它显示出来，而不是继续自己编解释。
+
+test('the backend note wins over the local table',()=>{
+  const note='提交了认证证书链，但验签失败（chain[0]: signature mismatch，失败阶段 chain[0]）。这是对证据本身的否定，不是「没读到」。';
+  const view=scoreView({...payload(),evidenceTier:'PARTIALLY_ATTESTED',evidenceTierNote:note});
+  // 后端那句带这次采集的具体原因，本地表只描述档位的大意；有前者就必须用前者。
+  assert.equal(view.evidenceTierNote,note);
+  assert.notEqual(view.evidenceTierNote,evidenceTierNotes.PARTIALLY_ATTESTED);
+  // 失败阶段原样透出：前端不改写、不截断——它正是运维排查的入口。
+  assert.match(view.evidenceTierNote,/chain\[0\]/);
+});
+
+test('an old report without the backend note still gets the local fallback',()=>{
+  const view=scoreView({...payload(),evidenceTier:'ATTESTED'});
+  assert.equal(view.evidenceTierNote,evidenceTierNotes.ATTESTED);
+  // 空白后端说明按缺失处理，不能让界面出现一个空段落。
+  const blank=scoreView({...payload(),evidenceTier:'ATTESTED',evidenceTierNote:'   '});
+  assert.equal(blank.evidenceTierNote,evidenceTierNotes.ATTESTED);
+});
+
+test('the ATTESTED note no longer claims the chain was never verified',()=>{
+  // 这句话曾经是真的。改成真实验签之后它就是假的，留着会让读者以为 ATTESTED 仍然
+  // 只靠字符串匹配——那正好是这次改动要消灭的误读。
+  const note=evidenceTierNotes.ATTESTED;
+  assert.equal(note.includes('尚未在服务端校验签名链'),false,'the stale disclaimer came back');
+  assert.equal(note.includes('只解析字段并做交叉比对'),false,'the stale description came back');
+  // 现在的说法必须把「验签通过」说出来。
+  assert.match(note,/验签通过/);
+  assert.match(note,/Google 硬件认证根/);
+});
+
+test('attestation states stay four distinct sentences, the two confusable ones included',()=>{
+  const states=['NOT_SUBMITTED','REJECTED','UNBOUND','VERIFIED'];
+  // 表与后端常量必须一一对应：少一个，界面就会把那个状态原样吐成英文代码。
+  assert.deepEqual(Object.keys(attestationStateLabels).sort(),states.slice().sort());
+  const texts={};
+  for(const state of states){
+    const view=scoreView({...payload(),attestationState:state});
+    assert.equal(view.attestationState,state);
+    assert.equal(view.hasAttestationState,true);
+    texts[state]=view.attestationStateText;
+    assert.ok(texts[state],state+' produced no text');
+  }
+  // 「没提交链」要去补采集，「提交了但验签失败」要去查被拒原因——两件事不能同一句。
+  assert.notEqual(texts.NOT_SUBMITTED,texts.REJECTED);
+  // 「验签通过但没绑定」和「验签通过并绑定」更不能混：后者才是 ATTESTED 的依据。
+  assert.notEqual(texts.UNBOUND,texts.VERIFIED);
+  assert.match(texts.NOT_SUBMITTED,/未提交/);
+  assert.match(texts.REJECTED,/验签/);
+  assert.match(texts.VERIFIED,/绑定/);
+});
+
+test('an unrecognised attestation state is passed through verbatim',()=>{
+  // 与 undetermined.reason 同一个兜底约定：不认识就原样显示，不猜、不归到最近的档。
+  const view=scoreView({...payload(),attestationState:'CHALLENGE_EXPIRED'});
+  assert.equal(view.attestationState,'CHALLENGE_EXPIRED');
+  assert.equal(view.hasAttestationState,true);
+  assert.equal(view.attestationStateText,'CHALLENGE_EXPIRED');
+});
+
+test('attestation state never alters band, score, tone or decisive',()=>{
+  const base=scoreView(payload());
+  for(const state of ['NOT_SUBMITTED','REJECTED','UNBOUND','VERIFIED']){
+    const view=scoreView({...payload(),attestationState:state});
+    assert.equal(view.band,base.band,`band changed for ${state}`);
+    assert.equal(view.score,base.score,`score changed for ${state}`);
+    assert.equal(view.headline,base.headline,`headline changed for ${state}`);
+    assert.equal(view.decisive,base.decisive,`decisive changed for ${state}`);
+    assert.equal(view.tone,base.tone,`tone changed for ${state}`);
+    assert.equal(view.versionWarning,base.versionWarning,`version warning appeared for ${state}`);
+  }
 });

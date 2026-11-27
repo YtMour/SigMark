@@ -191,7 +191,8 @@ func TestGapsOnlyNameChannelsWeHaveNotMeasured(t *testing.T) {
 	}
 }
 
-// 单条样本不能升格成不变量：任何簇都要第二条独立样本才算「够了」。
+// 单条样本不能升格成不变量：任何簇都要第二条独立样本才算「够了」。这里的数字是 **real** 样本数，
+// 不是簇里的报告总数——改装样本不能用来补我们的缺口。
 func TestGapsAlwaysAskForASecondSampleUntilThereAreTwo(t *testing.T) {
 	if got := desiredGaps(clusterKind{SocKey: "gs101"}, 1); got[gapChannelSecondSample] != "single_sample" {
 		t.Fatalf("单样本簇缺 second_sample 缺口: %v", got)

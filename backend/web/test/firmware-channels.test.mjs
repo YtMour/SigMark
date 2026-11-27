@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {scoreView} from '../src/score-view.ts';
@@ -15,14 +15,14 @@ import {render} from './render-panel.mjs';
 // Importing an esbuild bundle inside `node --test` keeps the runner from exiting, so
 // the parent only reads the HTML it produced.
 
-// Fixtures mirror the real wire shape of sigmark-score/7 (backend/cmd/sigmark/score.go):
+// Fixtures mirror the real wire shape of sigmark-score/8 (backend/cmd/sigmark/score.go):
 // both field-set 27 channels land on the behaviour axis as a 35-point deduction whose
 // label is the channel name, and each adds one cap with the shared code
 // DECISIVE_VIRTUAL_BUILD. They can never appear together — firmwareVirtualDeductions
 // stops after the first channel that fires (one cause, one deduction) — so each gets
 // its own capture rather than one fixture with both.
 const virtualCapture=(deduction,capReason)=>({
-  version:'sigmark-score/7',value:0,band:'D',bandLabel:'高度可疑',coverage:0.82,coverageLabel:'大部分可判',
+  version:'sigmark-score/8',value:0,band:'D',bandLabel:'高度可疑',coverage:0.82,coverageLabel:'大部分可判',
   decisive:true,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:100,coverage:0.9,deductions:[]},
@@ -46,7 +46,7 @@ const virtioReport=()=>virtualCapture(
 // Real phone shape: band D comes from the older hardware channels only, and the
 // two virtualization channels must not appear anywhere in the output.
 const realPhone=()=>({
-  version:'sigmark-score/7',value:41,band:'D',bandLabel:'高度可疑',coverage:0.86,coverageLabel:'大部分可判',
+  version:'sigmark-score/8',value:41,band:'D',bandLabel:'高度可疑',coverage:0.86,coverageLabel:'大部分可判',
   decisive:false,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:38,coverage:0.9,deductions:[

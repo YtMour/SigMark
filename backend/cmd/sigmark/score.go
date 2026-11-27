@@ -102,7 +102,23 @@ import (
 //	The band arithmetic is untouched, so old and new reports stay comparable; what changed is
 //	which tier they can claim. That still counts as a verdict change, which is why the version
 //	moved rather than staying at /6.
-const scoreVersion = "sigmark-score/7"
+//
+// /8 — one new decisive cap, inside the branch that already collected 30 points.
+//
+//	DECISIVE_PROFILE_UNMATCHED: the declared SoC is registered, and at least one *identity*
+//	channel (cpu_core_set from MIDR registers, gpu_family from the GLES renderer) says the
+//	measured hardware belongs to no registered profile at all. The design doc is
+//	docs/score/conflict-decisive-design.md, and the reason it is a version bump rather than a
+//	weight tweak is the documented ladder: a Pixel 6 disguised as a Samsung scored 74/D while
+//	keeping its real cpuCapacity/cmaTotal, and 80/B after editing those two values to numbers
+//	nobody owns. The disguise did not improve — the verdict got lighter, because the only
+//	decisive rule required *positive* identification.
+//
+//	R2 still holds: the cap lives in the `else if`, so a report whose basis also carries a
+//	foreign_profile match keeps its single DECISIVE_FOREIGN_PROFILE cap. The three emulator
+//	and two handset golden files are byte-identical under this rule; the corpus replay moves
+//	exactly two reports (32632a5c, 77ac0fc8 — both RMX5010 spoofers carried by gpu_family).
+const scoreVersion = "sigmark-score/8"
 
 const (
 	axisDeclaration = "declaration"
@@ -1165,6 +1181,54 @@ func nonOverlayBasis(basis []string) []string {
 	return out
 }
 
+// identityMismatchKeys names the conflict channels that identify *a chip*, not a value.
+//
+// The 30-point HARDWARE_CHANNEL_CONFLICT branch collects every non-overlay channel into one
+// deduction, and one `if` used to decide whether the whole branch was decisive. That is why
+// it could not be decisive at all: `ram_dispersion` shares the branch, and `ram_dispersion`
+// fires on honest handsets — three RAM readings are never equal (`kernelMemTotal` is always
+// below `totalRam`), and score_redteam_clean_test.go:18 pins an honest Pixel 6 at 88/B on a
+// 38% dispersion. Giving the branch a cap would have convicted that fixture first.
+//
+// The fix is not to promote the branch but to read *which channel spoke*. These two are
+// identity-level, because the reading does not come from the declaration:
+//
+//   - cpu_core_set: MIDR parts come from the kernel's registers. setprop cannot reach them,
+//     so "the measured cores belong to no part of the declared SoC" is not a disagreement
+//     about a value, it is a different chip.
+//   - gpu_family: the GLES renderer string is what the driver reports, and a disguise that
+//     rewrites Build.* / SystemProperties does not touch it.
+//
+// Deliberately NOT in this set, both for measured reasons:
+//
+//   - ram_dispersion: as above, honest devices trip it.
+//   - overlay_codename: two properties, the pair a disguise layer rewrites first, and already
+//     priced separately at 15. `nonOverlayBasis` removes it before this function sees it.
+//   - cma_total_mismatch: `cma=` lives in the machine's dtsi and kernel command line, not in
+//     the SoC's shared dtsi, and hardware_facts.go says so where it leaves sdm845 unset. A
+//     vendor OTA that changes the reservation would convict an honest fleet.
+//   - cpu_capacity_mismatch: the design argued it in (capacity-dmips-mhz is written in the
+//     SoC dtsi, so it should be OEM-stable) but that argument rests on documentation, not on
+//     measurement — we have no second OEM handset on the same SoC. It stays out until that
+//     sample exists. The falsifiable test: if two OEM machines on one SoC ever report
+//     different cpuCapacity, this exclusion is the only thing that was already correct.
+//
+// Excluding it costs nothing on the corpus as measured: the two reports this cap newly
+// convicts (32632a5c, 77ac0fc8) are both carried by gpu_family, and the documented "edit the
+// profile to a value nobody owns" attack is carried by cpu_core_set.
+func identityMismatchKeys(basis []string) []string {
+	identity := map[string]bool{"cpu_core_set": true, "gpu_family": true}
+	keys := []string{}
+	for _, b := range basis {
+		// Exact equality, never a prefix: `unregistered_soc:cpu_core_set` means the SoC was
+		// never in the registry, so no comparison happened and there is nothing to convict.
+		if identity[b] {
+			keys = append(keys, b)
+		}
+	}
+	return keys
+}
+
 // foreignProfileAttribution reports whether the hardware conflict was decided by the
 // foreign-profile branch, and which measured channels carried it. It reads the basis the
 // hardware verdict published instead of re-deriving it: re-asking hardwareFactsLabel
@@ -1262,6 +1326,21 @@ func declarationAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, 
 				scoreEvidenceSummary(hardware, keys)
 			axis.Deductions = append(axis.Deductions, scoreDeduction{Code: "HARDWARE_CHANNEL_CONFLICT",
 				Label: hardware.Code, Axis: axis.Code, Points: declarationHardwarePoints, Keys: keys, Detail: detail})
+			// Decisive only when an identity-level channel is among them (see
+			// identityMismatchKeys). This must stay inside the `else if`: a device whose
+			// basis carries BOTH a foreign-profile match and an identity conflict — the
+			// honest Pixel 6 fixture is exactly that — would otherwise collect two caps for
+			// one fact, violating R2 and breaking the golden file.
+			//
+			// Measured 2026-11-27: without this line a device could edit cpuCapacity and
+			// cmaTotal to values no registry entry owns, and the same hardware that scored
+			// 74/D as an honest disguise scored 80/B as an unidentifiable one. The disguise
+			// was not better, the verdict was lighter.
+			if identity := identityMismatchKeys(conflictBasis); len(identity) > 0 {
+				caps = append(caps, scoreCap{Code: "DECISIVE_PROFILE_UNMATCHED", Band: bandD,
+					Reason: "声明 SoC 已登记，但实测身份通道指向任何已登记画像之外（" +
+						strings.Join(identity, "、") + "）：" + scoreEvidenceSummary(hardware, keys)})
+			}
 		}
 		// Only the overlay channel fired: the 15-point overlay deduction below is the
 		// whole price of it, and no 30-point hardware deduction is added on top.

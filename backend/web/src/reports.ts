@@ -10,7 +10,14 @@ export type Report = Row & {assetId?:string;identityReview?:IdentityReview;repor
 // view filter. They exist because an empty `items` used to be all a caller got: on 2026-11-27
 // every report in the library was soft-deleted, the endpoint answered `{"items":[],...}`, and
 // that was indistinguishable from an empty library. The backend now always sends both.
-export type Page = {items:Row[];nextCursor:string;active:number;trashed:number};
+//
+// `offset`/`total`/`rangeStart`/`rangeEnd` are what makes "第 X–Y / 共 N" possible. They are
+// computed by the server, not by `pageNumber × pageSize`, because a live collector keeps
+// inserting reports: a client-side position drifts on every refresh and would print a range
+// that points at rows the reader is not looking at. `total` is view-aware (active or trashed),
+// unlike the two legacy counts.
+export type Page = {items:Row[];nextCursor:string;active:number;trashed:number;
+  pageSize?:number;offset?:number;total?:number;rangeStart?:number;rangeEnd?:number};
 
 // hiddenReportsNotice turns those two counts into the one sentence a reader needs.
 //
@@ -30,6 +37,25 @@ export function hiddenReportsNotice(page:{items:unknown[];active?:number;trashed
   if(page.items.length===0)return `本页为空：当前筛选下有 ${active} 份可见报告（不在这一页），另有 ${trashed} 份在回收站。`;
   return `另有 ${trashed} 份报告在回收站，列表默认不显示。`;
 }
+// pageRangeText renders "第 X–Y / 共 N 份". It is a function rather than inline JSX because the
+// three numbers have to agree with each other, and only the server can make them agree: it
+// counts the rows the cursor already skipped under the same filters, so the range keeps
+// pointing at the rows on screen even while a live collector keeps inserting reports. The
+// obvious client-side alternative — pageNumber × pageSize — drifts on the next refresh and
+// then prints a range for reports the reader cannot see.
+//
+// A page with no rows (empty result, or an old server that sends no position) falls back to
+// the page number. Inventing "第 1–0 / 共 0" out of missing fields would be worse than the
+// coarse answer, because it looks like a measurement.
+export function pageRangeText(page:{rangeStart?:number;rangeEnd?:number;total?:number},pageNumber:number):string{
+  const {rangeStart,rangeEnd,total}=page;
+  if(typeof rangeStart!=='number'||typeof rangeEnd!=='number'||typeof total!=='number'||rangeStart<=0){
+    return `第 ${pageNumber} 页`;
+  }
+  const n=(value:number)=>value.toLocaleString('zh-CN');
+  return `第 ${n(rangeStart)}–${n(rangeEnd)} / 共 ${n(total)} 份`;
+}
+
 export type Summary = {total:number;status:Record<string,number>;network:Record<string,number>};
 export const groups:Record<string,string>={system:'系统与固件',cpu:'内核与 CPU',memory:'内存与存储',display:'屏幕与显示',battery:'电池',sensors:'传感器',network:'Wi-Fi 与网络',cellular:'移动网络',runtime:'系统能力与运行时',media:'相机、音频与外设',environment:'安全与环境线索',app:'应用与权限'};
 const labels:Record<string,string>={AVAILABLE:'可用',RESTRICTED:'受限',UNAVAILABLE:'暂无数据',ERROR:'读取异常',wifi:'Wi-Fi',cellular:'移动网络',ethernet:'以太网',vpn:'VPN',none:'离线',unknown:'未知',other:'其他',

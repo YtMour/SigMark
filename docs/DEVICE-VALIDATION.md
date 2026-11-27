@@ -1,5 +1,43 @@
 # 设备验证记录与复测清单
 
+## 2026-11-27 · 报告库诚实汇报三项 + 真机上传复测（1.23.0 / 52）
+
+本批次改的是后台的管理接口与健康探针，**采集字段和报告契约一行没动**，所以设备侧要证明的是「改完之后手机上采集 → 上传这条链还通」，而不是新功能。
+
+### 构建与安装
+
+| 项 | 实测 |
+| --- | --- |
+| Android 构建 | `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest` → `BUILD SUCCESSFUL`（唯一的 warning 仍是 `FrameworkCollectors.kt:276` 里 `ENCRYPTION_STATUS_ACTIVATING` 的 deprecation） |
+| APK | `app/build/outputs/apk/debug/app-debug.apk`，**12 277 842 字节**，SHA-256 **`755ac714a3023b1b7351294ceb8414b9a1f290d89b78a36e4c732dfd0d379277`** |
+| 版本 | `versionName 1.23.0` / `versionCode 52`（`adb shell dumpsys package com.sigmark.app` 读回一致） |
+| 安装 | `adb -s <serial-custom> install -r app-debug.apk` → `Success`；仪器包 `app-debug-androidTest.apk` 同样 `Success` |
+| 启动 | `am start -n com.sigmark.app/.MainActivity`；`dumpsys window` 的 `mCurrentFocus` 是 `com.sigmark.app/MainActivity`；`uiautomator dump` 读到本地快照（`12 分类 · 266 项`、`249 已获取 / 17 待确认`，时间 21:47:35） |
+
+### 真机上传（唯一在跑的后台镜像）
+
+`python backend/scripts/qa_android_upload.py --serial <serial-custom> --image sigmark-lan-api:latest`，脚本自己起一次性 PostgreSQL + API 容器、走 `adb reverse`，不写真实归档：
+
+```
+PASS actual Android upload: SM-S911B · 212 fields, AVC/GLES passed in both captures;
+1 asset and retry reused receipt.
+```
+
+断言覆盖（全部 PASS，逐条都是脚本里的真实断言）：
+
+- 两次采集都进了 `qa-phone-wire` 批次，`report.fieldSetVersion` 等于**那个服务端 `/readyz` 自己报的字段集**（29）——这条本次从写死 `==20` 改成了跟服务端比，旧写法会把一次正确上传判成失败并怪到手机上；
+- 两次的 `assetId` 相同且都不为空（关联标记被复用）；
+- `battery.present=yes`、`battery.cycleCount=45`、`cellular.dataSubscriptionService=有服务`、`cellular.carrierBandwidths=UNAVAILABLE/MODEM_NOT_REPORTED`（真机实测读数，随采样变化）；
+- `environment.capturePlan=full`、`media.avcFirstFrame=pass`、`runtime.glesProbeResult=pass`，两组起止时间戳满足 `0 < start <= end`；
+- 设备档案 `configurationCode.version=sigmark-config-code/2`，三个域 `product/hardware/rom` 齐全，`previousReportId` 指向前一份；
+- 仓库总览 `reports=2 devices=1`。
+
+### 这一批次在设备上**没有**验证的东西
+
+- 管理账本、列表隐藏计数、`/readyz` 归档位都是**服务端**行为，设备上没有对应界面可点；它们的证据在 [事故记录的实测证据](report-library-trash-incident.md#实测证据) 一节。
+- 本次会话只接了一台机器（`<serial-custom>`，Pixel 6 / `oriole`，ROM 声明 `SM-S911B`、Android 14 / API 34）。早期记录里的第二台（MI 8）**不在线**，所以没有双机对照。
+- `backend/scripts/qa_device_profile.py` 仍写死 `latestFieldSet==25` / `sigmark-lan-fields/16`，会在浏览器 QA 之前中止；这条已知漂移本批次**没有修**，也没有运行该脚本。
+
 ## 2026-11-25 · 1.21.2 / 50 三项遗留收口 + MI 8 双机对照
 
 ### 构建与发布

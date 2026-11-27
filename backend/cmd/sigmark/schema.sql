@@ -68,3 +68,19 @@ CREATE TABLE IF NOT EXISTS asset_merge_operations (
   install_digests text[] NOT NULL
 );
 CREATE INDEX IF NOT EXISTS asset_merge_operations_recent ON asset_merge_operations(created_at DESC,id DESC);
+
+-- 管理操作留痕：一次 /api/admin/reports/manage 调用一行（2026-11-27 报告库被整体软删后的整改）。
+-- 存的是凭证摘要而不是凭证本身，与 admin_sessions 同一条纪律：拿到这张表也拿不到 token。
+-- `report_ids` 是那次请求真实点到的 id（接口上限 30 个），`affected` 是实际改动行数——
+-- 两者分开存，是因为 `report_selection_changed` 这条失败路径也必须留下「谁试过」。
+CREATE TABLE IF NOT EXISTS report_mutations (
+  id bigserial PRIMARY KEY,
+  action varchar(8) NOT NULL CHECK (action IN ('trash','restore','purge')),
+  report_ids text[] NOT NULL,
+  affected bigint NOT NULL,
+  outcome varchar(20) NOT NULL CHECK (outcome IN ('applied','selection_changed')),
+  actor_kind varchar(16) NOT NULL CHECK (actor_kind IN ('bearer','session','unattributed')),
+  actor_digest char(64) NOT NULL,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS report_mutations_recent ON report_mutations (at DESC, id DESC);

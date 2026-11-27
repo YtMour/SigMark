@@ -30,8 +30,16 @@ var socProfiles = map[string]socProfile{
 	"gs101": {"Tensor G1", set("0xd44", "0xd0b", "0xd05"), []string{"mali-g78"}, "160/498/1024", 652},
 	// Redmi K60 Ultra class: Cortex-X3 + A715 + A510, Immortalis-G715.
 	"mt6985": {"Dimensity 9200+", set("0xd4e", "0xd4d", "0xd46"), []string{"mali-g715", "immortalis-g715"}, "", 0},
-	// Snapdragon 8 Gen 2.
-	"sm8550": {"Snapdragon 8 Gen 2", set("0xd4e", "0xd4d", "0xd46"), []string{"adreno"}, "", 0},
+	// Snapdragon 8 Gen 2. Four part numbers, not three: 1×X3 + 2×A715 + 2×A710 + 3×A510.
+	//
+	// This entry used to carry mt6985's three-part set (X3 + A715 + A510) because the two
+	// chips share those three clusters and the difference was never checked. Corrected on
+	// 2026-11-28 against public specifications while cross-checking the newly registered
+	// SoCs: a genuine 8 Gen 2 reports an A710 part as well, so under the three-part entry
+	// that fourth part would be "a part the declared SoC does not have" — i.e. every real
+	// 8 Gen 2 device would have been convicted by the exact rule this batch just tightened.
+	// No sample in the corpus is a real 8 Gen 2, which is why it had never shown up.
+	"sm8550": {"Snapdragon 8 Gen 2", set("0xd4e", "0xd4d", "0xd47", "0xd46"), []string{"adreno"}, "", 0},
 	// Snapdragon 8 Gen 1.
 	"sm8450": {"Snapdragon 8 Gen 1", set("0xd48", "0xd47", "0xd46"), []string{"adreno"}, "", 0},
 	// Snapdragon 865.
@@ -53,18 +61,30 @@ var socProfiles = map[string]socProfile{
 	// docs/DEVICE-LIBRARY.md §二/§三. Empty means "never measured", which the channels
 	// already treat as silence rather than as a pass.
 	//
-	// Measured values (report id prefix → declared model):
-	//   sm8350 ← Xiaomi 11, M2011K2C: 0xd05×4 / 0xd41×3 / 0xd44×1, Adreno 660
-	//   sm8475 ← Xiaomi 12S Pro, 2206122SC: 0xd46×4 / 0xd47×3 / 0xd48×1, Adreno 730
-	//   mt6833 ← Redmi, 2312DRAABC: 0xd05×6 / 0xd0b×2, Mali-G57 MC2
-	//   sm4450 ← Redmi 13C, 23076RA4BC: 0xd05×6 / 0xd41×2, Adreno 613
+	// Measured values (report id prefix → declared model), cross-checked against public
+	// specifications on 2026-11-28 — the device model names come from the spec sheets, the
+	// part numbers from the captures:
+	//   sm8350 ← Xiaomi 11, M2011K2C: 0xd05×4 / 0xd41×3 / 0xd44×1, Adreno 660  (1×X1+3×A78+4×A55)
+	//   sm8475 ← Xiaomi 12S Pro, 2206122SC: 0xd46×4 / 0xd47×3 / 0xd48×1, Adreno 730 (1×X2+3×A710+4×A510)
+	//   mt6833 ← Redmi Note 13 5G, 2312DRAABC: 0xd05×6 / 0xd0b×2, Mali-G57 MC2 (2×A76+6×A55)
+	//   sm4450 ← Redmi Note 12R, 23076RA4BC: 0xd05×6 / 0xd41×2, Adreno 613 (2×A78+6×A55)
 	//   sdm710 ← Mi 9 SE, no SOC_MODEL on Android 10: 0x802×2 / 0x803×6, Adreno 616
-	//   sdm660 ← vivo X21A: 0x800×4 / 0x801×4, Adreno 512
+	//   sdm660 ← vivo X21A: 0x800×4 / 0x801×4, Adreno 512 (4×A73+4×A53)
+	//
+	// Two naming traps worth keeping in the comments, because both made an earlier draft
+	// wrong: the Mi 9 SE ships Snapdragon 712, which is a binned sdm710 and still reports
+	// `ro.board.platform=sdm710`, so the registry key stays `sdm710`; and 2312DRAABC is a
+	// Redmi Note 13 5G, whose Dimensity 6080 is an mt6833, not a Dimensity 700 handset.
+	//
+	// The 0x80x part numbers are Qualcomm's own Kryo identifiers, not ARM's: sdm845 and
+	// sdm710 both report {0x802, 0x803} for A75 + A55, where a MediaTek or Samsung part
+	// would report the ARM numbers. That is why a shared set is treated as ambiguous below
+	// rather than as a positive identification.
 	"sm8350": {"Snapdragon 888", set("0xd05", "0xd41", "0xd44"), []string{"adreno"}, "", 0},
 	"sm8475": {"Snapdragon 8+ Gen 1", set("0xd46", "0xd47", "0xd48"), []string{"adreno"}, "", 0},
-	"mt6833": {"Dimensity 700", set("0xd05", "0xd0b"), []string{"mali-g57"}, "", 0},
+	"mt6833": {"Dimensity 6080 / 700", set("0xd05", "0xd0b"), []string{"mali-g57"}, "", 0},
 	"sm4450": {"Snapdragon 4 Gen 2", set("0xd05", "0xd41"), []string{"adreno"}, "", 0},
-	"sdm710": {"Snapdragon 710", set("0x802", "0x803"), []string{"adreno"}, "", 0},
+	"sdm710": {"Snapdragon 712 / 710", set("0x802", "0x803"), []string{"adreno"}, "", 0},
 	"sdm660": {"Snapdragon 660", set("0x800", "0x801"), []string{"adreno"}, "", 0},
 }
 
@@ -77,8 +97,12 @@ var socAliases = map[string]string{
 	// and older report no Build.SOC_MODEL at all — the Mi 9 SE only says "sdm710" through
 	// ro.board.platform, and a Xiaomi 12S Pro only says "SM8475".
 	"snapdragon 888": "sm8350", "snapdragon 8+ gen 1": "sm8475",
-	"dimensity 700": "mt6833", "snapdragon 4 gen 2": "sm4450",
-	"snapdragon 710": "sdm710", "snapdragon 660": "sdm660",
+	"dimensity 700": "mt6833", "dimensity 6080": "mt6833", "snapdragon 4 gen 2": "sm4450",
+	// Snapdragon 712 is a binned sdm710 (same two clusters, higher clocks) and the kernel
+	// on the Mi 9 SE still reports `sdm710`, so both names have to land on the same entry —
+	// otherwise a device that names the marketing part would be "unregistered" again.
+	"snapdragon 710": "sdm710", "sdm712": "sdm710", "snapdragon 712": "sdm710",
+	"snapdragon 660": "sdm660",
 }
 
 // socFreqTable is the measured OPP ladder of a registered SoC, used to check the one
@@ -847,22 +871,28 @@ func foreignProfile(declaredID, measured string, field func(socProfile) string) 
 }
 
 // foreignCores answers the reverse-MIDR question: the declared SoC is not in the registry,
-// but do the measured core parts match some SoC that is? It returns the candidate's
+// but do the measured core parts match exactly one SoC that is? It returns that candidate's
 // registry id so the caller can name it in the deduction detail.
 //
-// Three guards keep this from turning into a false-positive machine, all learned the hard way:
+// Four guards keep this from turning into a false-positive machine, all learned the hard way:
 //
 //  1. **The set must be equal, not a subset.** Requiring only "every measured part appears
-//     in the candidate" identified a MediaTek Dimensity 700 (0xd05×6 / 0xd0b×2) as Google
+//     in the candidate" identified a MediaTek Dimensity 6080 (0xd05×6 / 0xd0b×2) as Google
 //     Tensor, because gs101 registers {0xd44, 0xd0b, 0xd05}. Measured 2026-11-28 on a real
 //     Redmi (2312DRAABC) that was charged band D by exactly that overlap. A proper subset is
 //     not evidence of anything: it is what a *smaller* chip looks like next to a bigger one.
 //  2. **A single part is not an identification.** `0xd46` (Cortex-A510) alone appears in
 //     mt6985, sm8550 and sm8450, so one shared little-core part would identify an unregistered
 //     Exynos 2200 as three different Qualcomm SoCs at once.
-//  3. **Two registry entries may legitimately share one set** (mt6985/sm8550; sdm845/sdm710;
-//     sm8450/sm8475). Equality therefore cannot promise uniqueness, which is why the caller
-//     names the candidate instead of asserting a single answer.
+//  3. **The match must be unique.** Registry entries legitimately share a set — sdm845 and
+//     sdm710 both report Qualcomm's {0x802, 0x803}, sm8450 and sm8475 both report
+//     {0xd46, 0xd47, 0xd48} — and when two entries fit, the core set cannot say which chip
+//     this is. Returning either one would be a coin flip dressed as a finding: the same
+//     reading would convict a genuine Snapdragon 670 as an 845 depending on map iteration
+//     order. Ambiguity is therefore reported as "no identification", which the caller turns
+//     into a gap rather than a charge.
+//  4. **The declared id is skipped**, like foreignProfile does, so a registered device can
+//     never be identified as itself through this path.
 //
 // This never invents expected values. It only reuses core sets already recorded in the
 // registry, which is why it is safe to run when `known == false` — unlike the capacity and
@@ -871,6 +901,7 @@ func foreignCores(declaredID string, parts map[string]bool) (string, bool) {
 	if len(parts) < 2 {
 		return "", false
 	}
+	found, ambiguous := "", false
 	for id, candidate := range socProfiles {
 		if id == declaredID || len(candidate.cores) == 0 || len(candidate.cores) != len(parts) {
 			continue
@@ -882,9 +913,20 @@ func foreignCores(declaredID string, parts map[string]bool) (string, bool) {
 				break
 			}
 		}
-		if matches {
-			return id, true
+		if !matches {
+			continue
 		}
+		if found != "" {
+			ambiguous = true
+			break
+		}
+		found = id
 	}
-	return "", false
+	if ambiguous {
+		return "", false
+	}
+	if found == "" {
+		return "", false
+	}
+	return found, true
 }

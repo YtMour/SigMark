@@ -41,6 +41,31 @@ var socProfiles = map[string]socProfile{
 	// that device actually answers for are registered. CmaTotal is a device-tree value
 	// rather than a SoC constant, so it is left unset instead of guessed.
 	"sdm845": {"Snapdragon 845", set("0x802", "0x803"), []string{"adreno"}, "", 0},
+
+	// The entries below were added on 2026-11-28 from second-hand devices that were
+	// collected as *real* samples and then judged band D by the reverse-MIDR path,
+	// because their own SoC was not on file and their core set happened to look like a
+	// registered one. Registering the SoC is the honest fix: the device stops being
+	// "unknown SoC that resembles X" and starts being "known SoC that matches itself".
+	//
+	// Only `cores` and `gpus` are filled. capacities and cmaMiB stay empty because one
+	// capture per model is not enough to promote them to invariants — see
+	// docs/DEVICE-LIBRARY.md §二/§三. Empty means "never measured", which the channels
+	// already treat as silence rather than as a pass.
+	//
+	// Measured values (report id prefix → declared model):
+	//   sm8350 ← Xiaomi 11, M2011K2C: 0xd05×4 / 0xd41×3 / 0xd44×1, Adreno 660
+	//   sm8475 ← Xiaomi 12S Pro, 2206122SC: 0xd46×4 / 0xd47×3 / 0xd48×1, Adreno 730
+	//   mt6833 ← Redmi, 2312DRAABC: 0xd05×6 / 0xd0b×2, Mali-G57 MC2
+	//   sm4450 ← Redmi 13C, 23076RA4BC: 0xd05×6 / 0xd41×2, Adreno 613
+	//   sdm710 ← Mi 9 SE, no SOC_MODEL on Android 10: 0x802×2 / 0x803×6, Adreno 616
+	//   sdm660 ← vivo X21A: 0x800×4 / 0x801×4, Adreno 512
+	"sm8350": {"Snapdragon 888", set("0xd05", "0xd41", "0xd44"), []string{"adreno"}, "", 0},
+	"sm8475": {"Snapdragon 8+ Gen 1", set("0xd46", "0xd47", "0xd48"), []string{"adreno"}, "", 0},
+	"mt6833": {"Dimensity 700", set("0xd05", "0xd0b"), []string{"mali-g57"}, "", 0},
+	"sm4450": {"Snapdragon 4 Gen 2", set("0xd05", "0xd41"), []string{"adreno"}, "", 0},
+	"sdm710": {"Snapdragon 710", set("0x802", "0x803"), []string{"adreno"}, "", 0},
+	"sdm660": {"Snapdragon 660", set("0x800", "0x801"), []string{"adreno"}, "", 0},
 }
 
 var socAliases = map[string]string{
@@ -48,6 +73,12 @@ var socAliases = map[string]string{
 	"dimensity 9200+": "mt6985", "dimensity 9200": "mt6985",
 	"snapdragon 8 gen 2": "sm8550", "snapdragon 8 gen 1": "sm8450", "snapdragon 865": "sm8250",
 	"snapdragon 845": "sdm845",
+	// Added with the 2026-11-28 registry batch. Marketing names matter because Android 10
+	// and older report no Build.SOC_MODEL at all — the Mi 9 SE only says "sdm710" through
+	// ro.board.platform, and a Xiaomi 12S Pro only says "SM8475".
+	"snapdragon 888": "sm8350", "snapdragon 8+ gen 1": "sm8475",
+	"dimensity 700": "mt6833", "snapdragon 4 gen 2": "sm4450",
+	"snapdragon 710": "sdm710", "snapdragon 660": "sdm660",
 }
 
 // socFreqTable is the measured OPP ladder of a registered SoC, used to check the one
@@ -599,14 +630,32 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	}
 	parts := coreParts(read("cpu.cpuParts"))
 	if known && len(parts) > 0 {
-		hit := false
+		// Three outcomes, not two. Only a part the declared SoC does *not* have can prove a
+		// different chip, so that is the only arm allowed to conflict. A reading that is a
+		// proper subset proves nothing — /proc/cpuinfo can be truncated, and the registry
+		// lists distinct parts rather than core counts — so it is published as a gap. Exact
+		// equality is the only confirmation.
+		//
+		// Measured 2026-11-28: the old "any part hits" rule would pass a Tensor-G1 device
+		// declaring sm8350, because {0xd05, 0xd44} are shared between the two. That hole was
+		// unreachable while gs101 was the only fully-populated entry; registering real SoCs
+		// is exactly what makes overlapping core sets reachable, so the rule had to get
+		// stricter in the same batch.
+		extra := false
 		for part := range parts {
-			if profile.cores[part] {
-				hit = true
+			if !profile.cores[part] {
+				extra = true
 				break
 			}
 		}
-		channels = append(channels, channel{conflict: !hit, confirmed: hit, basis: "cpu_core_set"})
+		switch {
+		case extra:
+			channels = append(channels, channel{conflict: true, basis: "cpu_core_set"})
+		case len(parts) == len(profile.cores):
+			channels = append(channels, channel{confirmed: true, basis: "cpu_core_set"})
+		default:
+			channels = append(channels, channel{unset: true, basis: "profile_unset:cpu.cpuParts"})
+		}
 	}
 	// Reverse MIDR identification: the declared SoC is unknown, but the measured core parts
 	// belong to some SoC we *do* have on file. Without this, an adversary could claim an
@@ -798,19 +847,22 @@ func foreignProfile(declaredID, measured string, field func(socProfile) string) 
 }
 
 // foreignCores answers the reverse-MIDR question: the declared SoC is not in the registry,
-// but do the measured core parts all belong to some SoC that is? It returns the candidate's
+// but do the measured core parts match some SoC that is? It returns the candidate's
 // registry id so the caller can name it in the deduction detail.
 //
-// Two guards keep this from turning into a false-positive machine, both learned the hard way:
+// Three guards keep this from turning into a false-positive machine, all learned the hard way:
 //
-//  1. **The subset must be a proper one.** Every measured part must appear in the candidate's
-//     `cores` set, so a genuine newer SoC sharing some A7xx cores reports extra parts the
-//     candidate lacks and stays unidentified.
+//  1. **The set must be equal, not a subset.** Requiring only "every measured part appears
+//     in the candidate" identified a MediaTek Dimensity 700 (0xd05×6 / 0xd0b×2) as Google
+//     Tensor, because gs101 registers {0xd44, 0xd0b, 0xd05}. Measured 2026-11-28 on a real
+//     Redmi (2312DRAABC) that was charged band D by exactly that overlap. A proper subset is
+//     not evidence of anything: it is what a *smaller* chip looks like next to a bigger one.
 //  2. **A single part is not an identification.** `0xd46` (Cortex-A510) alone appears in
 //     mt6985, sm8550 and sm8450, so one shared little-core part would identify an unregistered
-//     Exynos 2200 as three different Qualcomm SoCs at once. Requiring at least two distinct
-//     measured parts means the *combination* has to be distinctive, which is the only thing
-//     a core-set match can honestly claim.
+//     Exynos 2200 as three different Qualcomm SoCs at once.
+//  3. **Two registry entries may legitimately share one set** (mt6985/sm8550; sdm845/sdm710;
+//     sm8450/sm8475). Equality therefore cannot promise uniqueness, which is why the caller
+//     names the candidate instead of asserting a single answer.
 //
 // This never invents expected values. It only reuses core sets already recorded in the
 // registry, which is why it is safe to run when `known == false` — unlike the capacity and
@@ -820,7 +872,7 @@ func foreignCores(declaredID string, parts map[string]bool) (string, bool) {
 		return "", false
 	}
 	for id, candidate := range socProfiles {
-		if id == declaredID || len(candidate.cores) == 0 {
+		if id == declaredID || len(candidate.cores) == 0 || len(candidate.cores) != len(parts) {
 			continue
 		}
 		matches := true

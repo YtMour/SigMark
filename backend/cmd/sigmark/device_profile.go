@@ -22,7 +22,11 @@ const profileDays = 30
 //	/9  identity_conflict also fires on a one-sided pair: both sides read successfully, one
 //	    produced a value and the other did not. The state vocabulary is unchanged, so this is
 //	    a mapping change, not a shape change — but it moves bands, so it gets a version.
-const profileVersion = "sigmark-profile/9"
+//	/10 cpu_core_set became an exact-set test (an extra part conflicts, equality confirms, a
+//	    proper subset is published as a gap) and the registry gained six SoCs measured on real
+//	    second-hand devices. The old "any shared part" rule graded three genuine handsets band
+//	    D, so this moves bands in both directions and needs its own version.
+const profileVersion = "sigmark-profile/10"
 
 type profileEvidence struct {
 	Key    string `json:"key"`

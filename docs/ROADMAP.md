@@ -1,4 +1,4 @@
-# SigMark 后续路线与验收
+﻿# SigMark 后续路线与验收
 
 目标不只是增加采集字段，而是让测试团队能回答：**哪一部设备、在哪个 ROM 和测试条件下、相比上次有什么变化、能否复现？** 下面各路线可独立推进；暂不把未选路线写成本版本特性。
 
@@ -237,14 +237,14 @@
 
 | 项 | 定稿 | 状态 |
 | --- | --- | --- |
-| 主键 | 三层：asset（一次安装）/ identity（声明）/ cluster（硬件簇，真主键） | L1/L2 已存在；L3/L4 待建 |
-| 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 | 待建 |
+| 主键 | 三层：asset（一次安装）/ identity（声明）/ cluster（硬件簇，真主键） | 三层都有；cluster 已落库（8 簇 / 21 缺口） |
+| 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 | 样本层已分（real/forge/unknown）；画像层待做 |
 | 闸门 | fieldSetVersion<24 不出结论；<26 不判环境；coverage<0.30 不给数值分数 | 待做 |
 | 分数 | 不落库，展示时按当前规则复算，不可复算显示「无法复算」 | 已是每请求复算 |
 | 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 待做 |
 | 版本 | score → /9、releaseContractVersion → 2，fieldSet 不动 | 待做（profile 已先行 /10） |
 | 分页 | 每页 30/50/100（默认 50，上限 200）+ cursor + 「第 X–Y / 共 N」 | 已上线（2026-11-28） |
-| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，其余 54 份不删） | A 进行中 |
+| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，其余 54 份不删） | A 部分上线；B 数据层表已建，界面未完 |
 
 2026-11-28 实测进度：线上 49 份报告 / 9 个 asset（1 台伪装机 41 份身份 + 8 台真机）；sigmark-profile/10 修掉 3 台真机误判 D、补登 6 颗实测 SoC；后台分页上线（实测第 1 页 1–20、第 2 页 21–40、第 3 页 41–49）。
 

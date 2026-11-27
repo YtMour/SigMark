@@ -84,3 +84,54 @@ CREATE TABLE IF NOT EXISTS report_mutations (
   at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS report_mutations_recent ON report_mutations (at DESC, id DESC);
+
+-- 硬件簇：设备信息库的第三层主键（见 docs/DEVICE-LIBRARY.md §八点七）。
+--
+-- `cluster_key` 是「可区分硬件配置」的稳定标识，格式 `socKey|coreSet`。刻意不含 origin
+-- （来源记在关系表上，真机与改装样本由 origin 过滤，而不是各占一簇）、不含核数
+-- （cpuinfo 截断会造出假簇）、不含 GPU 家族（2026-11-28 实测证明同一块板子的 41 份报告
+-- 给出了 8 种渲染器串，它是自述值而不是测出来的量）。
+--
+-- 这里的行全部是**派生数据**：`POST /api/admin/device-clusters/rebuild` 随时能从 reports
+-- 重算出来，删掉不丢信息。分数不落库，簇落库是因为「一台机器几十个声明」这个问题无法靠
+-- 单份报告回答。
+CREATE TABLE IF NOT EXISTS device_clusters (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  cluster_key text NOT NULL UNIQUE,
+  soc_key text NOT NULL,
+  soc_label text NOT NULL,
+  core_set text NOT NULL,
+  reports int NOT NULL DEFAULT 0,
+  real_reports int NOT NULL DEFAULT 0,
+  forge_reports int NOT NULL DEFAULT 0,
+  unknown_reports int NOT NULL DEFAULT 0,
+  -- 同一簇内出现过的渲染器家族。多于一个不是数据错误，而是改装证据。
+  gpu_variants text[] NOT NULL DEFAULT '{}',
+  first_seen timestamptz NOT NULL,
+  last_seen timestamptz NOT NULL,
+  classified_by varchar(24) NOT NULL,
+  rebuilt_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS device_clusters_seen ON device_clusters (last_seen DESC, id DESC);
+
+-- 报告与簇的关系。origin 在这里，不在簇上：同一块主板既产出真机样本也产出改装样本，
+-- 而「无 real 画像的机型不许当伪装目标」这条纪律要求两者永远能被分开取。
+CREATE TABLE IF NOT EXISTS device_cluster_reports (
+  cluster_id uuid NOT NULL REFERENCES device_clusters(id) ON DELETE CASCADE,
+  report_id uuid NOT NULL,
+  origin varchar(8) NOT NULL CHECK (origin IN ('real','forge','unknown')),
+  gpu_family text NOT NULL,
+  PRIMARY KEY (cluster_id, report_id)
+);
+CREATE INDEX IF NOT EXISTS device_cluster_reports_report ON device_cluster_reports (report_id);
+
+-- 缺口队列：这台硬件还缺哪一次采样。`closed_at` 非空表示已经补上，行不删——
+-- 「什么时候缺、什么时候补的」本身就是设备库要留下的记录。
+CREATE TABLE IF NOT EXISTS cluster_gaps (
+  cluster_id uuid NOT NULL REFERENCES device_clusters(id) ON DELETE CASCADE,
+  channel text NOT NULL,
+  reason text NOT NULL,
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz,
+  PRIMARY KEY (cluster_id, channel)
+);

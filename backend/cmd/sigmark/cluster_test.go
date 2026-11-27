@@ -174,3 +174,37 @@ func TestClusterKeepsOneMotherboardDespiteEightRendererClaims(t *testing.T) {
 		t.Fatalf("八种渲染器声明得到 %d 个簇，want 1: %v", len(keys), keys)
 	}
 }
+
+// 缺口队列只在「能说出具体补采动作」时才建行。gs101 是唯一量过 capacities/cmaMiB 的 SoC，
+// 所以它的容量通道不该出现在缺口里；其余 SoC 必须出现。
+func TestGapsOnlyNameChannelsWeHaveNotMeasured(t *testing.T) {
+	gs101 := desiredGaps(clusterKind{SocKey: "gs101"}, 5)
+	if _, ok := gs101[gapChannelCPUCapacity]; ok {
+		t.Errorf("gs101 已量过 capacities，不该开缺口: %v", gs101)
+	}
+	if _, ok := gs101[gapChannelCMATotal]; ok {
+		t.Errorf("gs101 已量过 cmaMiB，不该开缺口: %v", gs101)
+	}
+	other := desiredGaps(clusterKind{SocKey: "sm4450"}, 5)
+	if other[gapChannelCPUCapacity] != "never_measured" || other[gapChannelCMATotal] != "never_measured" {
+		t.Errorf("未量过容量的 SoC 应开两个缺口: %v", other)
+	}
+}
+
+// 单条样本不能升格成不变量：任何簇都要第二条独立样本才算「够了」。
+func TestGapsAlwaysAskForASecondSampleUntilThereAreTwo(t *testing.T) {
+	if got := desiredGaps(clusterKind{SocKey: "gs101"}, 1); got[gapChannelSecondSample] != "single_sample" {
+		t.Fatalf("单样本簇缺 second_sample 缺口: %v", got)
+	}
+	if _, ok := desiredGaps(clusterKind{SocKey: "gs101"}, 2)[gapChannelSecondSample]; ok {
+		t.Fatal("两条样本后不该再要第二样本")
+	}
+}
+
+// 未登记的 SoC 连核集都是猜的，两个容量通道一起记，且原因不同于「已登记但没量过」。
+func TestGapsForAnUnregisteredSocSaySo(t *testing.T) {
+	got := desiredGaps(clusterKind{SocKey: "mt6989"}, 3)
+	if got[gapChannelCPUCapacity] != "soc_unregistered" {
+		t.Fatalf("want soc_unregistered, got %v", got)
+	}
+}

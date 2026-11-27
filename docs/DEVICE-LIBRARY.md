@@ -1,0 +1,134 @@
+# 设备信息库（Device Library）· 设计定稿与实施批次
+
+本文是 SigMark 从「单部手机打分」转为「设备信息库」的**设计定稿**。所有条目都是 2026-11-27 与需求方逐条确认过的决策，不再讨论替代方案；未开工，代码零改动。
+
+配套阅读：
+
+- 判定现状与整改证据：[`report-library-trash-incident.md`](report-library-trash-incident.md)
+- 采集契约与字段集：[`LAN-PILOT.md`](LAN-PILOT.md)
+- 评分口径：[`SECURITY-SCORE.md`](SECURITY-SCORE.md)
+- ROM 侧对接需求（另一个仓库）：`D:\pixel6AOSP\02-项目文档\20261127-SigMark设备库对接-ROM侧必答清单.md`
+
+## 一、目标与边界
+
+库的客户是**我们自己**；用途是长期保存设备样本，为后续伪装设备与指纹安全提供数据支撑；服务器长期保留，不做定期清空。
+
+三类样本必须分开记：
+
+| 类别 | 定义 | 判据（实测） | 用途 |
+| --- | --- | --- | --- |
+| `real` | 真机采集 | 声明与内核面自洽（`cpuParts`/`cpuCapacity`/`CmaTotal` 指向同一 SoC） | 正样本，唯一可以作为「参考指纹」的来源 |
+| `forge` | 伪装采集（自家 ROM 或改机） | 声明 SoC 与内核面矛盾 | 负样本，只证明「改机能做到什么」 |
+| `virtual` | 虚拟化环境 | `ro.boot.qemu` 有值、`/proc` 面大面积 `UNAVAILABLE` | 环境类型样本，不作为机型证据 |
+
+**检测已经成立**，这一点是实测的、不是判断的：现有 `score/8` 对本地 61 份语料离线复算，28 份伪装里 22 份判 D（`DECISIVE_FOREIGN_PROFILE` 18 + `DECISIVE_PROFILE_UNMATCHED` 4），23 份虚拟化全部判 D（`DECISIVE_VIRTUAL_BUILD` 21），10 份真机零 cap。所以库 v1 的交付物是**来源、目录、环境维度**，不是新判定规则。
+
+## 二、三层主键
+
+一个问题一个主键，不要混：
+
+| 层 | 表 | 含义 | 现状 |
+| --- | --- | --- | --- |
+| L1 实例 | `device_assets` + `asset_installations` | **一次安装**：同一 `sha256(install key)` 归并到同一 asset | 已存在（`device_assets.go:40-62`） |
+| L2 观察 | `reports` | 一次采集 = 一份报告 | 已存在（`schema.sql:1-12`） |
+| L3 声明 | `device_identities`（新） | 报告声称自己是谁：`brand`+`model`+分区指纹+`socModel`，带 `state` | 需新建；`identity_summary.go` 已有展示层聚合可复用 |
+| L4 硬件簇 | `device_clusters`（新） | **真主键**：`socKey`+`cores`+`gpuFamily`+`capacities`+`cmaMiB`+频率峰值 | 需新建；`socProfiles`（`hardware_facts.go:30-51`）可直接迁出 |
+
+规则：
+
+- **判定的唯一事实来源是 L4**。声明（L3）只用于比对，永远不参与「这是哪台机器」的结论。
+- `device_clusters` 允许**占位行**：未登记 SoC 建 `unknown_profile`（`capacities`/`cmaMiB` 为空），并发一条缺口，不拒绝入库。
+- 同一台手机的多次上传必须用**同一个 install key**，否则一台机器会裂成多个 asset（这是 L1 的归并条件，采集侧必须遵守）。
+
+## 三、判定语义（闸门与双轴）
+
+| 项 | 规则 | 依据 |
+| --- | --- | --- |
+| 结论闸门 | `fieldSetVersion < 24` → `insufficient`，不产出 A/B/C/D | 实测：fs<22 无 `cpuParts`，fs<24 无 `cpuCapacity`/`cmaTotal` |
+| 环境闸门 | `fieldSetVersion < 26` → 无法判定环境 | 实测：`system.bootQemu` 自 fs=26 起存在 |
+| 覆盖闸门 | `coverage < 0.30` → 不产出数值分数，只给 `?` + 缺口 | 实测：fs=20 的报告 `coverage 0.00` 仍产出 `98`（仅由一条 `DECLARATION_TIMELINE_INVERSION/5` 决定） |
+| 分数存储 | **不落库**；展示时用当前规则复算，不可复算显示「无法复算」 | 长期保存的库里不能有「当年那版 App 判的」数字 |
+| 双轴 | `authenticity`（`consistent`/`contradictory`/`unknown`）× `evidence`（覆盖率、可读字段数）为主结论 | 真机 Pixel 6 现在只有 B/97（`FIRMWARE_READ_DENIED/10`），band 单轴会把「读得少」说成「可疑」 |
+| `band` | 保留，供旧界面与既有测试使用，不删除 | 不破坏现有契约 |
+| 版本 | `scoreVersion → sigmark-score/9`；`releaseContractVersion → 2`；`fieldSetVersion` 不动 | band 语义与闸门变了，采集字段没变 |
+
+## 四、来源画像（real / forge 不合表）
+
+- `origin=real` 的簇画像才是「参考指纹」；`origin=forge` 只能标为「我们的伪装成果」。
+- 检测在两个画像冲突时**永远信 real**；缺 real 时输出「没有该机型的真机画像」，**不许拿 forge 顶上**。
+- **没有 real 画像的机型禁止当伪装目标**；`Build.*` 层可由公开固件支撑，**内核面（`CmaTotal`/`cpu_capacity`/`cpuinfo`）必须有真机样本才允许伪装**。
+- 动机很具体：库里某机型的画像若来自自家伪装机，伪装机与检测器会互相背书，而在一台真正的同型号机型面前一个 `CmaTotal` 就露馅。
+
+## 五、缺口队列
+
+- 缺口挂在 `device_clusters` 上，语义是「这个硬件簇还缺哪些不变式」。
+- 关闭条件：有新的 `origin=real` 报告补齐该字段，**自动关闭**；不允许人工写「已补齐」。
+- `device_identities` 的缺口只有一种「没有 real 画像」，用布尔标记表达，不进队列。
+- 回填时记 `classified_by=rule/1`，分类可重跑；只有 `unknown` 进人工复核列。
+
+## 六、后台体验（分页）
+
+现状：`main.go:374` 写死 `const pageSize = 30`；`main.go:386` 有 cursor 分页（`before` + `LIMIT pageSize+1`）；前端有翻页栈（`reader-history.ts`）但没有每页条数与显式控件。
+
+改造：
+
+- 每页 30 / 50 / 100 可选，默认 50，服务端上限 200（`limit` 参数需校验，越界回落到默认值）。
+- 保留 cursor 分页语义，前端显式三个控件：每页条数、「下一页」、「回到最新」。
+- 列表顶部显示「第 X–Y 条 / 共 N 条」，与「另有 M 份在回收站」并存不冲突。
+
+## 七、实施批次
+
+### 批次 A · 判定层（可独立验收）
+
+1. 闸门常量：`minFieldSetForVerdict = 24`、`minFieldSetForEnvironment = 26`、`minCoverageForScore = 0.30`，集中一处定义并在 `/readyz`、报告详情、统计三处引用。
+2. 分数改为展示时复算；`reports` 不再写入分数（历史分数列如存在，改为只读遗留）。
+3. `authenticity` × `evidence` 双轴输出，先落 `/api/admin/reports/{id}/device-profile` 与 `device_dossier`。
+4. `insufficient` 展示：band 列留空，新增「可判定性」列 + 人话原因（`fieldSetVersion`、缺哪个字段），不用 `?`。
+5. `scoreVersion → /9`、`releaseContractVersion → 2`。
+6. 分页改造（服务端 `limit` 校验 + 前端三个控件 + 计数文案）。
+
+**验收**：61 份语料离线复算与懒加载复算逐条一致；闸门开启后那 7 份（6 份 fs<24 伪装 + 1 份 MI 8 fs=16）变 `insufficient` 且计数可解释；`go test -count=1 ./...` 与 `npm test` 全绿；`/readyz` 反映新版本号。
+
+### 批次 B · 数据层
+
+1. 新建 `device_clusters`、`device_identities`、`cluster_gaps` 三表；`socProfiles` 数据迁出（`gs101` 四项不变式完整，其余 SoC 建占位行）。
+2. 回填：41 份线上报告自动分类（`real`/`forge`/`virtual`）并写入 `reports.environment`；`classified_by=rule/1`。
+3. 缺口：为每个占位簇生成「缺 capacities/cmaMiB/频率峰值/真机样本」条目。
+4. 来源画像：`origin=real` 与 `origin=forge` 分开存储与查询，接口层禁止混用。
+
+**验收**：41 份全部能落到某个簇（或明确 `unknown_profile` + 缺口）；每份报告能回答「归属哪个 asset」；按机型查询「参考指纹」时不会返回任何 `forge` 画像；回填可重跑且结果幂等。
+
+### 批次 C · 数据处置（先归档再删）
+
+1. 导出 61 份为不可变快照：`output/corpus-archive-20261127/`，每份 JSON + 全目录 `sha256sum`。
+2. 把 7 份误导样本移入回收站：6 份 `fs<24` 的伪装报告（`2b5f56eb`/`55b00f37`/`890f2714`/`e538c2a2`/`3791eb62`/`a65bfefe`）+ 1 份 MI 8 `fs=16`（`ed0d9ff6`）。
+3. 核对 `report_mutations` 账本行数（trash 7 条）与两侧计数（`active`/`trashed`）。
+4. 校验通过后 purge；其余 54 份一份不删。
+
+**验收**：归档 sha256 逐个校验通过；账本 7 行、`active` 与 `trashed` 计数与操作一致；删除后伪装族从 28 降到 22，统计页能说明「负样本集在演进」而不是看起来丢了数据。
+
+## 八、依赖与未决
+
+| 依赖 | 影响 | 现状 |
+| --- | --- | --- |
+| Docker 引擎 | 所有线上回归、`/api/admin/device-assets` 级核对、真实计数校验 | **不可用**（`Docker Desktop is unable to start`，`docker-desktop` WSL 发行版 Stopped） |
+| 真机样本 | `origin=real` 画像与伪装目标白名单 | 现有一台原厂 Pixel 6（`AP2A.240905.003.F1`）；小米/红米机由需求方手动采集上传 |
+| ROM 侧答案 | 伪装覆盖面的机制结论（模板写哪些属性、`/proc` 与 DMI 能否改） | 已出 Q1–Q8 清单，等源码核对会话回复 |
+
+未决（不在本版本范围）：L1 证据前移、L2 隐私页与自检、L4 擦除实验；`cpu_capacity_mismatch` 进 `DECISIVE_PROFILE_UNMATCHED` 仍需两个不同 OEM 的同 SoC 样本。
+
+## 九、v1 完成的定义
+
+1. 41 份（及此后新到）报告 100% 能回答三件事：归属哪个 asset、声称是谁、实际是哪个硬件簇。
+2. 任何一份报告都不会展示「不可复算」之外的分数：分数要么按当前规则复算得出，要么明确写「无法复算」。
+3. `fs<24` 的报告在界面上表现为「可判定性：insufficient + 原因」，不再出现 A/B。
+4. 按机型查询参考指纹时，返回的每一条都是 `origin=real`。
+5. 缺口队列里没有「人工已补齐」的行；每一条关闭都有对应的新到 real 报告。
+6. 后台能按 30/50/100 翻页，并显示「第 X–Y / 共 N」。
+7. 归档快照存在且 sha256 校验通过；被删的 7 份在 `report_mutations` 有账。
+
+## 变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-11-27 | 初版：18 条决策定稿、A/B/C 批次与验收判据、61 份语料离线复算证据、旧数据处置流程 |

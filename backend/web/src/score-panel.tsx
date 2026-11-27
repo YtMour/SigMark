@@ -25,9 +25,10 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
         <h3>打分规则版本不一致，颜色已停用</h3>
         <p>{view.versionWarning}</p>
       </div>}
-      {/* 决定性命中置顶：一条致命项不能被九条合格项平均掉。 */}
+      {/* 决定性命中置顶：一条致命项不能被九条合格项平均掉。
+          等级是 ? 时标题要跟着变：字段集闸门压过 R5，cap 还在，但它不再是结论。 */}
       {view.hasCaps&&<div className="score-cap" role="note" data-score-caps={view.caps.length}>
-        <h3>决定性项命中：等级已直接压到 D</h3>
+        <h3>{view.capHeading}</h3>
         <p>{view.capNotice}</p>
         <ul>{view.caps.map(cap=><li key={cap.code}>
           <code>{cap.code}</code>{cap.reason&&<span>{cap.reason}</span>}
@@ -40,6 +41,18 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
           <b>{view.scoreText}</b><small>{view.scoreQualifier}</small>
         </p>}
       </div>
+      {/* 可判定性原因紧贴在等级下面：`?` 本身只会让读者猜「是不是界面没读完」，
+          而这几条说的是判定链自己为什么停在这里（字段集没有那条通道 / 覆盖不足 /
+          没有可平均的东西 / 声明轴盲且没人兜底）。旧报告没有这个字段，空数组时
+          整块不渲染——没给原因不等于没有原因，界面不许自己编一条。
+          样式复用 undetermined 那块（同样的「缺口清单」形状），不新增 CSS。 */}
+      {!!view.undecidedReasons.length&&<section className="score-undetermined score-undecided"
+        role="note" aria-label="这份报告为什么没有结论" data-undecided-reasons={view.undecidedReasons.length}>
+        <h3>{view.undecidedReasonsLead}</h3>
+        <ul>{view.undecidedReasons.map(reason=><li key={reason.code} data-undecided-reason={reason.code}>
+          <code>{reason.code}</code><span className="score-undetermined-reason">{reason.text}</span>
+        </li>)}</ul>
+      </section>}
       <p className="score-meta">覆盖 {view.coverageText}
         {view.coverageLabel&&' · '+view.coverageLabel}
         {view.decisive&&' · 含决定性项'}</p>

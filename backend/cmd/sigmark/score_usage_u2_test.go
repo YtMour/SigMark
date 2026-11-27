@@ -214,8 +214,8 @@ func TestScoreUsageU2UnmappedSdkIsNamedNotAssumed(t *testing.T) {
 // on every bump would be noise; what matters is that changing the literal is a deliberate
 // act that shows up in review next to the rule change that forced it.
 func TestScoreVersionTracksVerdictChanges(t *testing.T) {
-	if scoreVersion != "sigmark-score/8" {
-		t.Fatalf("scoreVersion = %q, want sigmark-score/8: /7 was the evidenceTier change — the "+
+	if scoreVersion != "sigmark-score/9" {
+		t.Fatalf("scoreVersion = %q, want sigmark-score/9: /7 was the evidenceTier change — the "+
 			"band arithmetic did not move, yet every archived report changed tier because "+
 			"ATTESTED started requiring a chain the server verified. /8 adds one row to the "+
 			"decisive list, DECISIVE_PROFILE_UNMATCHED, and that alone is enough: the decisive "+

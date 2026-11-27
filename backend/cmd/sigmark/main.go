@@ -199,6 +199,18 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// A report written by a newer app than this server is the one 400 the operator can fix
+	// without touching the phone. Saying so explicitly costs one branch and saves the
+	// misleading "please update the app and capture again" advice, which sends the operator
+	// to redo a capture that will fail identically until the server is rebuilt.
+	if report.SchemaVersion == 4 && report.FieldSetVersion > latestFieldSet {
+		send(w, 400, map[string]any{
+			"error":          "field_set_ahead",
+			"serverFieldSet": latestFieldSet,
+			"reportFieldSet": report.FieldSetVersion,
+		})
+		return
+	}
 	if !report.valid() {
 		fail(w, 400, "invalid_report")
 		return

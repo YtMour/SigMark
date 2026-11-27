@@ -139,7 +139,13 @@ export const attestationStateLabels: Record<string, string> = {
 //   SELF_REPORTED。那是修正，不是退化——所以界面在变档时不得暗示「设备变差了」。
 //   档位本身不影响 band、分数和颜色，但判定规则变了就必须升版本：一个还停在 /6 的前端会
 //   继续把旧的假 ATTESTED 当成可采信的硬件签名证据展示。
-export const scoreVersion = 'sigmark-score/7';
+// /8：新增一条决定性 cap（DECISIVE_PROFILE_UNMATCHED），落在原本只扣 30 分的那条分支里。
+//   声明 SoC 已登记、但实测的身份级通道（cpu_core_set / gpu_family）指向任何登记画像之外时，
+//   等级直接压 D。之所以必须升版本：这一改动会把两份 RMX5010 改机样本从 80/B、76/B 拉到 D，
+//   而旧前端若继续用 /7 的 cap 清单解释新报告，会把「已经压到 D」读成「只有 30 分疑点」。
+//   触发集合不含 ram_dispersion（诚实设备大量命中）与 cpu_capacity_mismatch（缺同 SoC 异 OEM
+//   实测样本），这两条排除正是它不会误伤诚实设备的原因。
+export const scoreVersion = 'sigmark-score/8';
 export const versionMismatchNote = (version: string) =>
   '这份打分来自 ' + version + '，当前界面只认得 ' + scoreVersion +
   '。等级和数字仍按后端原样显示，但颜色已停用——判定规则可能变了，不该用旧阈值给它上色。';

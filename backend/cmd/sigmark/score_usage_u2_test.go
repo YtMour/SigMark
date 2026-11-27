@@ -214,16 +214,15 @@ func TestScoreUsageU2UnmappedSdkIsNamedNotAssumed(t *testing.T) {
 // on every bump would be noise; what matters is that changing the literal is a deliberate
 // act that shows up in review next to the rule change that forced it.
 func TestScoreVersionTracksVerdictChanges(t *testing.T) {
-	if scoreVersion != "sigmark-score/7" {
-		t.Fatalf("scoreVersion = %q, want sigmark-score/7: /6 was the three band-moving rules "+
-			"(DECLARATION_TIMELINE_INVERSION 5, FIRMWARE_READ_DENIED 10, SOC_FREQ_TABLE_MISMATCH 12), "+
-			"but /7 is a different kind of change and is the reason this test exists in its current "+
-			"form: the band arithmetic did not move at all, yet every report in the library changed "+
-			"tier, because evidenceTier stopped reading a phrase out of the device's own summary and "+
-			"started requiring a chain the server verified. A version that only tracks band deltas "+
-			"would have left this at /6 and let two reports claim ATTESTED on the strength of a "+
-			"sentence. Verdict changes include changes to what a report is allowed to claim, not "+
-			"just to what it scores", scoreVersion)
+	if scoreVersion != "sigmark-score/8" {
+		t.Fatalf("scoreVersion = %q, want sigmark-score/8: /7 was the evidenceTier change — the "+
+			"band arithmetic did not move, yet every archived report changed tier because "+
+			"ATTESTED started requiring a chain the server verified. /8 adds one row to the "+
+			"decisive list, DECISIVE_PROFILE_UNMATCHED, and that alone is enough: the decisive "+
+			"list is contract, and a /7 frontend explaining a /8 report would read a report "+
+			"already pinned to D as \"only a 30-point doubt\". It is also not a zero-hit bump — "+
+			"two archived reports (32632a5c, 77ac0fc8) move 80/B and 76/B to D. Verdict changes "+
+			"include changes to the decisive list, not just to weights", scoreVersion)
 	}
 	values, statuses := pixel6Evidence()
 	score := scoreDevice(values, statuses)

@@ -84,3 +84,7 @@
 .score-tier p { margin-block: .2rem; }
 /* 说明文字很长（一句话讲清这一层意味着什么），所以给一点行高，别挤成一坨。 */
 .score-tier p:not(.muted) { line-height: 1.55; }
+/* 认证状态行：短句、加粗一点点，好让运维一眼看到「没提交链」和「验签失败」的区别。
+   仍然不上色，四态一视同仁：VERIFIED 不是「设备干净」，REJECTED 也不是「设备有罪」，
+   它说的是证据查到了哪一步。染成绿/红就等于把证据状态读成了设备结论。 */
+.score-tier-state { font-weight: 600; }

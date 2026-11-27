@@ -34,6 +34,12 @@ type server struct {
 }
 
 func main() {
+	// `sigmark deploycheck` answers "is the running image built from this checkout?" and
+	// must work without a database or an admin token, so it is dispatched before the
+	// environment is validated. See fieldset_release_deploy.go.
+	if len(os.Args) > 1 && os.Args[1] == "deploycheck" {
+		os.Exit(runDeployCheck(context.Background(), os.Stdout))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	token, batch := os.Getenv("ADMIN_TOKEN"), os.Getenv("LAN_BATCH")
@@ -175,7 +181,13 @@ func (s server) ready(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "not_ready")
 		return
 	}
-	send(w, 200, map[string]string{"status": "ready"})
+	// The release block is what makes a stale image visible. A container can be Up while
+	// its binary was compiled before the field set moved; only a value baked into the
+	// binary can tell that apart, so the field set this build was compiled with is
+	// reported here rather than derived at runtime. This is the existing health probe —
+	// no new endpoint — and the numbers are the same ones the 400 `field_set_ahead`
+	// reply already returns to a client that sends the app marker.
+	send(w, 200, readyzReleasePayload())
 }
 
 func (s server) submit(w http.ResponseWriter, r *http.Request) {

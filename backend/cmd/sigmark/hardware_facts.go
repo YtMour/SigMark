@@ -67,22 +67,48 @@ type socFreqTable struct {
 	// the form the collector emits. The low end of a ladder is set by the DTB's OPP nodes and
 	// differs sharply between SoCs even when the peak does not.
 	prefix string
-	// peakKhz is the highest frequency anywhere in the table. Measured for gs101 only: the
-	// Mi 8 capture was truncated before the top of its ladder, and a guessed peak would be a
-	// fabricated constant in a comparison table, which is worse than no entry.
-	peakKhz int
+	// clusterPeaks is the top of each measured cluster, in cluster order. Per-cluster rather
+	// than one aggregate maximum, because an aggregate cannot be compared fairly: gs101's
+	// registry entry was built from a two-cluster capture, so a real Pixel 6's third cluster
+	// (2802000 kHz) looks like the device exceeding its own SoC. Measured 2026-11-27: that
+	// comparison rejected the undisguised Pixel 6 report against itself.
+	//
+	// Nil means "we never measured this SoC's peaks", and the peak check stays silent — the
+	// same convention prefix already uses. A guessed peak would be a fabricated constant in a
+	// comparison table, which is worse than no entry.
+	clusterPeaks []int
 }
 
 var socFreqTables = map[string]socFreqTable{
-	// Pixel 6, measured 2026-11-26:
+	// Pixel 6, measured 2026-11-27 from two independent reports of the same handset
+	// (c2bee523 undisguised, be09b564 disguised as an SM-S911B — the ladder was byte-identical
+	// in both, which is why the ladder is the channel a property disguise cannot reach):
 	//   cpu0 300000 574000 738000 930000 … 1803000
 	//   cpu4 400000 553000 696000 799000 … 2253000
-	"gs101": {prefix: "300/574/738/930;400/553/696/799", peakKhz: 2253000},
-	// Mi 8, measured the same day, truncated at the eleventh and thirteenth entry:
+	//   cpu7 500000 851000 984000 1106000 … 2802000
+	// The earlier entry recorded only the first two clusters, which made the honest device look
+	// like it exceeded its own SoC. The third cluster is not a guess: it is in the capture above.
+	"gs101": {
+		prefix:       "300/574/738/930;400/553/696/799;500/851/984/1106",
+		clusterPeaks: []int{1803000, 2253000, 2802000},
+	},
+	// Mi 8, measured 2026-11-26, truncated at the eleventh and thirteenth entry:
 	//   cpu0 300000 403200 480000 576000 … 1420800 …
 	//   cpu4 825600 902400 979200 1056000 … 1843200 …
-	// The prefixes are complete; the peaks are not, so peakKhz stays 0.
-	"sdm845": {prefix: "300/403/480/576;825/902/979/1056"},
+	// The prefixes are complete. The peaks are NOT, and clusterPeaks stays nil.
+	//
+	// 2026-11-27: I briefly recorded {1420800, 1843200} here, reading those as the cluster
+	// maxima. A real Mi 8 capture (`748b904d`) shows cpu0 tops out at 1766400 and cpu4 at
+	// 2649600 — the capture had simply been cut short after eleven and thirteen entries. The
+	// guessed pair produced a SOC_FREQ_TABLE_MISMATCH of -12 on an honest device, dropping it
+	// from 100/A to 92/B. This is exactly the failure the comment above warns about, and it was
+	// caught by real data rather than by review.
+	//
+	// An unset peak means the peak check stays silent for this SoC. That is the honest state:
+	// the prefix still identifies the SoC, and silence is not a pass.
+	"sdm845": {
+		prefix: "300/403/480/576;825/902/979/1056",
+	},
 }
 
 func set(values ...string) map[string]bool {
@@ -95,6 +121,15 @@ func set(values ...string) map[string]bool {
 
 var corePartToken = regexp.MustCompile(`0x[0-9a-f]{1,4}`)
 var gibPattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?) GiB$`)
+
+// unparseableBasisPrefix names a channel whose row the archive filled but whose value this
+// package could not read. It rides the `unset` arm so the label's aggregate state is not
+// disturbed — an unreadable memory figure is not a conflict and not a confirmation, exactly
+// like a registry entry with no expectation — and the prefix is what lets score.go tell the
+// two apart: `profile_unset:` means "our registry has nothing to compare against",
+// `unparseable:` means "the device answered in a unit we do not recognise". Different facts,
+// different fixes, so they must not share a reason code.
+const unparseableBasisPrefix = "unparseable:"
 
 // cpuFreqBlockPattern is one cluster block as the collector emits it: four ascending low
 // frequencies, "..", then the cluster peak. Parsed strictly — a value that does not match is
@@ -218,7 +253,29 @@ func cpuFreqPeak(value string) int {
 //   - compared && !agree: the declared SoC and the kernel's own OPP table disagree.
 func socFreqComparison(socID, value string) (compared, agree bool, detail string) {
 	registered, ok := socFreqTables[socID]
-	if !ok || (registered.prefix == "" && registered.peakKhz == 0) {
+	if !ok || (registered.prefix == "" && len(registered.clusterPeaks) == 0) {
+		// The declaration names an SoC this registry has never measured, so there is nothing to
+		// compare against — but silence here was a hole, and a cheap one.
+		//
+		// Measured 2026-11-27: a Pixel 6 disguised as SM-S911B (boardPlatform=kalama/sm8550)
+		// carried a `cpu.cpufreqTable` byte-identical to the same handset's undisguised capture.
+		// The disguise did not defeat the comparison; it deleted it, because the comparison's
+		// anchor was the declared SoC and sm8550 has no measured ladder. The report came back
+		// with SOC_FREQ_UNCOMPARABLE — "could not tell", rendered as if there were nothing to
+		// tell. One property write was enough to switch the channel off.
+		//
+		// So when the declaration has no ladder, ask the ladder itself. socFreqLadderOwner takes
+		// no declaration argument at all — the disguise has nothing to reach into — and names the
+		// registered SoC whose measured ladder this is. If it names a different SoC, the two
+		// claims contradict each other and the contradiction is the finding.
+		//
+		// It stays silent when no registered SoC claims the ladder (this registry knows two
+		// ladders out of the thousands of SoCs in the field) and when the attribution needs
+		// clusters the measurement did not cover. Silence is not a pass; it is "no opinion".
+		if owner := socFreqLadderOwner(value); owner != "" && owner != socID {
+			return true, false, fmt.Sprintf("声明的 SoC 是 %s，但这份内核频率表是 %s 的实测阶梯：%s 在登记表里没有实测阶梯，所以不是「无法比较」，而是「声明的不是它」",
+				socID, owner, socID)
+		}
 		return false, false, ""
 	}
 	prefix := cpuFreqPrefix(value)
@@ -229,17 +286,150 @@ func socFreqComparison(socID, value string) (compared, agree bool, detail string
 	// the two sides are compared in one unit. Without this an honest device mismatches every
 	// time, because the collector emits kHz and the table records MHz.
 	expected := cpuFreqNormalize(registered.prefix)
-	if registered.prefix != "" && expected != "" && expected != prefix {
-		return true, false, fmt.Sprintf("声明的 SoC 是 %s，但内核频率表低端为 %s MHz，而该 SoC 登记为 %s MHz",
-			socID, prefix, expected)
+	expectedBlocks, actualBlocks := strings.Split(expected, ";"), strings.Split(prefix, ";")
+	if registered.prefix != "" && expected != "" {
+		agrees, measurable := sharedLowEnd(expectedBlocks, actualBlocks)
+		if measurable && !agrees {
+			return true, false, fmt.Sprintf("声明的 SoC 是 %s，但内核频率表低端为 %s MHz，而该 SoC 登记为 %s MHz",
+				socID, prefix, expected)
+		}
 	}
-	if registered.peakKhz > 0 {
-		if peak := cpuFreqPeak(value); peak > 0 && peak != registered.peakKhz {
-			return true, false, fmt.Sprintf("声明的 SoC 是 %s，但内核频率表上限为 %d kHz，而该 SoC 登记为 %d kHz",
-				socID, peak, registered.peakKhz)
+	// Cluster peaks, compared per cluster and in both directions.
+	//
+	// Each registered peak is the top of one cluster, so a device claiming the SoC must reach
+	// it exactly: higher means it is not this SoC's ladder (forged or inflated), lower means the
+	// kernel cannot reach a frequency its own SoC has. Comparing one aggregate maximum instead
+	// would have failed open in both directions — measured 2026-11-27, the undisguised Pixel 6
+	// report was rejected against its own SoC because the registry only knew two of its three
+	// clusters.
+	//
+	// Clusters the registry never described are not compared, and the comparison runs over the
+	// shared clusters rather than requiring the measurement to be at least as long: a forged
+	// ladder that reports fewer clusters must not escape by being short.
+	if len(registered.clusterPeaks) > 0 {
+		measured := cpuFreqClusterPeaks(value)
+		shared := len(registered.clusterPeaks)
+		if len(measured) < shared {
+			shared = len(measured)
+		}
+		for i := 0; i < shared; i++ {
+			want := registered.clusterPeaks[i]
+			if measured[i] > 0 && measured[i] != want {
+				verb := "只有"
+				if measured[i] > want {
+					verb = "达到"
+				}
+				return true, false, fmt.Sprintf("声明的 SoC 是 %s，但第 %d 个簇的频率上限%s %d kHz，而该 SoC 登记为 %d kHz",
+					socID, i+1, verb, measured[i], want)
+			}
 		}
 	}
 	return true, true, ""
+}
+
+// cpuFreqClusterPeaks returns each cluster's top frequency in kHz, in cluster order.
+// Returns nil when the value is not a ladder this code parses — the caller must then stay
+// silent rather than compare a half-understood table.
+func cpuFreqClusterPeaks(value string) []int {
+	blocks := cpuFreqBlocks(value)
+	if len(blocks) == 0 {
+		return nil
+	}
+	peaks := make([]int, 0, len(blocks))
+	for _, block := range blocks {
+		m := cpuFreqBlockPattern.FindStringSubmatch(strings.TrimSpace(block))
+		if m == nil {
+			return nil
+		}
+		v, err := strconv.Atoi(m[5])
+		if err != nil {
+			return nil
+		}
+		peaks = append(peaks, v)
+	}
+	return peaks
+}
+
+// sharedLowEnd compares the cluster blocks both sides know about.
+//
+// The registry entries were filled from captures that did not always cover every cluster:
+// gs101 used to record two blocks while a real Pixel 6 emits three. Requiring full equality
+// therefore rejected the honest device on every capture — measured 2026-11-27, the undisguised
+// Pixel 6 report was flagged as a frequency mismatch against its own SoC.
+//
+// Comparing only the shared blocks is the conservative reading of a partial measurement: it
+// still catches a ladder whose low end belongs to another SoC, and it cannot fire merely
+// because a device answers for more clusters than the registry was told about.
+//
+// ok is false only when there is nothing to compare at all (either side empty). It is NOT
+// false when the measurement is shorter than the registry: those shared blocks are still
+// comparable, and refusing to compare them would let a forged ladder escape by reporting fewer
+// clusters. An earlier version of this function returned "unmeasurable" in that case, which
+// silently disarmed the whole channel — caught by four existing fixtures dropping to zero
+// deductions, not by reasoning.
+func sharedLowEnd(expected, actual []string) (agrees, ok bool) {
+	if len(expected) == 0 || len(actual) == 0 {
+		return false, false
+	}
+	shared := len(expected)
+	if len(actual) < shared {
+		shared = len(actual)
+	}
+	for i := 0; i < shared; i++ {
+		if strings.TrimSpace(expected[i]) != strings.TrimSpace(actual[i]) {
+			return false, true
+		}
+	}
+	return true, true
+}
+
+// socFreqLadderOwner answers a different question from socFreqComparison, and the
+// difference is the point.
+//
+// socFreqComparison asks "does the kernel's ladder agree with the SoC the device *says* it
+// has". That question can be disarmed by the answer: declare a registered SoC whose ladder
+// was never measured, and the comparison returns "nothing to compare" — silent. Measured on
+// 2026-11-27 with the Pixel 6 disguised as an SM-S911B (`boardPlatform=kalama`, i.e. sm8550,
+// which has no registered ladder): `cpu.cpufreqTable` still carried gs101's exact ladder, and
+// the channel reported SOC_FREQ_UNCOMPARABLE. The disguise did not fool the check, it
+// *removed* the check, and the strongest physical tell in the product went quiet by editing a
+// property.
+//
+// This function never looks at the declaration. It asks "which registered SoC owns this
+// ladder", so a disguised declaration cannot make it silent. The caller compares the two
+// answers: a ladder that belongs to a *different* registered SoC than the declared one is
+// evidence, whichever of the two carries the ladder.
+//
+// Returns "" when no registered SoC claims the value, or when the value is not a ladder this
+// code parses. Both mean "no opinion", never "clean".
+//
+// Unlike the comparison, ownership requires the measurement to cover EVERY cluster the registry
+// describes. Attribution is an accusation aimed at a specific SoC, so a two-cluster table that
+// happens to start like a three-cluster one is not evidence that it *is* that SoC — it is only
+// evidence that nobody can claim it. Getting this wrong would name the wrong chip.
+func socFreqLadderOwner(value string) string {
+	prefix := cpuFreqPrefix(value)
+	if prefix == "" {
+		return ""
+	}
+	actual := strings.Split(prefix, ";")
+	for socID, registered := range socFreqTables {
+		if registered.prefix == "" {
+			continue
+		}
+		expected := cpuFreqNormalize(registered.prefix)
+		if expected == "" {
+			continue
+		}
+		blocks := strings.Split(expected, ";")
+		if len(actual) < len(blocks) {
+			continue
+		}
+		if agrees, measurable := sharedLowEnd(blocks, actual); measurable && agrees {
+			return socID
+		}
+	}
+	return ""
 }
 
 // "0x41:0xd05×4 / 0x41:0xd0b×2" -> {"0xd05", "0xd0b"}
@@ -340,10 +530,36 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	}
 	channels := make([]channel, 0, 6)
 
+	ramKeys := []string{"memory.totalRam", "memory.physicalRam", "memory.kernelMemTotal"}
 	var ram []float64
-	for _, key := range []string{"memory.totalRam", "memory.physicalRam", "memory.kernelMemTotal"} {
-		if value, ok := gibValue(read(key)); ok && value > 0.5 {
-			ram = append(ram, value)
+	var ramUnparseable []string
+	for _, key := range ramKeys {
+		value, ok := gibValue(read(key))
+		if ok {
+			// Parsed, so the unit was understood. A figure too small to be a real RAM
+			// reading is unusable for a dispersion comparison, but it is not a *parse*
+			// failure, and filing it under UNPARSEABLE would be the same lie this patch
+			// exists to remove — just pointed the other way.
+			if value > 0.5 {
+				ram = append(ram, value)
+			}
+			continue
+		}
+		// A row that answered in a unit we cannot parse is not a row that never answered.
+		// Before this arm the two were indistinguishable from here down: the value was
+		// dropped, no channel was appended, and a device whose memory readings had all been
+		// rewritten to junk was graded on its remaining channels alone — same value, same
+		// band, same coverage and the same gap list as an untouched handset. Measured
+		// 2026-11-27 on report c2bee523 (Pixel 6): all four memory values rewritten to
+		// `not-a-size` moved nothing at all, because nothing was ever recorded.
+		//
+		// Only a row the archive actually filled is named. A report that never carried the
+		// field is a different case and stays silent — the same line drawn between "no such
+		// field" and "we asked and could not read the answer" that `unregistered_soc` and
+		// `profile_unset` above already respect. A RESTRICTED or UNAVAILABLE row is also
+		// silent here: it has a field state of its own, and the score layer already prices it.
+		if row := lookup(key); row.Status == "AVAILABLE" && strings.TrimSpace(row.Value) != "" {
+			ramUnparseable = append(ramUnparseable, key)
 		}
 	}
 	if len(ram) >= 2 {
@@ -354,6 +570,13 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 		}
 		channels = append(channels, channel{conflict: (high-low)/high > 0.08, confirmed: (high-low)/high <= 0.08,
 			basis: "ram_dispersion"})
+	}
+	// Published through the same `channels` list the rest of this function uses, so the
+	// label's basis carries the fact. It is neither a conflict nor a confirmation, so it
+	// rides the `unset` arm: `unset` already means "this channel contributed no verdict",
+	// and the prefix keeps it out of PROFILE_UNSET, which means something else entirely.
+	for _, key := range ramUnparseable {
+		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + key})
 	}
 
 	declaredID, profile, known := declaredSoc(read)
@@ -472,7 +695,19 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 			channels = append(channels, channel{unset: true, basis: "profile_unset:cpu.cpuCapacity"})
 		}
 	}
-	if cma, ok := cmaValue(read("memory.cmaTotal")); ok {
+	// The `if cma, ok := ...; ok` initialiser had to be split in two: the `!ok` arm needs to
+	// look at the row's status, and a switch guarded by `ok` can never see the case where the
+	// row answered and we failed to read it. Same defect, same fix, as the RAM loop above —
+	// and it has to be both, because they fail independently: measured 2026-11-27, breaking
+	// cmaTotal alone on a foreign-SoC report silenced the foreign_profile branch just as
+	// completely as breaking all three RAM fields did.
+	cma, cmaOK := cmaValue(read("memory.cmaTotal"))
+	if !cmaOK {
+		if row := lookup("memory.cmaTotal"); row.Status == "AVAILABLE" && strings.TrimSpace(row.Value) != "" {
+			channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + "memory.cmaTotal"})
+		}
+	}
+	if cmaOK {
 		switch {
 		case known && profile.cmaMiB == cma:
 			channels = append(channels, channel{confirmed: true, basis: "cma_total"})

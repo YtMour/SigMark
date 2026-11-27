@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | `device-profile.cjs` | 设备风险画像：重试、390px 布局、键盘展开、证据行、历史分母、导出 JSON、历史跳转 | 只需 `SIGMARK_QA_URL` |
 | `device-profile.cjs --archive <UUID>` | 同一页面，但对着**真实归档报告**校验：标签数与后端一致、每条证据的 key 都渲染出来 | 额外需要 `SIGMARK_QA_TOKEN` |
+| `archive-hidden-count.cjs` | 报告列表的「被隐藏份数」提示：明写回收站份数、报告行照常渲染、不出现「没有匹配报告」 | `SIGMARK_QA_URL`、`SIGMARK_QA_TOKEN`、`SIGMARK_QA_TRASHED`（期望的回收站份数，必须 >0） |
 | `device-dossier.cjs` | 设备档案：12 类参数、键盘展开、320px 与桌面宽度、仅看缺项、导出 JSON、原报告跳转、验收工作台基线、焦点回位 | 额外需要 `SIGMARK_QA_TOKEN` 与下面三个 id |
 
 `device-dossier.cjs` 的探针值（哪个值必须被「仅看缺项」藏起来、哪一行要显示 errno）是
@@ -29,6 +30,10 @@ $env:SIGMARK_QA_DOSSIER_ASSET='<资产 id>'
 $env:SIGMARK_QA_ACCEPTANCE_CURRENT='<该资产最新报告 id>'
 $env:SIGMARK_QA_ACCEPTANCE_BASELINE='<该资产上一份报告 id>'
 npm.cmd run qa
+
+# 列表的隐藏份数提示（需要一个在回收站里的报告，用 backend/scripts/qa-report-ledger.ps1 造）
+$env:SIGMARK_QA_TRASHED='1'
+node qa/archive-hidden-count.cjs
 
 # 画像页的归档模式（只读一份指定报告）
 npm.cmd run qa -- --archive <报告 id>

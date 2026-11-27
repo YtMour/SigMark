@@ -17,7 +17,7 @@ import {AcceptancePanel} from './acceptance-panel';
 import {LabPage} from './lab';
 import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
-import { caption, date, shortDate, groups, saveJson, type Report, type Page, type CoverageGroup } from './reports';
+import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, type Report, type Page, type CoverageGroup } from './reports';
 import {EmptyState,PageHead,WorkspaceNav,workspaces,type Section} from './workspace-ui';
 import './style.css';
 import './workspace-ui.css';
@@ -144,6 +144,7 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
   const [error,setError]=useState(''),[busy,setBusy]=useState(true);
   const cursor=pages[pages.length-1];
   const data=loaded?.cursor===cursor?loaded.page:undefined;
+  const hidden=data?hiddenReportsNotice(data):null;
   const refreshInterval=refreshSeconds();
   useVisiblePoll(!cursor&&!busy,async signal=>{
     const params=new URLSearchParams(filters);
@@ -197,7 +198,12 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
           date(baseline.report.capturedAtEpochMs):'入库 '+date(baseline.receivedAt)}</span>
           <button className="secondary" onClick={clearBaseline}>移除</button></div>}
         {error&&<p role="alert" className="error inset">{error}</p>}
-        {busy&&!data?<EmptyState title="正在读取报告…" loading/>:!error&&!data?.items.length?<EmptyState title="没有匹配报告">试试调整或清除上方筛选条件。</EmptyState>:null}
+        {/* 被隐藏的数量必须先说，再谈「没有匹配」：顺序反了，读者会先得出「库空了」的结论。
+            事故那天接口正是只给了空数组，所以这条提示是那次误判的直接解药。 */}
+        {hidden&&<p role="status" className="inset muted">{hidden}</p>}
+        {busy&&!data?<EmptyState title="正在读取报告…" loading/>:!error&&!data?.items.length?<EmptyState
+          title={hidden?'这一页是空的，但库里还有报告':'没有匹配报告'}>
+          {hidden?'上面的计数说明库里有数据，只是全在回收站或被当前筛选排除——不是归档为空。':'试试调整或清除上方筛选条件。'}</EmptyState>:null}
         {!!data?.items.length&&<div className="archive-columns" aria-hidden="true"><span>设备</span><span>批次</span><span>采样时间</span></div>}
         {/* Old reports may only have an intake time. Label the fallback so it is not read as capture time. */}
         <ul className="report-list" aria-busy={busy}>{data?.items.map(row=>{

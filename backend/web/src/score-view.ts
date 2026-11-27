@@ -23,6 +23,11 @@ export type ScorePayload = {
   // 原因）；attestationState 是四态枚举。两者都可能缺失（旧报告），按缺失处理。
   evidenceTierNote?: string; attestationState?: string;
   axes?: ScoreAxis[]; caps?: ScoreCap[]; undetermined?: ScoreUndetermined[];
+  // 可判定性原因码（后端 undecidedReasons）。回答「为什么这份报告没有结论」，取值是
+  // field_set_too_old / field_set_no_environment / coverage_below_floor /
+  // weights_all_zero / declaration_blind_and_undecisive。旧报告没有这个字段，按缺失
+  // 处理——不给原因，也不许编一条出来。
+  undecidedReasons?: string[];
 };
 
 export type DeductionView = { code: string; label: string; pointsText: string; keys: string[]; detail: string };
@@ -36,6 +41,7 @@ export type AxisView = {
 };
 export type CapView = { code: string; band: string; bandLabel: string; reason: string };
 export type UndeterminedView = { axis: string; axisLabel: string; keys: string[]; reason: string; reasonText: string };
+export type UndecidedReasonView = { code: string; text: string };
 export type ScoreView = {
   scored: boolean; band: Band; bandLabel: string; headline: string; tone: string;
   score: number | null; scoreText: string | null; scoreQualifier: string | null;
@@ -43,6 +49,13 @@ export type ScoreView = {
   axes: AxisView[]; ledger: LedgerRow[];
   caps: CapView[]; hasCaps: boolean; capNotice: string | null; capExplanation: string;
   undetermined: UndeterminedView[]; undeterminedLead: string; undeterminedNote: string;
+  // 可判定性原因：band=="?" 时挂在等级旁边的人话原因。旧报告（后端没有
+  // undecidedReasons）是空数组，此时界面只说「判定不足」，不编原因——「没说为什么」
+  // 和「理由是这些」是两件事。
+  undecidedReasons: UndecidedReasonView[]; undecidedReasonsLead: string;
+  // 决定性项标题。有 cap 但等级是 ? 时，cap 只是证据而不是结论（字段集闸门压过 R5），
+  // 标题必须跟着变，否则界面会一边说「已直接压到 D」一边显示「判定不足」。
+  capHeading: string;
   warnings: string[]; note: string | null;
   // 版本协商：见 scoreVersion 的注释。未知版本时 band/tone 仍然给出，但 versionWarning
   // 非空，界面必须把它显示出来，且不得用本版的颜色去染色。
@@ -70,10 +83,40 @@ export const bandOrder: Band[] = ['A', 'B', 'C', 'D', '?'];
 // coverage 低于这个门槛的轴，明确不计入总分，而不是悄悄显示一个漂亮分数。
 export const coverageFloor = 0.5;
 export const scoreQualifier = '仅用于排序';
-export const unscoredHeadline = '数据不足，未给分';
+// 等级为 ? 时的大字。它不再是一个光秃秃的问号：`?` 在中文界面里会被读成「我漏看了
+// 什么」，而这四个字说的是判定结论本身——判定不足，不是数据损坏，也不是待填。
+export const unscoredHeadline = '判定不足';
 export const unscoredNote = '本次没有读到足够的数据，所以不给分。这不等于 0 分，也不等于满分。';
+// 被闸门拦下的未给分：和「读到的数据不够」必须分开说。前者要换字段集重采（或改判定
+// 口径），后者要补采集面——混成一句话，运维会去重采一台采集完全正常的设备。
+export const unscoredGateNote = '本次没有给结论：不是读到的数据不够，而是这份报告里缺少判定需要的那条通道。这不等于 0 分，也不等于满分。';
 export const capExplanation = '决定性项不参与三条轴的平均：它单独命中，等级就直接压到 D。九条合格项平均不掉一条致命项——平均只会稀释证据，不会消除证据。';
 export const undeterminedLead = '这些通道没读到，所以本次判断不覆盖它们。';
+
+// 可判定性原因码 → 人话（后端 undecidedReasons 的五个码，枚举完整）。
+//
+// 这一层为什么必须在前端有一张表、而且必须是导出的纯函数：
+//   - 原因码是判定的一部分，界面不能把 `field_set_too_old` 原样端给运维看；
+//   - 但也不能让面板自己再写一套解释（那就会有两套真相），所以只有这一张表，
+//     score-panel.tsx 只负责把它画出来；
+//   - 纯函数、可单测：node:test 直接 import 这个 .ts 跑断言，不需要浏览器。
+//
+// 分成「我们没看」和「读了但不够」两族，因为修法完全不同：
+//   field_set_too_old / field_set_no_environment → 字段集里没有那条通道，换字段集重采；
+//   coverage_below_floor / weights_all_zero / declaration_blind_and_undecisive → 读了，
+//   但证据不够平均出一个数，要补采集面，不是换字段集。
+export const undecidedReasonLabels: Record<string, string> = {
+  field_set_too_old: '报告字段集过旧：没有决定设备身份的硬件通道（cpu.cpuCapacity / memory.cmaTotal，字段集 24 起才有），所以不出结论。修法是用新字段集重采，补不了别的。',
+  field_set_no_environment: '报告字段集没有环境通道（system.bootQemu 自字段集 26 起才有），环境维度本次未判；分数仍按已读到的事实给出。',
+  coverage_below_floor: '覆盖率低于判定下限：读到的证据不够平均出一个数。',
+  weights_all_zero: '三条轴一条都没进入加权平均，没有可平均的东西。',
+  declaration_blind_and_undecisive: '声明轴几乎没读到，而且没有任何决定性项兜底——没人看过的画面不能出版一个舒服的结论。',
+};
+export const undecidedReasonsLead = '这份报告没有结论，原因如下：';
+
+// 不认识的码原样透出（与 reasonLabels 的兜底约定一致）：猜含义比留白更危险。
+export const undecidedReasonText = (code: string): string =>
+  undecidedReasonLabels[code] ?? (code || '未记录原因');
 
 // 证据层级的中文说明。键是后端 evidenceTier 的取值，只写「这一层意味着什么」，
 // 不写分数、不写建议——层级不是分数，不该被读成「可信度百分比」。
@@ -145,7 +188,7 @@ export const attestationStateLabels: Record<string, string> = {
 //   而旧前端若继续用 /7 的 cap 清单解释新报告，会把「已经压到 D」读成「只有 30 分疑点」。
 //   触发集合不含 ram_dispersion（诚实设备大量命中）与 cpu_capacity_mismatch（缺同 SoC 异 OEM
 //   实测样本），这两条排除正是它不会误伤诚实设备的原因。
-export const scoreVersion = 'sigmark-score/8';
+export const scoreVersion = 'sigmark-score/9';
 export const versionMismatchNote = (version: string) =>
   '这份打分来自 ' + version + '，当前界面只认得 ' + scoreVersion +
   '。等级和数字仍按后端原样显示，但颜色已停用——判定规则可能变了，不该用旧阈值给它上色。';
@@ -159,6 +202,10 @@ export const undeterminedNote = '没读到不等于正常：这里列的是判�
 //     这几个的修法都是补登记表或补解析器，不是重采设备，所以文案要说得出来。
 // 不认识的 reason 原样透出是安全的兜底（不猜含义）——所以这张表不必枚举穷尽，宁缺勿猜。
 const reasonLabels: Record<string, string> = {
+  // 闸门原因码也会出现在 undetermined[].reason 里（环境缺口就是一条）。同一个码在
+  // 两处必须是同一句话，所以直接指向上面那张表，而不是再抄一遍文案。
+  field_set_too_old: undecidedReasonLabels.field_set_too_old,
+  field_set_no_environment: undecidedReasonLabels.field_set_no_environment,
   UNAVAILABLE: '采样时未取得读数',
   RESTRICTED: '系统限制读取',
   NOT_ARCHIVED: '这份报告未保存该字段',
@@ -283,12 +330,25 @@ export function scoreView(payload: ScorePayload | null | undefined): ScoreView |
   const backendTierNote = typeof payload.evidenceTierNote === 'string' ? payload.evidenceTierNote.trim() : '';
   const attestationState = typeof payload.attestationState === 'string' ? payload.attestationState : '';
 
+  // 可判定性原因。顺序照后端给的原样，不在这里重排：两份同样的报告必须给出同样的
+  // 原因序列，排序属于后端契约（见 score.go 的 undecided 注释）。
+  const undecidedReasons: UndecidedReasonView[] = strings(payload.undecidedReasons)
+    .map(code => ({ code, text: undecidedReasonText(code) }));
+  // 闸门拦下的未给分，和「数据不够」的未给分，文案必须不同：修法不一样。
+  const gateBlocked = undecidedReasons.some(reason =>
+    reason.code === 'field_set_too_old' || reason.code === 'field_set_no_environment');
+
   return {
     scored,
     band,
     bandLabel,
-    // band=="?" 时大字显示「数据不足，未给分」，绝不出现 0 或 100。
-    headline: scored ? bandLabel : unscoredHeadline,
+    // band=="?" 时大字就是「判定不足」，绝不出现 0 或 100。
+    //
+    // 这里判的是 band，不是 scored。过去判 scored：一份 band=D、value=null 的报告
+    // （决定性项命中但覆盖率不够出版分数）会在大字上写「数据不足，未给分」，明明
+    // 后端已经给出了 D 这个结论。结论和数字是两件事——没有数字不等于没有结论，
+    // 所以大字跟 band 走，数字缺失由 tag 和下面的说明讲。
+    headline: band === '?' ? unscoredHeadline : bandLabel,
     // 版本不认识就不上色：颜色是「我们按当前阈值认为它属于哪一档」的判断，
     // 阈值可能已经变了，硬染就是用一个过期结论去覆盖一个更新的事实。
     tone: versionSupported ? bandTones[band] : bandTones['?'],
@@ -305,15 +365,25 @@ export function scoreView(payload: ScorePayload | null | undefined): ScoreView |
     ledger,
     caps,
     hasCaps: caps.length > 0,
+    // 有 cap 但等级是 ?：cap 仍在，只是不再被读成结论。这句话的形状由后端决定
+    // （闸门优先于 R5），界面不能自己把 ? 改回 D，也不能把 cap 藏起来。
+    capHeading: caps.length && band === '?'
+      ? '决定性项命中，但本轮不出版等级'
+      : '决定性项命中：等级已直接压到 D',
     capNotice: caps.length
-      ? '决定性项命中 ' + caps.length + ' 条：这一条不参与平均，直接把等级压到 D。'
+      ? (band === '?'
+        ? '决定性项命中 ' + caps.length + ' 条：它们仍是证据，但这份报告不足以让它们成为结论。'
+        : '决定性项命中 ' + caps.length + ' 条：这一条不参与平均，直接把等级压到 D。')
       : null,
     capExplanation,
     undetermined,
     undeterminedLead,
     undeterminedNote,
+    undecidedReasons,
+    undecidedReasonsLead,
     warnings: caps.map(cap => cap.code).filter(Boolean),
-    note: scored ? null : unscoredNote,
+    // 未给分的说明也分两种：闸门拦下的（缺通道）不能用「没读到足够的数据」来解释。
+    note: scored ? null : (gateBlocked ? unscoredGateNote : unscoredNote),
     version: version || '（未标注版本）',
     versionSupported,
     versionWarning,

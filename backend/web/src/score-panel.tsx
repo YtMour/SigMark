@@ -48,8 +48,12 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
           「没记录」不是「仅自述」，把前者画成后者等于替设备补了一句我们没做过的判断。 */}
       {view.hasEvidenceTier&&<div className="score-tier" role="note" data-evidence-tier={view.evidenceTier}>
         <h3>证据层级 · {view.evidenceTierLabel||view.evidenceTier}</h3>
+        {/* 状态行回答「查到哪一步了」：没提交链、提交了但验签失败、验签通过但没绑定、
+            验签通过并绑定。这四种在运维眼里是四件不同的事，不能压成一句「层级低」。 */}
+        {view.hasAttestationState&&<p className="score-tier-state" data-attestation-state={view.attestationState}>
+          {view.attestationStateText}</p>}
         {view.evidenceTierNote&&<p>{view.evidenceTierNote}</p>}
-        <p className="muted">层级只说这些结论从哪来，不改上面的等级和颜色，也不进排序。</p>
+        <p className="muted">层级只说这些结论从哪来，不改上面的等级和颜色，也不进排序。同一台设备前后两次层级不同，说明的是证据查到了哪一步，不是设备变好或变坏。</p>
       </div>}
       {view.note&&<p className="score-note">{view.note}</p>}
       <ul className="score-axes" aria-label="打分轴">

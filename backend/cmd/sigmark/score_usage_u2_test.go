@@ -214,12 +214,16 @@ func TestScoreUsageU2UnmappedSdkIsNamedNotAssumed(t *testing.T) {
 // on every bump would be noise; what matters is that changing the literal is a deliberate
 // act that shows up in review next to the rule change that forced it.
 func TestScoreVersionTracksVerdictChanges(t *testing.T) {
-	if scoreVersion != "sigmark-score/6" {
-		t.Fatalf("scoreVersion = %q, want sigmark-score/6: three new rules landed and each "+
-			"moves a report across the A/B boundary on its own — DECLARATION_TIMELINE_INVERSION "+
-			"(5, declaration), FIRMWARE_READ_DENIED (10, behavior) and SOC_FREQ_TABLE_MISMATCH "+
-			"(12, declaration). R11 is why a small weight still matters: any deduction costs the "+
-			"top band, so the band delta is large while the published delta is not", scoreVersion)
+	if scoreVersion != "sigmark-score/7" {
+		t.Fatalf("scoreVersion = %q, want sigmark-score/7: /6 was the three band-moving rules "+
+			"(DECLARATION_TIMELINE_INVERSION 5, FIRMWARE_READ_DENIED 10, SOC_FREQ_TABLE_MISMATCH 12), "+
+			"but /7 is a different kind of change and is the reason this test exists in its current "+
+			"form: the band arithmetic did not move at all, yet every report in the library changed "+
+			"tier, because evidenceTier stopped reading a phrase out of the device's own summary and "+
+			"started requiring a chain the server verified. A version that only tracks band deltas "+
+			"would have left this at /6 and let two reports claim ATTESTED on the strength of a "+
+			"sentence. Verdict changes include changes to what a report is allowed to claim, not "+
+			"just to what it scores", scoreVersion)
 	}
 	values, statuses := pixel6Evidence()
 	score := scoreDevice(values, statuses)

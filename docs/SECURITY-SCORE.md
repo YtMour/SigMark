@@ -244,6 +244,20 @@
 
 **四条互相全部互斥**（`markerHit` 逐级传递）：一台设备同时命中多条也只扣 35 分，不是 140 分。这是 R2「一因一果」，不是省分——它们回答的是同一个问题「这是不是虚拟化环境」，只是问的地方不同。**顺序按对手成本排**：属性类先说话，内核类最后说话；越往后命中，对手付出的代价越高。见 §6.1 的阶梯表。
 
+**这四条通道「读到了但判据读不懂」时留下命名缺口（2026-11-27 补，比任何一条扣分都重要）**：上表的四条全部由 `parameters` 直读、**绕过画像标签**，而画像标签有 R4 兜底（非 `AVAILABLE` 自动落 `undetermined`），直读没有。于是曾经出现过这样一个形状：
+
+| 通道 | 读不懂的形态 | 修复前的输出 |
+| --- | --- | --- |
+| `STRUCTURAL_VIRTUAL_EVIDENCE` | `cpu.cpuInfo` / `system.boardPlatform` 为 `RESTRICTED` 或 `UNAVAILABLE` | 通道沉默，行为轴与「读了且一致」**逐字节相同** |
+| `QEMU_BOOT_FLAG` | `system.bootQemu` 存在但值为 `"0"` 或 `"true"`（App 端白名单外） | 通道沉默，同上 |
+
+两条都已补 `undetermined`（`structuralChannelGaps` / `qemuBootFlagGaps`，[score.go:1950](../backend/cmd/sigmark/score.go#L1950)），**不扣分、不加 cap**，只把沉默变成可见。新增两个记账码：
+
+- `QEMU_FLAG_ZERO`：属性存在但值为 0。真机上该属性通常根本不存在（库里 14 份真机全是 `UNAVAILABLE`，带值的采集全部来自模拟器会话），所以「存在」本身就是偏离。
+- `UNRECOGNISED_BOOT_FLAG`：取值不是 AOSP 会写的 `"1"`。App 端 `DeviceCollectors.kt` 的白名单只放行 `[01]`，其余强制成空读数，所以这个状态只可能来自改过的客户端或伪造的报告——**服务端必须自己判断，不能信客户端的过滤**。
+
+边界照旧：**行根本不存在**（旧报告没这个字段）保持静默，因为「没问过」不是「问了被拒」。61 份真实语料重放实测：新增缺口只落在 7 份上（全是缺 `cpu.cpuInfo` 或 `system.bootQemu` 的旧字段集采集），**`(value, band, coverage, evidenceTier)` 四元组逐份不变**。
+
 
 **`identity_conflict` 必须按冲突对分流，不能整条标签一刀切**：`appIdentityPairs` 有三对（model / device / SKU），代码必须看**是哪一对**不一致。早先的实现对任何 `hit` 都发 `IDENTITY_APP_UID 25` + 决定性 cap，结果把一条 SKU 分裂升级成 D —— 而 Pixel 6 上 shell 与 app uid 报不同 SKU 是**已记录的真实行为**（§6.3 专门论证 SKU 不作决定性）。`TestScoreSkuOnlyIdentityIsNotDecisive` 锁住这一点：SKU-only → `IDENTITY_SKU` 15 分、无 cap。
 

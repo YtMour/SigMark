@@ -225,22 +225,27 @@
 | `BOOT_COUNT`、媒体性能等级 | 候选新字段，价值中等 | 先验可读性，不急着加 |
 | root 观察通道 | 只在明确需要策略正文/其他应用数据时才有意义 | 保持 opt-in 外部文件，不并入 App |
 
+
+
 结论：字段与规则的主要链路已经闭环，接下来优先做仓库级统计与真机补样，而不是继续加字段。
-## 设备信息库（2026-11-27 设计定稿，未开工）
+
+## 设备信息库（设计定稿 2026-11-27；批次 A 已开工 2026-11-28）
 
 路线从「单机打分」转向「设备信息库」：检测已经成立（本地 61 份语料离线复算：28 份伪装判 D 22 份、23 份虚拟化全 D、10 份真机零 cap），所以接下来的交付物是**来源、目录、环境维度**，不是新判定规则。
 
-设计全文见 [设备信息库设计与实施批次](DEVICE-LIBRARY.md)。要点：
+设计全文见 [设备信息库设计与实施批次](DEVICE-LIBRARY.md)，公开资料核对见 [设备规格参考](DEVICE-REFERENCES.md)。要点：
 
-| 项 | 定稿 |
-| --- | --- |
-| 主键 | 三层：sset（一次安装）/ identity（声明）/ cluster（硬件簇，真主键） |
-| 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 |
-| 闸门 | ieldSetVersion<24 不出结论；<26 不判环境；coverage<0.30 不给数值分数 |
-| 分数 | 不落库，展示时按当前规则复算，不可复算显示「无法复算」 |
-| 双轴 | uthenticity（consistent/contradictory/unknown）× evidence，and 保留兼容 |
-| 版本 | score → /9、eleaseContractVersion → 2，ieldSet 不动 |
-| 分页 | 每页 30/50/100（默认 50，上限 200）+ cursor + 「第 X–Y / 共 N」 |
-| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，其余 54 份不删） |
+| 项 | 定稿 | 状态 |
+| --- | --- | --- |
+| 主键 | 三层：asset（一次安装）/ identity（声明）/ cluster（硬件簇，真主键） | L1/L2 已存在；L3/L4 待建 |
+| 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 | 待建 |
+| 闸门 | fieldSetVersion<24 不出结论；<26 不判环境；coverage<0.30 不给数值分数 | 待做 |
+| 分数 | 不落库，展示时按当前规则复算，不可复算显示「无法复算」 | 已是每请求复算 |
+| 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 待做 |
+| 版本 | score → /9、releaseContractVersion → 2，fieldSet 不动 | 待做（profile 已先行 /10） |
+| 分页 | 每页 30/50/100（默认 50，上限 200）+ cursor + 「第 X–Y / 共 N」 | 已上线（2026-11-28） |
+| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，其余 54 份不删） | A 进行中 |
 
-阻塞项：Docker 引擎当前无法启动，线上回归与资产级归属核对未做；真机样本由需求方手动采集上传。
+2026-11-28 实测进度：线上 49 份报告 / 9 个 asset（1 台伪装机 41 份身份 + 8 台真机）；sigmark-profile/10 修掉 3 台真机误判 D、补登 6 颗实测 SoC；后台分页上线（实测第 1 页 1–20、第 2 页 21–40、第 3 页 41–49）。
+
+阻塞项：Docker 引擎已可用，/readyz = ready，线上回归已做。剩余阻塞只有真机样本——同 SoC 第二台到位才能关掉 capacities/cmaMiB 缺口。

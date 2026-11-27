@@ -52,8 +52,8 @@ func TestDeviceProfileLabelOrderAndVersion(t *testing.T) {
 		"identity_conflict",
 		"hardware_declaration_conflict",
 	}
-	if profileVersion != "sigmark-profile/9" {
-		t.Fatalf("profileVersion = %q, want sigmark-profile/9", profileVersion)
+	if profileVersion != "sigmark-profile/10" {
+		t.Fatalf("profileVersion = %q, want sigmark-profile/10", profileVersion)
 	}
 	if profileLimit != 50 || profileDays != 30 {
 		t.Fatalf("history window changed: limit=%d days=%d", profileLimit, profileDays)

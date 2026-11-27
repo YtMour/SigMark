@@ -6,7 +6,30 @@ export type CoverageGroup = {group:string;available:number;restricted:number;una
 export type IdentityReview = {reportId:string; capturedAtEpochMs:number; observedAtEpochMs:number; compared:number; different:number;
   pairs:{key:string; app:string|null; shell:string|null; state:'matching'|'different'|'missing'}[]};
 export type Report = Row & {assetId?:string;identityReview?:IdentityReview;report:{capturedAtEpochMs:number;feedback?:string;metrics:Metric[];parameters?:Parameter[];coverage?:CoverageGroup[]}};
-export type Page = {items:Row[];nextCursor:string};
+// `active` / `trashed` are counts over the same batch+facet scope as `items`, but without the
+// view filter. They exist because an empty `items` used to be all a caller got: on 2026-11-27
+// every report in the library was soft-deleted, the endpoint answered `{"items":[],...}`, and
+// that was indistinguishable from an empty library. The backend now always sends both.
+export type Page = {items:Row[];nextCursor:string;active:number;trashed:number};
+
+// hiddenReportsNotice turns those two counts into the one sentence a reader needs.
+//
+// The three shapes it separates are the three that used to look identical:
+//   - nothing hidden            → no notice at all (silence is the honest answer)
+//   - some hidden, page nonempty→ a quiet note under the count
+//   - nothing visible, all hidden → the incident. It must not read as "no data".
+// A page that is empty only because of paging or filters gets the third sentence, which names
+// both numbers so the reader can tell "not on this page" from "not in the archive".
+export function hiddenReportsNotice(page:{items:unknown[];active?:number;trashed?:number}):string|null{
+  const {active,trashed}=page;
+  // An older server without the two fields: say nothing rather than invent a count. This is the
+  // one place where silence is correct, because guessing would be worse than the old behaviour.
+  if(typeof active!=='number'||typeof trashed!=='number')return null;
+  if(trashed<=0)return null;
+  if(active<=0)return `库里 ${trashed} 份报告全部在回收站，一份可见的都没有——这不是「没有数据」。`;
+  if(page.items.length===0)return `本页为空：当前筛选下有 ${active} 份可见报告（不在这一页），另有 ${trashed} 份在回收站。`;
+  return `另有 ${trashed} 份报告在回收站，列表默认不显示。`;
+}
 export type Summary = {total:number;status:Record<string,number>;network:Record<string,number>};
 export const groups:Record<string,string>={system:'系统与固件',cpu:'内核与 CPU',memory:'内存与存储',display:'屏幕与显示',battery:'电池',sensors:'传感器',network:'Wi-Fi 与网络',cellular:'移动网络',runtime:'系统能力与运行时',media:'相机、音频与外设',environment:'安全与环境线索',app:'应用与权限'};
 const labels:Record<string,string>={AVAILABLE:'可用',RESTRICTED:'受限',UNAVAILABLE:'暂无数据',ERROR:'读取异常',wifi:'Wi-Fi',cellular:'移动网络',ethernet:'以太网',vpn:'VPN',none:'离线',unknown:'未知',other:'其他',

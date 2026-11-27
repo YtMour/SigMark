@@ -179,7 +179,7 @@ T3 说明一件必须记下来的事：
 
 按性价比排序，全部有实测支撑：
 
-1. **让「画像谁也不是」不再轻判**（T3：80/B 应该是 D 或 `?`）。这是本轮唯一的**判定降级**发现，优先级最高。
+1. ~~**让「画像谁也不是」不再轻判**（T3：80/B 应该是 D 或 `?`）。这是本轮唯一的**判定降级**发现，优先级最高。~~ → **已修（`sigmark-score/8`）**：新增决定性 cap `DECISIVE_PROFILE_UNMATCHED`，触发条件是声明 SoC 已登记且 `basis` 里身份级通道（`cpu_core_set` / `gpu_family`）判冲突。T3 形态现在判 **D**，全库 61 份里改判 6 份、全部 B→D、诚实零售机零改动。设计与实测见 [../score/conflict-decisive-design.md](../score/conflict-decisive-design.md)。**T5（连 `cpuinfo` 的 MIDR 一起伪造，95/B）仍未关闭**，它需要一条内核层但非 cpuinfo 的交叉证据。
 2. **`SELF_REPORTED` 必须有 gap，且 gap 要指名真正缺的字段。** 本轮已修：gap 原本写 `environment.keyProtection → NOT_ARCHIVED`，而同一份报告里那行是 `AVAILABLE=TEE`——文档自证矛盾。现在指向 `environment.attestationChain`，由 `TestAttestationGapNamesTheFieldThatIsActuallyMissing` 钉住。
 3. **列表接口要报「被隐藏了多少」**。报告库整批软删时接口返回空数组，调用方分不清「库空了」和「全被删了」，见 [`../report-library-trash-incident.md`](../report-library-trash-incident.md)。
 

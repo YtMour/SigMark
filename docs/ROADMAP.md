@@ -239,13 +239,13 @@
 | --- | --- | --- |
 | 主键 | 三层：asset（一次安装）/ identity（声明）/ cluster（硬件簇，真主键） | 三层都有；cluster 已落库（8 簇 / 21 缺口） |
 | 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 | 样本层已分（real/forge/unknown）；画像层待做 |
-| 闸门 | fieldSetVersion<24 不出结论；<26 不判环境；coverage<0.30 不给数值分数 | 待做 |
+| 闸门 | fieldSetVersion<24 不出结论；<26 不判环境；覆盖率低于下限不给数值分数 | 已上线（2026-11-28，score/9）。实测下限是代码里既有的 **0.5**，不是本文档原先写的 0.30——0.30 只是草稿，从未实现；线上 50 份报告最低覆盖率 0.67，两个值都不构成约束。文档改记 0.5，不留第二个未实现的门槛 |
 | 分数 | 不落库，展示时按当前规则复算，不可复算显示「无法复算」 | 已是每请求复算 |
-| 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 待做 |
-| 版本 | score → /9、releaseContractVersion → 2，fieldSet 不动 | 待做（profile 已先行 /10） |
+| 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 证据层级（evidenceTier）已存在；authenticity 轴待做 |
+| 版本 | score → /9；fieldSet 不动 | score 已升 /9（2026-11-28）；**releaseContractVersion 保持 1**——它只管 `/readyz` 的 release 块形状，这次形状没变。原先「→ 2」的计划是基于误解，撤销 |
 | 分页 | 每页 30/50/100（默认 50，上限 200）+ cursor + 「第 X–Y / 共 N」 | 已上线（2026-11-28） |
-| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，其余 54 份不删） | A 部分上线；B 数据层表已建，界面未完 |
+| 批次 | A 判定层 → B 数据层 → C 数据处置（先归档再 trash 7 份误导样本，不 purge） | A 段闸门 + 可判定性已上线；B 段设备库页面已上线、缺口双向验证已过；A 段剩双轴 authenticity，C 段未开工 |
 
-2026-11-28 实测进度：线上 49 份报告 / 9 个 asset（1 台伪装机 41 份身份 + 8 台真机）；sigmark-profile/10 修掉 3 台真机误判 D、补登 6 颗实测 SoC；后台分页上线（实测第 1 页 1–20、第 2 页 21–40、第 3 页 41–49）。
+2026-11-28 晚实测进度：线上 **50 份**报告（MI 8 采了第二次，同一 asset）→ 8 簇 / 9 条机型期望值 / **16 条缺口**，`model_repeat` 已被真实采样关闭一次；字段集闸门与可判定性上线，`scoreVersion → /9`（50 份 band 与 value 全部未动）。此前 2026-11-28 实测进度：线上 49 份报告 / 9 个 asset（1 台伪装机 41 份身份 + 8 台真机）；sigmark-profile/10 修掉 3 台真机误判 D、补登 6 颗实测 SoC；后台分页上线（实测第 1 页 1–20、第 2 页 21–40、第 3 页 41–49）。
 
 阻塞项：Docker 引擎已可用，/readyz = ready，线上回归已做。剩余阻塞只有真机样本——同 SoC 第二台到位才能关掉 capacities/cmaMiB 缺口。

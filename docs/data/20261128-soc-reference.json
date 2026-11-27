@@ -1,0 +1,266 @@
+{
+  "schema": "sigmark-soc-reference/1",
+  "generatedAt": "2026-11-28",
+  "provenance": {
+    "method": "web_search",
+    "pagesOpened": false,
+    "note": "检索结果摘要整理，未逐页打开正文核对；每条 sources 来自检索结果条目。凡与本仓库实测冲突的，以实测为准。",
+    "usedFor": "交叉核对 socProfiles 的核集与营销名；不用于生成 capacities / cmaMiB。"
+  },
+  "socs": [
+    {
+      "id": "gs101",
+      "vendor": "Google（Samsung 代工）",
+      "name": "Google Tensor G1",
+      "cpu": "2×Cortex-X1 @2.80GHz + 2×Cortex-A76 @2.25GHz + 4×Cortex-A55 @1.80GHz",
+      "parts": "0xd44×2 / 0xd0b×2 / 0xd05×4",
+      "gpu": "Mali-G78 MP20",
+      "node": "Samsung 5nm",
+      "year": 2021,
+      "devices": ["Pixel 6", "Pixel 6 Pro", "Pixel 6a"],
+      "notes": "MIDR 与实测一致。capacities 160/498/1024 与 CmaTotal 652 MiB 来自真机实测，不是公开资料。",
+      "sources": ["https://www.fonearena.com/blog/350642/google-tensor-soc-features.html"]
+    },
+    {
+      "id": "mt6833",
+      "vendor": "MediaTek",
+      "name": "Dimensity 700（同族：Dimensity 6080）",
+      "cpu": "2×Cortex-A76 @2.2GHz + 6×Cortex-A55 @2.0GHz",
+      "parts": "0xd0b×2 / 0xd05×6",
+      "gpu": "Mali-G57 MC2",
+      "node": "TSMC 7nm",
+      "year": 2020,
+      "devices": ["Redmi Note 10 5G", "Redmi Note 13 5G（Dimensity 6080）", "Poco M3 Pro 5G"],
+      "notes": "Dimensity 6080 与 700 核结构相同，仅频率略升；Redmi Note 13 5G（2312DRAABC）实测 0xd05×6 / 0xd0b×2 与之吻合。",
+      "sources": ["https://www.androidauthority.com/mediatek-dimensity-700-1175887/"]
+    },
+    {
+      "id": "sm4450",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 4 Gen 2",
+      "cpu": "2×Cortex-A78 @2.2GHz + 6×Cortex-A55 @1.95GHz",
+      "parts": "0xd41×2 / 0xd05×6",
+      "gpu": "Adreno 613",
+      "node": "Samsung 4nm",
+      "year": 2023,
+      "devices": ["Redmi Note 12R", "Redmi 12 5G", "Poco M6 Pro 5G"],
+      "notes": "实测 0xd05×6 / 0xd41×2 与公开规格一致。",
+      "sources": ["https://www.notebookcheck.net/Qualcomm-Snapdragon-4-Gen-2-Processor-Benchmarks-and-Specs.855454.0.html"]
+    },
+    {
+      "id": "sm8350",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 888",
+      "cpu": "1×Cortex-X1 @2.84GHz + 3×Cortex-A78 @2.42GHz + 4×Cortex-A55 @1.80GHz",
+      "parts": "0xd44×1 / 0xd41×3 / 0xd05×4",
+      "gpu": "Adreno 660",
+      "node": "Samsung 5nm",
+      "year": 2020,
+      "devices": ["Xiaomi 11（M2011K2C）", "Galaxy S21", "OnePlus 9"],
+      "notes": "实测核集与公开规格逐个吻合。",
+      "sources": ["https://www.anandtech.com/show/16271/qualcomm-snapdragon-888-deep-dive"]
+    },
+    {
+      "id": "sm8475",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 8+ Gen 1",
+      "cpu": "1×Cortex-X2 @3.2GHz + 3×Cortex-A710 @2.75GHz + 4×Cortex-A510 @2.0GHz",
+      "parts": "0xd48×1 / 0xd47×3 / 0xd46×4",
+      "gpu": "Adreno 730（高频版）",
+      "node": "TSMC 4nm",
+      "year": 2022,
+      "devices": ["Xiaomi 12S Pro（2206122SC）", "Xiaomi 12S Ultra", "OnePlus 10T"],
+      "notes": "与 SM8450 核组合完全相同，只能靠频率/工艺/型号串区分。",
+      "sources": ["https://www.fonearena.com/blog/364642/qualcomm-snapdragon-8-plus-gen-1-specifications.html"]
+    },
+    {
+      "id": "sdm710",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 710（同平台：Snapdragon 712）",
+      "cpu": "2×Cortex-A75 @2.2GHz + 6×Cortex-A55 @1.7GHz",
+      "parts": "0x802×2 / 0x803×6",
+      "gpu": "Adreno 616",
+      "node": "Samsung 10nm LPP",
+      "year": 2018,
+      "devices": ["Xiaomi Mi 8 SE", "Realme 3 Pro", "Xiaomi Mi 9 SE（骁龙 712，同平台）"],
+      "notes": "0x802/0x803 是 Qualcomm 自定 part 号，与 sdm845 完全相同；只能靠核数（2+6 vs 4+4）区分。Mi 9 SE 用骁龙 712，是 sdm710 的提频版，ro.board.platform 仍报 sdm710。",
+      "sources": ["https://en.wikichip.org/wiki/qualcomm/snapdragon_700/710"]
+    },
+    {
+      "id": "sdm660",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 660",
+      "cpu": "4×Cortex-A73 @2.2GHz + 4×Cortex-A53 @1.8GHz",
+      "parts": "0x800×4 / 0x801×4",
+      "gpu": "Adreno 512",
+      "node": "Samsung 14nm LPP",
+      "year": 2017,
+      "devices": ["vivo X21 / X21A", "Xiaomi Mi 8 Lite", "Nokia 7 Plus"],
+      "notes": "Kryo 260，part 号为 Qualcomm 自定义编号。",
+      "sources": ["https://en.wikichip.org/wiki/qualcomm/snapdragon_600/660"]
+    },
+    {
+      "id": "sdm845",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 845",
+      "cpu": "4×Cortex-A75 @2.8GHz + 4×Cortex-A55 @1.7GHz",
+      "parts": "0x802×4 / 0x803×4",
+      "gpu": "Adreno 630",
+      "node": "Samsung 10nm LPP",
+      "year": 2018,
+      "devices": ["Xiaomi Mi 8", "Pixel 3", "OnePlus 6"],
+      "notes": "与 sdm710 共享 part 号集合，唯一差别是核数。",
+      "sources": ["https://www.anandtech.com/show/12114/qualcomm-announces-snapdragon-845-soc"]
+    },
+    {
+      "id": "sm8550",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 8 Gen 2",
+      "cpu": "1×Cortex-X3 @3.2GHz + 2×Cortex-A715 @2.8GHz + 2×Cortex-A710 @2.8GHz + 3×Cortex-A510 @2.0GHz",
+      "parts": "0xd4e×1 / 0xd4d×2 / 0xd47×2 / 0xd46×3",
+      "gpu": "Adreno 740",
+      "node": "TSMC 4nm",
+      "year": 2022,
+      "devices": ["Galaxy S23", "Xiaomi 13", "OnePlus 11"],
+      "notes": "1+2+2+3，不是 3×A715 + 4×A510。登记表原先把 mt6985 的三 part 集合照抄过来，2026-11-28 按此改正；否则任何真 8 Gen 2 都会因「多出一个 part」被判冲突。",
+      "sources": ["https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Gen-2-Processor-Benchmarks-and-Specs.670032.0.html"]
+    },
+    {
+      "id": "mt6985",
+      "vendor": "MediaTek",
+      "name": "Dimensity 9200+",
+      "cpu": "1×Cortex-X3 @3.35GHz + 3×Cortex-A715 @2.85GHz + 4×Cortex-A510 @2.0GHz",
+      "parts": "0xd4e×1 / 0xd4d×3 / 0xd46×4",
+      "gpu": "Immortalis-G715 MC11",
+      "node": "TSMC 4nm",
+      "year": 2023,
+      "devices": ["iQOO Neo 8 Pro", "Redmi K60 Ultra", "vivo X90s"],
+      "notes": "与实测一致。",
+      "sources": ["https://www.fonearena.com/blog/392984/mediatek-dimensity-9200-plus-specifications.html"]
+    },
+    {
+      "id": "sm8650",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 8 Gen 3",
+      "cpu": "1×Cortex-X4 @3.3GHz + 3×Cortex-A720 @3.15GHz + 2×Cortex-A720 @2.96GHz + 2×Cortex-A520 @2.27GHz",
+      "parts": "未实测（应为 X4 + A720 + A520 三类 part）",
+      "gpu": "Adreno 750",
+      "node": "TSMC 4nm",
+      "year": 2023,
+      "devices": ["Galaxy S24 Ultra", "Xiaomi 14", "OnePlus 12"],
+      "notes": "1+5+2 结构。2026-11-28 的伪装语料里有 11 份声明 SM8650、实测却是 Tensor 核集，所以登记它不影响判定；但该 SoC 自身仍未登记。",
+      "sources": ["https://zh.wikipedia.org/wiki/高通驍龍元件列表"]
+    },
+    {
+      "id": "sm8635",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 8s Gen 3",
+      "cpu": "1×Cortex-X4 @3.0GHz + 4×Cortex-A720 @2.8GHz + 3×Cortex-A520 @2.0GHz",
+      "parts": "未实测",
+      "gpu": "Adreno 735",
+      "node": "TSMC 4nm",
+      "year": 2024,
+      "devices": ["Redmi Turbo 3", "Poco F6", "iQOO Z9 Turbo"],
+      "notes": "未登记。",
+      "sources": ["https://www.fonearena.com/blog/419425/qualcomm-snapdragon-8s-gen-3-features.html"]
+    },
+    {
+      "id": "mt6878",
+      "vendor": "MediaTek",
+      "name": "Dimensity 7200",
+      "cpu": "2×Cortex-A715 @2.8GHz + 6×Cortex-A510 @2.0GHz",
+      "parts": "未实测",
+      "gpu": "Mali-G610 MC4",
+      "node": "TSMC 4nm",
+      "year": 2023,
+      "devices": ["vivo V27 5G"],
+      "notes": "未登记。语料里 1 份声明 Dimensity 7200、实测 Tensor 核集。",
+      "sources": ["https://www.mediatek.com/products/smartphones/mediatek-dimensity-7200"]
+    },
+    {
+      "id": "mt6989",
+      "vendor": "MediaTek",
+      "name": "Dimensity 9300",
+      "cpu": "1×Cortex-X4 @3.25GHz + 3×Cortex-X4 @2.85GHz + 4×Cortex-A720 @2.0GHz",
+      "parts": "未实测",
+      "gpu": "Immortalis-G720 MC12",
+      "node": "TSMC 4nm",
+      "year": 2023,
+      "devices": ["vivo X100", "iQOO Neo9 Pro", "Oppo Find X7"],
+      "notes": "未登记。全大核 4×X4 + 4×A720，无小核。",
+      "sources": ["https://www.mediatek.com/products/smartphones/mediatek-dimensity-9300"]
+    },
+    {
+      "id": "sm7250",
+      "vendor": "Qualcomm",
+      "name": "Snapdragon 765G",
+      "cpu": "1×Cortex-A76 @2.4GHz + 1×Cortex-A76 @2.2GHz + 6×Cortex-A55 @1.8GHz",
+      "parts": "未实测",
+      "gpu": "Adreno 620",
+      "node": "Samsung 7nm EUV",
+      "year": 2019,
+      "devices": ["Redmi K30 5G", "Oppo Reno 3 Pro 5G", "Nokia 8.3 5G"],
+      "notes": "未登记。1+1+6 结构。",
+      "sources": ["https://www.notebookcheck.net/Qualcomm-Snapdragon-765-765G-tech-specs-reveal-big-gains-for-upper-mid-range-users-with-integrated-X52-5G-modem-and-improved-imaging-gaming-and-AI-capabilities.445475.0.html"]
+    },
+    {
+      "id": "gs201",
+      "vendor": "Google（Samsung 代工）",
+      "name": "Google Tensor G2",
+      "cpu": "2×Cortex-X1 @2.85GHz + 2×Cortex-A78 @2.35GHz + 4×Cortex-A55 @1.80GHz",
+      "parts": "应为 0xd44×2 / 0xd41×2 / 0xd05×4（未实测）",
+      "gpu": "Mali-G710 MP7",
+      "node": "Samsung 5nm",
+      "year": 2022,
+      "devices": ["Pixel 7", "Pixel 7 Pro", "Pixel 7a"],
+      "notes": "未登记。语料里 2 份声明 GS201、实测 Tensor G1 核集（伪装）。",
+      "sources": ["https://www.fonearena.com/blog/376105/google-tensor-g2-pixel-7-series.html"]
+    },
+    {
+      "id": "s5e8845",
+      "vendor": "Samsung",
+      "name": "Exynos 1480",
+      "cpu": "4×Cortex-A78 @2.75GHz + 4×Cortex-A55 @2.0GHz",
+      "parts": "未实测",
+      "gpu": "Xclipse 530（RDNA 2）",
+      "node": "Samsung 4nm",
+      "year": 2024,
+      "devices": ["Galaxy A55 5G"],
+      "notes": "未登记。Exynos 1480 即 S5E8845，同一颗芯片两个名字。",
+      "sources": ["https://www.fonearena.com/blog/420380/samsung-exynos-1480-specs-features.html"]
+    }
+  ],
+  "devices": [
+    {"model": "Google Pixel 6", "codename": "oriole", "soc": "gs101", "ram": ["8GB"], "android": "12", "year": 2021, "class": "旗舰", "measured": true},
+    {"model": "Xiaomi Mi 8", "codename": "dipper", "soc": "sdm845", "ram": ["6GB", "8GB"], "android": "8.1", "year": 2018, "class": "旗舰", "measured": true},
+    {"model": "vivo X21A", "codename": "PD1728", "soc": "sdm660", "ram": ["6GB"], "android": "8.1", "year": 2018, "class": "中端", "measured": true},
+    {"model": "Xiaomi Mi 9 SE", "codename": "grus", "soc": "sdm712（sdm710 提频版）", "ram": ["6GB"], "android": "9", "year": 2019, "class": "中端", "measured": true},
+    {"model": "Xiaomi Mi 11（M2011K2C）", "codename": "venus", "soc": "sm8350", "ram": ["8GB", "12GB"], "android": "11", "year": 2020, "class": "旗舰", "measured": true},
+    {"model": "Xiaomi 12S Pro（2206122SC）", "codename": "unicorn", "soc": "sm8475", "ram": ["8GB", "12GB"], "android": "12", "year": 2022, "class": "旗舰", "measured": true},
+    {"model": "Redmi Note 13 5G（2312DRAABC）", "codename": "gold", "soc": "mt6833 家族（Dimensity 6080）", "ram": ["6GB", "8GB", "12GB"], "android": "13", "year": 2023, "class": "入门/中低端", "measured": true},
+    {"model": "Redmi Note 12R（23076RA4BC）", "codename": "sky", "soc": "sm4450", "ram": ["6GB", "8GB"], "android": "13", "year": 2023, "class": "入门", "measured": true}
+  ],
+  "verdicts": {
+    "sdm710_vs_sdm845": {
+      "sameCoreParts": true,
+      "detail": "两者都是 A75 + A55 两簇，内核上报 part 号同为 0x802（大核）/ 0x803（小核）。只能靠核数区分：sdm710/sdm712 为 2×0x802 + 6×0x803，sdm845 为 4×0x802 + 4×0x803。0x800–0x803 是 Qualcomm 给 Kryo 的自定义 part 号，不是 ARM 官方编号（官方 A75=0xd0a、A55=0xd05）。"
+    },
+    "sm8475_vs_sm8450": {
+      "sameCoreParts": true,
+      "detail": "同为 1×X2 + 3×A710 + 4×A510，part 组合 0xd48/0xd47/0xd46 完全一致。差别只在频率与代工：SM8450 三星 4nm（X2@3.0），SM8475 台积电 4nm（X2@3.2）。MIDR 无法区分，需频率阶梯或型号串。"
+    },
+    "2206122SC": {
+      "device": "Xiaomi 12S Pro",
+      "codename": "unicorn",
+      "detail": "2206122SC = 小米 12S Pro（unicorn）；小米 12S 是 2206123SC（diting）。本仓库采集本身给了独立旁证：该报告的 system.device 字段就是 unicorn。"
+    }
+  },
+  "mismatches": [
+    {"claim": "sm8550 核集 = {0xd4e, 0xd4d, 0xd46}（照抄 mt6985）", "finding": "真 8 Gen 2 为 1×X3 + 2×A715 + 2×A710 + 3×A510，part 集合应为 {0xd4e, 0xd4d, 0xd47, 0xd46}。已改正。", "confidence": "high", "action": "registry_fixed"},
+    {"claim": "MI 9 SE 归入 sdm710", "finding": "MI 9 SE 用骁龙 712（sdm712），是 sdm710 的提频版，ro.board.platform 仍报 sdm710。登记键保持 sdm710，补 sdm712 别名。", "confidence": "high", "action": "alias_added"},
+    {"claim": "2206122SC 记为小米 12S", "finding": "应为小米 12S Pro（unicorn）。", "confidence": "high", "action": "doc_fixed"},
+    {"claim": "2312DRAABC 记为「红米 / 疑 13C」", "finding": "应为 Redmi Note 13 5G 中国版（Dimensity 6080，mt6833 家族）。", "confidence": "medium", "action": "doc_fixed"},
+    {"claim": "0x800–0x803 当作 ARM 官方 Cortex part 号", "finding": "是 Qualcomm Kryo 自定义 part 号；做跨厂商指纹匹配不能与 ARM 官方编号混用。", "confidence": "medium", "action": "documented"},
+    {"claim": "mt6985 A510 簇 1.8GHz", "finding": "9200+ 小核为 2.0GHz（9200 才是 1.8GHz）；核组合相同，仅频率差异。", "confidence": "medium", "action": "documented"}
+  ]
+}

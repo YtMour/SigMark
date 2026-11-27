@@ -300,6 +300,12 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 		// overlay disagreement. See socFreqMismatchPoints in score.go for the full argument,
 		// including why a two-entry hand-measured registry must not gate a band.
 		"SOC_FREQ_TABLE_MISMATCH": {"soc_freq_table", 12, axisDeclaration, ""},
+		// Fifteen, not decisive: the device's self-reported boot state contradicts the boot
+		// state its attestation material records. Two independent witnesses to one fact, so it
+		// outweighs a refusal (10) but stays below a whole-profile move (30). Not decisive
+		// because an unlocked bootloader is a legitimate configuration rather than a fake
+		// device — R11 already denies band A. See attestationConflictPoints in score.go.
+		"ATTESTATION_CONFLICT": {"attestation_conflict", 15, axisDeclaration, ""},
 		// There is deliberately no UNCONFINED_CAPABILITY_SET entry. environment.capBnd is
 		// collected and archived but never priced: the value is 0000000000000000 for every
 		// app-uid process on a Pixel 6 and on LDPlayer alike, because zygote forks app
@@ -409,6 +415,16 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 	record(scoreDevice(map[string]string{
 		"system.socModel":  "gs101",
 		"cpu.cpufreqTable": "300/403/480/576..1420800;825/902/979/1056..1843200",
+	}, nil))
+
+	// The attestation-conflict branch. The property store says the boot chain verified; the
+	// certificate the device parsed says Unverified. Neither side was cryptographically
+	// verified here (no capture transports a chain yet), so this fixture pins the branch the
+	// comparison produces, not the strength of the comparison.
+	record(scoreDevice(map[string]string{
+		"environment.verifiedBoot": "green",
+		"environment.keyProtection": "硬件认证证书链 3 张；verifiedBootState=Unverified；" +
+			"bootloader 锁定=否；信任根=软件认证根（无 TEE）。",
 	}, nil))
 
 	for code, expected := range want {
@@ -1225,10 +1241,24 @@ func TestScoreVirtualBuildMarkersIsNotDeductedTwice(t *testing.T) {
 			}
 		}
 	}
-	// Every undetermined reason must stay inside the four field states.
+	// Every undetermined reason must be a named code, not an ad-hoc string.
+	//
+	// This assertion used to demand exactly the four field states. That was true while
+	// every gap meant "we could not read a field". It stopped being true once the package
+	// started recording gaps that are not field states at all — PROFILE_UNSET (the SoC is
+	// registered but its expected profile is empty), SOC_FREQ_UNCOMPARABLE (the ladder is
+	// readable but there is no expected ladder to compare), UNPARSEABLE_RAM (the field is
+	// readable but the value does not parse into its own declared unit). Each of those is a
+	// statement about the registry or the parser, not about a read.
+	//
+	// The list lives in one place below so that the next new code has one edit to make.
+	// Widening it is the honest move; deleting a code to keep an obsolete invariant green
+	// would hide exactly the gap that code was added to name.
 	for _, gap := range score.Undetermined {
-		if !oneOf(gap.Reason, "UNAVAILABLE", "RESTRICTED", "NOT_ARCHIVED", "ERROR") {
-			t.Fatalf("undetermined reason %q is outside the four field states", gap.Reason)
+		if !oneOf(gap.Reason, undeterminedReasonVocabulary()...) {
+			t.Fatalf("undetermined reason %q is not in the vocabulary (%v); either it is a "+
+				"typo or a new code needs adding to undeterminedBookkeepingReasons",
+				gap.Reason, undeterminedReasonVocabulary())
 		}
 	}
 	// The two axes must not both lose points for the same root cause: the marker is

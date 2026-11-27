@@ -165,6 +165,7 @@ func (s server) routes() http.Handler {
 				admin.Post("/device-assets/merges/{id}/undo", s.undoAssetMerge)
 				admin.Post("/reports/export", s.exportReports)
 				admin.Post("/reports/manage", s.manageReports)
+				admin.Get("/report-mutations", s.listReportMutations)
 				admin.Put("/reports/{id}/identity-review", s.saveIdentityReview)
 			})
 		})
@@ -187,7 +188,30 @@ func (s server) ready(w http.ResponseWriter, r *http.Request) {
 	// reported here rather than derived at runtime. This is the existing health probe —
 	// no new endpoint — and the numbers are the same ones the 400 `field_set_ahead`
 	// reply already returns to a client that sends the app marker.
-	send(w, 200, readyzReleasePayload())
+	//
+	// The archive block answers a different question the same probe was silently answering
+	// "yes" to: does this deployment still have data? On 2026-11-27 the library went from 61
+	// active reports to 0 in one statement and /readyz kept saying `ready`, because readiness
+	// only ever asked whether the database answered. The counts make that collapse visible
+	// without turning an empty archive into an unhealthy container — a fresh deployment is
+	// legitimately empty, and failing readiness there would block the first capture.
+	payload := readyzReleasePayload()
+	payload["archive"] = s.archiveBlock(ctx)
+	send(w, 200, payload)
+}
+
+// archiveBlock is the archive's shape for /readyz, with its own timeout so a slow count cannot
+// make the health probe hang. A failure is reported as `unknown` rather than omitted: an absent
+// key reads as "this build predates the check", which is a different fact.
+func (s server) archiveBlock(ctx context.Context) archiveHealth {
+	countCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	health, err := s.readArchiveHealth(countCtx)
+	if err != nil {
+		log.Print("archive health unavailable")
+		return archiveHealth{State: archiveUnknown}
+	}
+	return health
 }
 
 func (s server) submit(w http.ResponseWriter, r *http.Request) {
@@ -383,7 +407,21 @@ func (s server) reports(w http.ResponseWriter, r *http.Request) {
 		out = out[:pageSize]
 		next = makeCursor(out[pageSize-1].Received, out[pageSize-1].ID)
 	}
-	send(w, 200, map[string]any{"items": out, "nextCursor": next})
+	// `items` answers "what is on this page"; these two answer "what else exists in the same
+	// scope". They are not decoration: an empty `items` used to be the only thing a caller
+	// got, and on 2026-11-27 that was indistinguishable from a library with 80 hidden rows.
+	// Counting over the same facets but *without* the view filter is what makes the pair
+	// meaningful — `active` and `trashed` always describe the same universe the page came from.
+	//
+	// A failed count is a 503 rather than a list with the numbers quietly missing: silently
+	// omitting `trashed` would reproduce the original defect one layer up.
+	visibility, err := s.readReportVisibility(ctx, args)
+	if err != nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	send(w, 200, map[string]any{"items": out, "nextCursor": next,
+		"active": visibility.Active, "trashed": visibility.Trashed})
 }
 
 func (s server) summary(w http.ResponseWriter, r *http.Request) {

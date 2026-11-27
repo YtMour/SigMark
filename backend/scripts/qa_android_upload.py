@@ -38,6 +38,10 @@ def run(args):
                 return json.load(response)
 
         wait(lambda: get('/readyz'))
+        # The expected field set comes from the server that is about to receive the report, not
+        # from a number written here: this assertion said 20 long after the field set had moved
+        # on, so a correct upload failed the test and the failure blamed the phone.
+        want_field_set = get('/readyz')['fieldSet']
         # Do not displace any ADB reverse mapping already used by the owner.
         tcp = 'tcp:'+port
         subprocess.run([*adb,'reverse','--no-rebind',tcp,tcp],check=True,timeout=8)
@@ -55,7 +59,7 @@ def run(args):
             return get('/api/admin/reports/'+id+'?include=asset')
         a,b=report(first),report(second)
         assert a['id']!=b['id'] and a['assetId'] and a['assetId']==b['assetId']
-        assert all(r['batch']=='qa-phone-wire' and r['report']['fieldSetVersion']==20 for r in (a,b))
+        assert all(r['batch']=='qa-phone-wire' and r['report']['fieldSetVersion']==want_field_set for r in (a,b)),(a['report']['fieldSetVersion'],b['report']['fieldSetVersion'],want_field_set)
         assert b['report']['capturedAtEpochMs'] > a['report']['capturedAtEpochMs']
         fields={(p['group'],p['key']):p for p in a['report']['parameters']}
         for archived in (a, b):

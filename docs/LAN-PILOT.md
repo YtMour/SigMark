@@ -107,6 +107,10 @@ python -u backend/scripts/build_worker.py work --origin http://<LAN_BIND>:<LAN_P
 - `GET /api/admin/device-assets?summary=1` 返回仓库总览 v1：`generatedAt`、`totals`、按五种维度的 `distributions`。每维最多 8 个分类，`otherBuckets` 表示其余分类数。报告详情可用 `?include=asset` 取得外层归组关系；不改报告正文及默认导出。
 - `POST /api/admin/reports/manage` 接收 `{"action":"trash","ids":["<UUID>"]}`。动作包括 `trash`、`restore`、`purge`，每次 1 至 30 个独立 ID。永久删除还需 `"confirmation":"DELETE"`。请求需管理会话或 Bearer 令牌以及 `X-SigMark-Admin: 1`。任一 ID 已不存在或状态变化时整批回滚，返回 `409 report_selection_changed`。客户端按相同视图刷新。
 - 升级 Compose 时由启动迁移添加 `reports.trashed_at`，已有数据库卷和报告继续使用。
+- `GET /api/admin/reports` 响应新增 `active` 和 `trashed` 两个计数：它们按同一批次与分类参数统计，但**不套 `view` 过滤**，所以 `view=archive` 与 `view=trash` 下这两个数永远相同。用途是让「本页为空」和「库里有数据但都被隐藏」不再长得一样。计数失败返回 503，不会返回少字段的列表。工作台在列表上方直接提示被隐藏的份数，全被软删时标题会写明「这不是没有数据」。
+- `GET /api/admin/report-mutations?limit=N`（1–100，默认 20）返回最近的管理写操作账本：`id`、`action`、`ids`、`affected`、`outcome`（`applied` / `selection_changed`）、`actorKind`（`bearer` / `session` / `unattributed`）、`actorDigest`（凭证的 sha256，不是凭证本身）、`at`。它在管理组，只读令牌组取不到。被整批回滚的那次尝试也会留一行 `affected=0`，因为「删了 61 份、事后无法回答是谁删的」正是 2026-11-27 那次事故留下的问题。
+- `GET /readyz` 除发布块外还返回 `archive: {active, trashed, total, state}`，`state` 取 `ok` / `empty` / `all_trashed` / `unknown`。它不改变 HTTP 状态码：全新部署是合法的 `empty`，不要把空归档当成不健康；但 `all_trashed`（有行、全部在回收站）就是事故形态，`go run ./cmd/sigmark deploycheck` 会因此判失败并给出下一条命令。
+- 排查「报告库看起来空了」的固定顺序：① `GET /readyz` 看 `archive.state`；② `GET /api/admin/reports?view=trash` 看回收站还有多少；③ `GET /api/admin/report-mutations` 看最近谁动过；④ 确认是误操作才 `POST /api/admin/reports/manage` 用 `restore` 恢复（一次最多 30 个 id，可分批复查）。顺手跑 `backend/scripts/qa-report-ledger.ps1` 可以在不碰真实报告的前提下验证这三条链路都活着。
 
 ### App 内更新
 

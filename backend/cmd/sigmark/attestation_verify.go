@@ -294,6 +294,20 @@ func VerifyAttestationChain(chain []byte, opts AttestationOptions) AttestationRe
 	return verifyAttestationChain(chain, attestationGoogleRootPublicKey(), opts)
 }
 
+// AttestationChainSubmitted reports whether chain carries anything a verifier could
+// examine, and is the single place that decides "no chain was submitted" versus
+// "a chain was submitted and must be judged".
+//
+// The distinction is the whole reason this function exists as a separate predicate
+// rather than an inline len() check: the scoring layer must report the two cases
+// differently, and a caller that inlines the check will eventually compare a chain of
+// whitespace and call it submitted. Note that a chain consisting only of whitespace is
+// NOT submitted — that is what the verifier itself would reject as ChainEmpty, but for
+// the tier the meaningful question is whether the device sent evidence at all.
+func AttestationChainSubmitted(chain []byte) bool {
+	return len(bytes.TrimSpace(chain)) > 0
+}
+
 // verifyAttestationChainWithAnchor is the test and OEM-pinning seam: same pipeline,
 // different trust anchor. It is unexported so that production code has exactly one
 // entry point, and that entry point accepts exactly one anchor - Google's. A pinned

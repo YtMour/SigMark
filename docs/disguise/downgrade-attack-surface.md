@@ -127,6 +127,26 @@ unregistered_soc:cpu_capacity, unregistered_soc:cma_total
 
 **已修**：加 `cpu_capacity_mismatch` / `cma_total_mismatch` 两个分支，顺序 `confirmed → foreign → mismatch → unset`。5 个回归测试，变异验证通过。
 
+### 修复之后仍然存在的一格：它让 D 变 B（2026-11-27 实测）
+
+上面的修复消除了「完全无声」，但没有消除**降级**。拿真实报告原文（`be09b564`，Pixel 6 伪装 SM-S911B）重放实测：
+
+| 场景 | 实测输入 | value | band | 声明轴 | cap |
+| --- | --- | --- | --- | --- | --- |
+| 留着真画像 | `cpuCapacity=160/498/1024`、`cmaTotal=652 MiB` | 74 | **D** | 43（30+15+12） | `DECISIVE_FOREIGN_PROFILE` |
+| 画像改成谁也不是 | `77/333/999`、`700 MiB` | **80** | **B** | 58（30+12） | **无 cap** |
+| 上一条 + 声明也不在登记表内 | 再加 `Exynos 2400` / `e8500` | 85 | D | 70 | `DECISIVE_FOREIGN_PROFILE`（由 `foreignCores` 按核集抓回） |
+
+也就是说：**一个愿意改设备树 `capacity-dmips-mhz` 和内核命令行 `cma=` 的对手，能把 D 换成 B。**
+
+原因不是他藏得更好，而是决定性规则只认**正面识别**：`foreignProfile` 命中才有 cap，`cpu_capacity_mismatch` / `cma_total_mismatch` 这两个分支只记 30 分、不压档。于是「我改成一个谁也不是的值」比「我老老实实留着 Pixel 6 的画像」判得更轻。
+
+第三行同时说明了这个缺口的边界：如果声明也不在登记表内，`foreignCores` 会靠 `/proc/cpuinfo` 的核集把他指认回 `gs101`，cap 又回来了。**所以缺口只在「声明的是已登记 SoC」这一格。**
+
+修法方向（未实现）：`HARDWARE_CHANNEL_CONFLICT` 在「声明 SoC 有登记画像 + 实测画像与它不符」时也应当决定性；或让 `PROFILE_UNSET` 参与盲判，把 band 压成 `?` 而不是 B。两条都要先有 fixture 证明不误伤诚实设备（诚实设备的实测画像与声明一致，两条都不会触发）。
+
+设备侧的对应结论见 [`pixel6-score-roadmap.md`](pixel6-score-roadmap.md) 第四节。
+
 ## 二点七、仍未覆盖的：三条路同时伪造
 
 如果攻击者**同时**做到：

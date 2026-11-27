@@ -294,14 +294,18 @@ func TestEveryRegisteredSocConfirmsItsOwnProfile(t *testing.T) {
 
 // T7 的牙齿：它必须能抓到「期望值写错」，而抓不到的东西必须写清楚。
 //
-// 设计稿 §5.3 写的是「从 socProfiles 删掉 gs101 的任意一个 core part → T7 红」。实测这条
-// 不成立，而且原因是判据本身的语义：`cpu_core_set` 判冲突的条件是**核集与登记条目交集为空**
-// （hardware_facts.go 的 `if known && len(parts) > 0 { hit = 任一 part 命中 }`），所以少写
-// 一个 part 之后，设备剩下的 part 仍然命中，冲突照旧不发生。这不是登记表的漏洞，是这条
-// 通道的定义——「至少一个 part 对得上」就足以说明它属于这颗 SoC。
+// 2026-11-28 更新：`cpu_core_set` 的语义从「至少一个 part 对得上就算属于这颗 SoC」改成
+// 「测到的 part 必须全部属于该 SoC，且集合相等才算确认」。旧语义会在登记表里出现**共享
+// part** 的新条目时变成漏洞：真机实测一台 Tensor G1 设备声明 sm8350，因 {0xd05,0xd44} 重叠
+// 而通过。因此现在三种结局分开：
 //
-// 所以这条测试把边界钉成两句可执行的断言：写错**期望值**（capacities）必须红；少写**单个
-// part** 按当前语义不会红，且这个「不会红」是被断言的，不是被忽略的。
+//	测到登记表里没有的 part   → 冲突（这才是「不是这颗 SoC」的定义）
+//	集合相等                  → 确认
+//	测到的是真子集            → 证据不足（cpuinfo 可能被截断，不能反过来定罪）
+//
+// 这条测试把边界钉成三句可执行的断言：写错**期望值**（capacities）必须红；登记表**少写**
+// 一个 part（设备测到了多出来的 part）也必须红——这正是抓错字的能力；而**读数**是真子集时
+// 不判冲突、只记缺口。
 func TestProfileGuardCatchesAWrittenWrongExpectation(t *testing.T) {
 	saved := socProfiles["gs101"]
 	dropped := saved
@@ -337,17 +341,30 @@ func TestProfileGuardCatchesAWrittenWrongExpectation(t *testing.T) {
 		t.Fatalf("an empty core set did not conflict: %q %v", hardware.State, hardware.Basis)
 	}
 
-	// 3) 少写单个 part → 按语义**不判**冲突。断言这一点，是为了让下一个人不必再试一次。
+	// 3) 登记表少写单个 part → 设备测到了登记表里没有的 part，按新语义必须判冲突。
+	//    这正是「登记表错字」与「设备不是这颗 SoC」共用的那条判据，也是 sm8350 那个漏洞
+	//    的封口：Tensor G1 声明 sm8350 时，0xd0b 不在 sm8350 的核集里，冲突必然发生。
 	oneMissing := saved
 	oneMissing.cores = set("0xd0b", "0xd05") // 少了 0xd44
 	socProfiles["gs101"] = oneMissing
 	labels = profileSignals(scoreFixture(honest, nil))
 	hardware, _ = scoreLabelByCode(labels, "hardware_declaration_conflict")
 	socProfiles["gs101"] = saved
-	if hardware.State != "not_observed" {
-		t.Fatalf("removing one part changed the verdict (%q, basis %v). If that is now "+
-			"intended, socProfiles gained a stricter rule and T7's coverage must be re-documented",
-			hardware.State, hardware.Basis)
+	if hardware.State != "hit" {
+		t.Fatalf("a registry entry missing one part left the verdict at %q (basis %v): a measured "+
+			"part the declared SoC does not have must conflict", hardware.State, hardware.Basis)
+	}
+
+	// 4) 反方向：设备只读到真子集 → 不判冲突，只记缺口。cpuinfo 可能被截断，读得少不是罪。
+	partialValues := honestProfileValues("gs101")
+	partialValues["cpu.cpuParts"] = "0x41:0xd0b×2 / 0x41:0xd05×4" // 少了 0xd44
+	labels = profileSignals(scoreFixture(partialValues, nil))
+	hardware, _ = scoreLabelByCode(labels, "hardware_declaration_conflict")
+	if hardware.State == "hit" {
+		t.Fatalf("a truncated cpuinfo reading was charged as a conflict: basis %v", hardware.Basis)
+	}
+	if !containsString(hardware.Basis, "profile_unset:cpu.cpuParts") {
+		t.Fatalf("a partial core reading must publish a gap, got basis %v", hardware.Basis)
 	}
 
 	if got := socProfiles["gs101"]; got.capacities != saved.capacities || got.cmaMiB != saved.cmaMiB ||

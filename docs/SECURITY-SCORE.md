@@ -16,13 +16,15 @@
 >
 > 这条铁律不是新增限制，而是**把一直隐含的假设显式写出来**：§13 F16 的「非空≠对」、§4 R10 的「没看过不等于一致」，前提都是「看到的是 App 看到的东西」。视角一旦混用，那两条规则会同时失效。落到本章见 **§1.3**。
 
-> 状态：**已实现并上线**（`sigmark-score/8` + `sigmark-profile/9` + 字段集 29）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:114](../backend/cmd/sigmark/score.go#L114)），前端 `backend/web/src/score-view.ts` 负责渲染，**383 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**383 PASS / 7 SKIP / 0 FAIL**；7 个 SKIP 是需要真实库的用例，如 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`）+ **133 项 Web 测试** + Android 单测锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+> 状态：**已实现并上线**（`sigmark-score/8` + `sigmark-profile/10` + 字段集 29）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:114](../backend/cmd/sigmark/score.go#L114)），前端 `backend/web/src/score-view.ts` 负责渲染，**383 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**383 PASS / 7 SKIP / 0 FAIL**；7 个 SKIP 是需要真实库的用例，如 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`）+ **133 项 Web 测试** + Android 单测锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
 >
 > 字段集 29 的增量只有 `environment.capBnd` 一个键，**五份黄金文件零字节变动**——原因是真机 `0xc0` 只有 2 位低于阈值 12，模拟器 fixture 属于旧字段集没有该键。这不是判据失效，`TestCapBndEmulatorCaptureIsCharged` 与 `TestCapBndThresholdSurvivesVendorVariation` 证明它在阈值另一侧会触发。
 >
 > **本文的定位**：定义口径与契约。凡是「文档声称、代码没有」的地方，§13 的 F 系列逐条记录；上一版收敛到只剩 U2 一项，**U2 已于 `sigmark-score/2` 落地**，F12 现在没有遗留项。凡是「代码有、文档没写」的地方，同样在 §13 里点出来。这不是一次性的设计稿，而是随实现同步维护的契约。
 >
-> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 29**、字段词典 `sigmark-lan-fields/20`、打分规则 `sigmark-score/8`。
+> 依赖：画像规则 `sigmark-profile/10`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 29**、字段词典 `sigmark-lan-fields/20`、打分规则 `sigmark-score/8`。
+>
+> **2026-11-28 画像层升 `/10`（打分层不动）**：`cpu_core_set` 从「任一 part 命中即算属于该 SoC」改成**集合判定**（测到登记表没有的 part → 冲突；相等 → 确认；真子集 → 记 `profile_unset:cpu.cpuParts` 缺口），`foreignCores` 从子集匹配改成集合相等，登记表补 6 颗实测 SoC。触发原因是上线后第一批量产真机实测：3 台真机（红米 MT6833 / 小米 12S SM8475 / MI 9 SE sdm710）被旧规则判 `D`。上线后 49 份逐份复算：变动 5 份、39 份伪装样本零漂移。实测与逐份明细见 [DEVICE-LIBRARY.md §八点五](DEVICE-LIBRARY.md)。
 
 >
 > 结论先行：分数是**归档数据的只读投影**；`band` 才是结论，`value` 只用于排序；覆盖不足时不给数字；决定性命中直接把结论压到 D；打分**不能证明设备是真的**。

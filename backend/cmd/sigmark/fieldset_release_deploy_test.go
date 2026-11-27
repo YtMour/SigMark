@@ -128,6 +128,65 @@ func TestPreContractImageFailsInsteadOfPassing(t *testing.T) {
 	}
 }
 
+// TestArchiveCollapseOutranksFieldSet is the 2026-11-27 shape arriving through the release gate:
+// the image is current, the field set matches, and the archive is entirely hidden. The gate must
+// fail on the archive and hand over the two commands that end the incident, because on the day
+// itself /readyz answered `ready` for four minutes while every report was invisible.
+func TestArchiveCollapseOutranksFieldSet(t *testing.T) {
+	local := sourceFieldSetExpectation()
+	payload := readyzPayload(local.FieldSet, releaseContractVersion, local.Dictionary)
+	payload["profileVersion"] = profileVersion
+	payload["archive"] = map[string]any{"active": 0, "trashed": 80, "total": 80, "state": archiveAllTrashed}
+	server := readyzFixture(t, payload)
+	t.Setenv("SIGMARK_DEPLOY_URL", server.URL)
+	var out strings.Builder
+	if code := runDeployCheck(context.Background(), &out); code != 1 {
+		t.Fatalf("exit = %d, want 1（归档全被软删必须报错）\n%s", code, out.String())
+	}
+	message := out.String()
+	for _, want := range []string{"回收站", "80", "/api/admin/report-mutations", "restore"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("失败输出没有提到 %q：\n%s", want, message)
+		}
+	}
+}
+
+// TestOlderImageWithoutArchiveCountsIsReportedAsAGap: an image that predates the archive block
+// cannot answer the question. Saying nothing would be the original blindness, and failing on it
+// would duplicate the field-set verdict, so it is named as a gap in the detail.
+func TestOlderImageWithoutArchiveCountsIsReportedAsAGap(t *testing.T) {
+	local := sourceFieldSetExpectation()
+	verdict := evaluateDeployedRelease(deployedRelease{
+		URL: "http://fixture", StatusCode: http.StatusOK, Body: "{}",
+		Status: "ready", Contract: releaseContractVersion, HasContract: true,
+		FieldSet: local.FieldSet, HasFieldSet: true, Dictionary: local.Dictionary,
+	}, local)
+	if !verdict.Passed {
+		t.Fatalf("字段集一致的镜像不该因为缺归档块而失败：\n%s", verdict.String())
+	}
+	if !strings.Contains(verdict.String(), "不报告归档计数") {
+		t.Errorf("缺归档块没有被写明是缺口：\n%s", verdict.String())
+	}
+}
+
+// TestHealthyArchivePublishesItsCounts: when the archive is healthy the gate still prints the
+// numbers, so the reader sees "41 active" instead of having to trust a green line.
+func TestHealthyArchivePublishesItsCounts(t *testing.T) {
+	local := sourceFieldSetExpectation()
+	verdict := evaluateDeployedRelease(deployedRelease{
+		URL: "http://fixture", StatusCode: http.StatusOK, Body: "{}",
+		Status: "ready", Contract: releaseContractVersion, HasContract: true,
+		FieldSet: local.FieldSet, HasFieldSet: true, Dictionary: local.Dictionary,
+		HasArchive: true, ArchiveState: archiveOK, ArchiveActive: 41, ArchiveTrashed: 19,
+	}, local)
+	if !verdict.Passed {
+		t.Fatalf("归档健康却判定失败：\n%s", verdict.String())
+	}
+	if !strings.Contains(verdict.String(), "active=41") || !strings.Contains(verdict.String(), "trashed=19") {
+		t.Errorf("通过的输出没有给出归档计数：\n%s", verdict.String())
+	}
+}
+
 // TestUnreachableBackendFailsInsteadOfSkipping keeps "no answer" from reading as "fine".
 func TestUnreachableBackendFailsInsteadOfSkipping(t *testing.T) {
 	verdict := evaluateDeployedRelease(deployedRelease{URL: "http://127.0.0.1:1", Status: "连接失败：connection refused"},

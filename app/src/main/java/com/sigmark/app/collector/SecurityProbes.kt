@@ -122,6 +122,28 @@ internal fun tracerPid(status: String?): String? =
         ?.substringAfter(':')?.trim()?.toIntOrNull()
         ?.takeIf { it in 0..4_194_304 }?.toString()
 
+// CapBnd is the kernel's capability bounding set for this process: a 64-bit bitmap printed as
+// zero-padded lowercase hex.
+//
+// What it reads out for us is `0000000000000000` on every device, and that is not a failed read.
+// An app process is forked by zygote with its bounding set cleared, so zero is what confinement
+// looks like from inside the app — measured on a Pixel 6 and on LDPlayer 14, and true of every
+// app-uid process on both. Only init, zygote and the system daemons hold a wide set
+// (`000001ffffffffff`), and a shell reading its own /proc/self/status shows that wide value too —
+// which is exactly why a number taken through `adb shell` must never be recorded as an app value.
+// The field is archived as a recorded fact; nothing scores it.
+//
+// Returned verbatim rather than decoded, because the number is the evidence. But it is
+// validated first: the parser refuses anything that is not pure hex, and anything wider than a
+// 64-bit word. The kernel's own width is the natural cap — 16 hex digits — so a stray `0x`, a
+// negative sign, or a line from a different kernel structure cannot pass as a bitmap. Refusing
+// is what makes the row land on INVALID_VALUE instead of publishing a fabricated bit count.
+internal fun capBnd(status: String?): String? =
+    status?.lineSequence()?.firstOrNull { it.startsWith("CapBnd:") }
+        ?.substringAfter(':')?.trim()
+        ?.takeIf { line -> line.isNotEmpty() && line.length <= 16 &&
+            line.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }
+
 internal fun rootManagerCodes(packages: Collection<String>): String {
     val visible = packages.toSet()
     val hits = rootManagerOrder.filter { code -> rootManagerPackages[code] in visible }.toSet()
@@ -382,6 +404,25 @@ internal fun SectionBuilder.securityEnvironment(context: Context) {
     observation("tracerPid", "内核跟踪进程 PID",
         SafeReader.node(SafeReader.Node.PROCESS_STATUS).map(::tracerPid)
             .withNote("0 表示无跟踪方；非零表示内核记录了跟踪进程（调试器、Profiler 或注入框架都可能）。这是内核记录，不是攻击结论。"))
+    // Field set 29. The same /proc/self/status read as tracerPid, but a separate observation:
+    // they answer different questions, and one of them being unreadable must not take the
+    // other with it (map() keeps the read failure, so a shared ReadResult would).
+    //
+    // The value goes out as the raw kernel hex string on purpose. Decoding it here would put
+    // the capability names on the client, and the server would then be comparing two
+    // vocabularies instead of one number.
+    //
+    // The note says "recorded, not judged" because that is what this row is. A user who reads
+    // "capability boundary" and expects a verdict would otherwise take the near-universal
+    // 0000000000000000 for a clean bill of health, when it is simply what zygote hands an app.
+    observation("capBnd", "进程能力边界",
+        SafeReader.node(SafeReader.Node.PROCESS_STATUS).map(::capBnd)
+            .explainMissing(ReadReason.INVALID_VALUE,
+                "/proc/self/status 可读，但其中的 CapBnd 行缺失或不是十六进制位图。")
+            .withNote("内核给本进程的能力上限。应用进程由 zygote fork，能力边界被清空，" +
+                "所以真机和模拟器上通常都是 0——0 表示受限，不是读取失败。" +
+                "只有 init、zygote 和系统守护进程才持有很宽的能力集。" +
+                "本项只记录内核事实，不参与判定。"))
     observation("rootMountHints", "系统分区挂载线索",
         SafeReader.node(SafeReader.Node.PROCESS_MOUNTINFO).map(::rootMountHints)
             .withNote("只识别 overlay 挂载到系统分区、/sbin 或 /debug_ramdisk 的 tmpfs、路径含 .magisk 的挂载；自定义 ROM 也可能出现 overlay。"))

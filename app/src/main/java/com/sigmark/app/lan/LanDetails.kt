@@ -74,7 +74,9 @@ private val timedExperimentFields = mapOf(
 // Field set 25 adds the multi-path overlay evidence behind overlayDeviceCodename.
 // environment.androidIdSha256 stays local and is never projected.
 private val processEvidenceFields = mapOf(
-    "environment" to setOf("hookSignals","tracerPid","rootMountHints","rootManagerVisible","userProfile",
+    // Field set 29 adds capBnd: the same /proc/self/status read as tracerPid, so it projects
+    // with the process-evidence group rather than through the SysfsField enum.
+    "environment" to setOf("hookSignals","tracerPid","capBnd","rootMountHints","rootManagerVisible","userProfile",
         "overlayDeviceCodename","overlayEvidence",
         "drmSecurityLevel","verityMode","buildDebuggable"),
     "system" to setOf("partitionBuildDates","selinuxEvidence"),

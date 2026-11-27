@@ -43,6 +43,14 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
       <p className="score-meta">覆盖 {view.coverageText}
         {view.coverageLabel&&' · '+view.coverageLabel}
         {view.decisive&&' · 含决定性项'}</p>
+      {/* 证据层级与 band 正交：band 说「有多可疑」，层级说「这些结论里有多少是设备自己
+          编不出来的东西」。旧报告没有这个字段（hasEvidenceTier=false），此时整块不渲染——
+          「没记录」不是「仅自述」，把前者画成后者等于替设备补了一句我们没做过的判断。 */}
+      {view.hasEvidenceTier&&<div className="score-tier" role="note" data-evidence-tier={view.evidenceTier}>
+        <h3>证据层级 · {view.evidenceTierLabel||view.evidenceTier}</h3>
+        {view.evidenceTierNote&&<p>{view.evidenceTierNote}</p>}
+        <p className="muted">层级只说这些结论从哪来，不改上面的等级和颜色，也不进排序。</p>
+      </div>}
       {view.note&&<p className="score-note">{view.note}</p>}
       <ul className="score-axes" aria-label="打分轴">
         {/* 每条轴都渲染 coverage：未给分时分数位置写「未给分」，但覆盖照常显示——

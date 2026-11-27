@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
 import {scoreView} from '../src/score-view.ts';
+import {render} from './render-panel.mjs';
 
 // Field set 27 adds two decisive virtualization channels (DMI_FIRMWARE_TABLE,
 // VIRTIO_DRIVER_LOADED) and two archived fields (system.dmiIdentity,
@@ -14,26 +11,9 @@ import {scoreView} from '../src/score-view.ts';
 // esbuild and rendered to HTML, the same components the browser mounts. A grep can
 // miss a whitelist hidden behind a variable; a rendered string cannot.
 //
-// The render runs in a child process (test/render-harness.mjs). Importing an esbuild
-// bundle inside `node --test` keeps the runner from exiting, so the parent only reads
-// the HTML it produced.
-
-const harness=fileURLToPath(new URL('./render-harness.mjs',import.meta.url));
-
-// Returns the rendered HTML, or null when esbuild is not installed (the test skips
-// rather than failing for a missing dev dependency).
-function render(component,props){
-  const dir=mkdtempSync(join(tmpdir(),'sigmark-render-'));
-  try{
-    const request=join(dir,'request.json'), out=join(dir,'out.html');
-    writeFileSync(request,JSON.stringify({component,props}));
-    const child=spawnSync(process.execPath,[harness,request,out],{stdio:'ignore',timeout:120000});
-    if(child.status!==0)return null;
-    return readFileSync(out,'utf8');
-  } finally {
-    rmSync(dir,{recursive:true,force:true});
-  }
-}
+// The render runs in a child process (test/render-harness.mjs, via render-panel.mjs).
+// Importing an esbuild bundle inside `node --test` keeps the runner from exiting, so
+// the parent only reads the HTML it produced.
 
 // Fixtures mirror the real wire shape of sigmark-score/6 (backend/cmd/sigmark/score.go):
 // both field-set 27 channels land on the behaviour axis as a 35-point deduction whose

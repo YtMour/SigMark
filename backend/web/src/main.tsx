@@ -17,7 +17,7 @@ import {AcceptancePanel} from './acceptance-panel';
 import {LabPage} from './lab';
 import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
-import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, type Report, type Page, type CoverageGroup } from './reports';
+import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, pageRangeText, type Report, type Page, type CoverageGroup } from './reports';
 import {EmptyState,PageHead,WorkspaceNav,workspaces,type Section} from './workspace-ui';
 import './style.css';
 import './workspace-ui.css';
@@ -139,6 +139,7 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
   filters:ReportFilters;baseline:Report|null;clearBaseline:()=>void;rememberFilter:(hash:string,key:string)=>void;
 }){
   const [pages,setPages]=useState(listPages);
+  const [size,setSize]=useState(50);
   const [revision,setRevision]=useState(0);
   const [loaded,setLoaded]=useState<{cursor:string;page:Page}>(),[total,setTotal]=useState<number>();
   const [error,setError]=useState(''),[busy,setBusy]=useState(true);
@@ -147,13 +148,13 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
   const hidden=data?hiddenReportsNotice(data):null;
   const refreshInterval=refreshSeconds();
   useVisiblePoll(!cursor&&!busy,async signal=>{
-    const params=new URLSearchParams(filters);
+    const params=new URLSearchParams(filters);params.set('limit',String(size));
     const [page,stats]=await Promise.all([
       request<Page>('/api/admin/reports?'+params,{signal}),
       request<{total:number}>('/api/admin/report-count?'+params,{signal}),
     ]);
     if(!signal.aborted){setLoaded({cursor,page});setTotal(stats.total);setError('');}
-  },new URLSearchParams(filters).toString());
+  },new URLSearchParams(filters).toString()+'&limit='+size);
   useRestoreList(!busy&&!!data);
   useEffect(()=>{
     const controller=new AbortController();
@@ -163,13 +164,13 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
   },[filters,revision]);
   useEffect(()=>{
     const controller=new AbortController();setBusy(true);setError('');
-    const params=new URLSearchParams(filters);if(cursor)params.set('before',cursor);
+    const params=new URLSearchParams(filters);params.set('limit',String(size));if(cursor)params.set('before',cursor);
     request<Page>('/api/admin/reports?'+params,{signal:controller.signal})
       .then(page=>{if(!controller.signal.aborted)setLoaded({cursor,page});})
       .catch(err=>{if(!controller.signal.aborted)setError(message(err));})
       .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return ()=>controller.abort();
-  },[filters,cursor,revision]);
+  },[filters,cursor,size,revision]);
   function filter(next:ReportFilters,focusKey?:string){
     const target=reportWorkspaceLink('reports',next);
     if(location.hash===target){setRevision(value=>value+1);setPages(['']);}
@@ -191,7 +192,8 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
     </div>
     <section className="panel report-index" aria-label="报告列表">
         <div className="pane-title archive-list-head">
-          <div role="status">{total===undefined?(data?`本页 ${data.items.length} 份`:''):`${total.toLocaleString('zh-CN')} 份报告`}</div>
+          <div role="status">{data?.total!==undefined?`${data.total.toLocaleString('zh-CN')} 份报告`:
+            total===undefined?(data?`本页 ${data.items.length} 份`:''):`${total.toLocaleString('zh-CN')} 份报告`}</div>
           <div className="archive-sync">
             <button type="button" className="secondary" disabled={busy} onClick={()=>setRevision(value=>value+1)}>{busy&&data?'刷新中…':'刷新'}</button></div></div>
         {baseline&&<div className="baseline compact-baseline"><span><b>基线</b>{baseline.report.model} · {baseline.report.capturedAtEpochMs>0?
@@ -218,7 +220,12 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
           <span className="archive-time"><time dateTime={time}>{hasCaptureTime?'':'入库 '}{shortDate(time)}</time></span>
           <span className="archive-arrow" aria-hidden="true">›</span>
         </a></li>})}</ul>
-        <nav className="pages" aria-label="报告分页"><button className="secondary" disabled={busy||pages.length===1} onClick={()=>setPages(p=>p.slice(0,-1))}>上一页</button><span>第 {pages.length} 页</span><button className="secondary" disabled={busy||!data?.nextCursor} onClick={()=>{if(data?.nextCursor)setPages(p=>[...p,data.nextCursor]);}}>下一页</button></nav>
+        <nav className="pages" aria-label="报告分页"><label className="page-size">每页 <select value={size} disabled={busy}
+          onChange={e=>{setSize(Number(e.target.value));setPages(['']);}}>
+          {[30,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select> 份</label>
+          <button className="secondary" disabled={busy||pages.length===1} onClick={()=>setPages(p=>p.slice(0,-1))}>上一页</button>
+          <span aria-live="polite">{data?pageRangeText(data,pages.length):`第 ${pages.length} 页`}</span>
+          <button className="secondary" disabled={busy||!data?.nextCursor} onClick={()=>{if(data?.nextCursor)setPages(p=>[...p,data.nextCursor]);}}>下一页</button></nav>
       </section>
   </main>;
 }

@@ -41,11 +41,24 @@
 | release 包不上传 | **已修复**，`LAN_ORIGIN` 不再被 `BuildConfig.DEBUG` 门控；无参数构建仍为纯离线 |
 | 400 错误文案误导（写「检查设备时间」） | **已修复**，改为提示字段集不匹配 |
 | `dmiIdentity` 把读失败当「没 DMI」 | **已修复**，gap 不再塌缩成 `none` |
+| 报告库诚实汇报三项（审计行 / 隐藏计数 / 归档健康位） | **已完成**，见下方专节与 [事故记录](report-library-trash-incident.md#整改2026-11-27-当晚) |
 | L1 证据前移 | 未开始 |
 | L2 隐私说明页 / App 自检 | 未开始 |
 | L3 样本扩充 | 未开始（真机 2 台） |
 | L4 擦除实验 | 未开始（有设计，无实测） |
 
+### 报告库诚实汇报三项（2026-11-27 完成）
+
+起因是 [报告库被整体软删](report-library-trash-incident.md)：61 份报告被一次软删，接口返回空列表，`/readyz` 一直说 `ready`，事后无法回答是谁删的。三条整改都遵循同一个约束——**「读不到」不能和「没有」长得一样**。
+
+| 项 | 落地 | 判据（已实测） |
+| --- | --- | --- |
+| 管理写操作审计行 | `report_mutations` 表 + `GET /api/admin/report-mutations`；`applied` 与改动同事务，`selection_changed` 回滚后独立补写 | 合成报告删/重复删/恢复/清空全程留痕：`applied affected=1` 与 `selection_changed affected=0` 各一行，`actorDigest` 是 64 位摘要而不是 token |
+| 列表报出隐藏数量 | `GET /api/admin/reports` 增 `active`/`trashed`（绕开 `view` 过滤）+ 前端提示 | `view=archive` 与 `view=trash` 下两个数一致；软删一份后 `41/1`；全被隐藏时提示写明「这不是没有数据」 |
+| 归档健康位 | `GET /readyz` 增 `archive{active,trashed,total,state}` + `deploycheck` 读它 | `state=all_trashed` 时 `deploycheck` 退出码 1 并给出查账本与恢复命令；老镜像缺块只记缺口 |
+| 批量删除二次确认 | **未做** | 阈值需要产品判断，不从代码推断；已写明未做，避免被当成已关闭 |
+
+测试：Go **394 PASS / 4 SKIP / 0 FAIL**（含真库集成）、Web **138 PASS**。端到端脚本 `backend/scripts/qa-report-ledger.ps1` 只碰自己造的合成报告。顺手修掉 `backend/scripts/qa_android_upload.py` 里写死 `fieldSetVersion==20` 的过时断言——它会让一次正确上传判成失败并怪到手机上，现在改成对 `/readyz` 报出的字段集比较。
 ### 关键设计约束（不可违反，来自已踩过的坑）
 
 1. **判据必须查自洽性，不能查地区符合性。** 时间、时区、locale、国家都不能做白名单——真人跨国、换 SIM、旅行都会不一致。雷电的 `gsm.operator.iso-country=ca` + `Asia/Shanghai` 时区是**矛盾特征**，不是「非中国特征」。

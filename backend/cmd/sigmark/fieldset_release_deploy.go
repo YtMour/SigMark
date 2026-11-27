@@ -65,6 +65,13 @@ type deployedRelease struct {
 	Dictionary  string
 	Build       string
 	Body        string
+	// The archive block is read here for the same reason as the field set: a container can be
+	// Up, answer ready, and have every report hidden behind trashed_at. On 2026-11-27 that
+	// state outlived four minutes of "everything looks fine".
+	HasArchive     bool
+	ArchiveState   string
+	ArchiveActive  int64
+	ArchiveTrashed int64
 }
 
 // deployTarget is where the running server was found and how.
@@ -210,6 +217,18 @@ func probeDeployedRelease(ctx context.Context, url string) deployedRelease {
 	if build, ok := payload["build"].(string); ok {
 		release.Build = build
 	}
+	if archive, ok := payload["archive"].(map[string]any); ok {
+		release.HasArchive = true
+		if state, ok := archive["state"].(string); ok {
+			release.ArchiveState = state
+		}
+		if n, ok := archive["active"].(float64); ok {
+			release.ArchiveActive = int64(n)
+		}
+		if n, ok := archive["trashed"].(float64); ok {
+			release.ArchiveTrashed = int64(n)
+		}
+	}
 	return release
 }
 
@@ -268,6 +287,24 @@ func evaluateDeployedRelease(release deployedRelease, local fieldSetExpectation)
 			Actions:  []string{"docker compose logs api --tail 50"},
 		}
 	}
+	// An archive whose rows are all hidden outranks every field-set question: a mismatched
+	// field set means the report is described wrongly, while an all-trashed archive means the
+	// reports cannot be read at all. Checking it before the contract also means an older image
+	// that happens to report the archive block still gets the more serious verdict.
+	if release.HasArchive && release.ArchiveState == archiveAllTrashed {
+		return releaseVerdict{
+			Headline: fmt.Sprintf("归档里 %d 份报告全部在回收站，接口会返回空列表：这是数据看不见，不是没有数据",
+				release.ArchiveTrashed),
+			Detail: append(detail, "这正是 2026-11-27 事故的形态：数据库有数据，接口说没有。此时字段集是否一致不重要。"),
+			Actions: []string{
+				"先查是谁动的：curl -s -H 'Authorization: Bearer <ADMIN_TOKEN>' -H 'X-SigMark-Admin: 1' " +
+					release.URL + "/api/admin/report-mutations",
+				"确认是误操作后再恢复：POST " + release.URL + "/api/admin/reports/manage " +
+					`{"action":"restore","ids":[…]}（一次最多 30 个 id）`,
+				"恢复后复跑：go run ./cmd/sigmark deploycheck",
+			},
+		}
+	}
 	if !release.HasContract || release.Contract != releaseContractVersion {
 		return releaseVerdict{
 			Headline: "运行中的镜像早于字段集发布契约：/readyz 没有 releaseContract 块，说明它编译自还没有这项报告的代码",
@@ -290,6 +327,15 @@ func evaluateDeployedRelease(release deployedRelease, local fieldSetExpectation)
 		fmt.Sprintf("运行中镜像：fieldSet=%d，dictionaryVersion=%s", release.FieldSet, release.Dictionary))
 	if release.Build != "" {
 		detail = append(detail, "运行中镜像注入的构建标识："+release.Build)
+	}
+	if !release.HasArchive {
+		// Older images cannot answer this, and pretending they are healthy would recreate the
+		// original blindness. It is reported as a gap, not as a failure, because a stale image
+		// is already failed or warned about on the field-set axis.
+		detail = append(detail, "运行中的镜像不报告归档计数（早于本检查）：归档是否健康无法判断")
+	} else {
+		detail = append(detail, fmt.Sprintf("运行中镜像的归档：active=%d trashed=%d state=%s",
+			release.ArchiveActive, release.ArchiveTrashed, release.ArchiveState))
 	}
 	switch {
 	case release.FieldSet < local.FieldSet:

@@ -6,9 +6,9 @@ import {
   evidenceTierNotes,scoreQualifier,scoreView,undeterminedLead,unscoredHeadline,
 } from '../src/score-view.ts';
 
-// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/7）。
+// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/8）。
 const payload=()=>({
-  version:'sigmark-score/7',
+  version:'sigmark-score/8',
   value:62,band:'C',bandLabel:'可疑',coverage:0.73,coverageLabel:'部分可判',decisive:false,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:45,coverage:0.9,deductions:[
@@ -277,25 +277,25 @@ test('all five band labels map, and each band headlines its own label',()=>{
   assert.equal(undeterminedLead,'这些通道没读到，所以本次判断不覆盖它们。');
 });
 
-// 版本协商（§8.4）。升到 sigmark-score/7 之后阈值可能变，一个还停在 /6 的前端
-// 如果照旧按 A≥85 染色，会把 /7 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
-// 样本故意用一个比当前更新的 /8：降级逻辑必须对「任何不认识的版本」成立，不能只对
-// 紧邻的上一版成立。这条断言如果写成 /7（当前版），那就是在测「认识当前版本」，
+// 版本协商（§8.4）。升到 sigmark-score/8 之后阈值可能变，一个还停在 /7 的前端
+// 如果照旧按 A≥85 染色，会把 /8 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
+// 样本故意用一个比当前更新的 /9：降级逻辑必须对「任何不认识的版本」成立，不能只对
+// 紧邻的上一版成立。这条断言如果写成 /8（当前版），那就是在测「认识当前版本」，
 // 把 scoreVersion 再升一次测试就会自己变绿。
 test('an unknown score version stops colouring instead of guessing',()=>{
-  const raw={...payload(),version:'sigmark-score/8'};
+  const raw={...payload(),version:'sigmark-score/9'};
   const view=scoreView(raw);
   // 数字和 band 是后端算的，前端不许改写。
   assert.equal(view.band,'C');
   assert.equal(view.score,62);
   assert.equal(view.scored,true);
-  // 但颜色必须停用：我们不知道 /8 的阈值是不是还是 A≥85。
+  // 但颜色必须停用：我们不知道 /9 的阈值是不是还是 A≥85。
   assert.equal(view.tone,bandTones['?'],'未知版本不得沿用本版颜色');
   assert.notEqual(view.tone,bandTones.C);
   // 必须明说，不能静默降级。
   assert.equal(view.versionSupported,false);
-  assert.equal(view.version,'sigmark-score/8');
-  assert.ok(view.versionWarning.includes('sigmark-score/8'));
+  assert.equal(view.version,'sigmark-score/9');
+  assert.ok(view.versionWarning.includes('sigmark-score/9'));
   assert.ok(view.versionWarning.includes('颜色已停用'));
 });
 
@@ -314,25 +314,25 @@ test('the current version keeps its colour and carries no warning',()=>{
   assert.equal(view.versionSupported,true);
   assert.equal(view.versionWarning,null);
   assert.equal(view.tone,bandTones.C);
-  assert.equal(view.version,'sigmark-score/7');
+  assert.equal(view.version,'sigmark-score/8');
 });
 
 // 每一代版本号都必须落到降级路径上，而不能被当成当前版本。之前这条测试只钉了 /5，
-// 版本一升，/5 仍是历史、断言继续成立，但 /6 悄悄变成了「旧版」却没人检查——
-// 谁把 scoreVersion 写回 /6，界面就会把一份 /7 的报告当成「认识的版本」去染色。
-test('the previous version /6 is no longer current either',()=>{
-  const view=scoreView({...payload(),version:'sigmark-score/6'});
-  assert.equal(view.versionSupported,false,'/6 已不是当前判据版本');
+// 版本一升，/5 仍是历史、断言继续成立，但上一版悄悄变成「旧版」却没人检查——
+// 谁把 scoreVersion 写回 /7，界面就会把一份 /8 的报告当成「认识的版本」去染色。
+test('the previous version /7 is no longer current either',()=>{
+  const view=scoreView({...payload(),version:'sigmark-score/7'});
+  assert.equal(view.versionSupported,false,'/7 已不是当前判据版本');
   assert.equal(view.tone,bandTones['?']);
-  assert.ok(view.versionWarning.includes('sigmark-score/6'));
+  assert.ok(view.versionWarning.includes('sigmark-score/7'));
   // 只是不上色，数字和等级照旧是后端给的。
   assert.equal(view.band,'C');
   assert.equal(view.score,62);
 });
 
-// 真实仿真器样本逐字取自 API，它记录的是**当时**的 /5 输出。判据升到 /7 之后这份字节没有变，
+// 真实仿真器样本逐字取自 API，它记录的是**当时**的 /5 输出。判据升到 /8 之后这份字节没有变，
 // 而 score 是每次请求从 parameters 重算的（device_profile.go:393），所以今天再读同一条报告
-// 会拿到 /7。两者都对，冲突只发生在「把历史字节当成当前契约」的时候。
+// 会拿到 /8。两者都对，冲突只发生在「把历史字节当成当前契约」的时候。
 //
 // 所以这里断言的不是「它仍然被支持」，而是「真实字节走降级路径时的行为」——这比改 fixture 的
 // 版本号更有价值：改版本号等于伪造一份抓包，而这条测试证明降级逻辑在真机数据上成立。
@@ -348,7 +348,7 @@ test('the real /5 capture now takes the downgrade path, and its verdict still re
   assert.equal(view.tone,bandTones['?']);
   assert.ok(view.versionWarning.includes('sigmark-score/5'));
   // 警告要提到界面当前认得的版本，否则运维不知道该刷新到哪一版。
-  assert.ok(view.versionWarning.includes('sigmark-score/7'));
+  assert.ok(view.versionWarning.includes('sigmark-score/8'));
   // 结论和数字是后端的产物，不随前端认不认得版本而改变。
   assert.equal(view.band,'D');
   assert.equal(view.bandLabel,'高度可疑');

@@ -1,6 +1,6 @@
 # 声明有登记画像、实测谁也不是：判定不该降到 B 的封口设计
 
-> **状态**：设计稿，**未实现**。本文只写文档，不改任何 `.go` / `app/` / `backend/web/`。
+> **状态**：**已实现**（`sigmark-score/8`，2026-11-27）。实际落地的是 §2.2 的方案 A′，触发集合按用户裁定**只含 `cpu_core_set` / `gpu_family`**，`cpu_capacity_mismatch` 因缺「同 SoC 异 OEM」实测样本而暂不纳入（§2.2 末段的可证伪检验保留）。T1–T8 全部落地，T7（登记表自证）与「登记条目两两可区分」两条护栏已加。**实测改动面是 6 份，不是本文初稿说的 2 份**——见 §九「实现回填」，那里记录了初稿为什么错（抽样口径是每页 30 份，不是全库 61 份）。
 > **行号基准**：`backend/cmd/sigmark/score.go` **2496 行**（2026-11-27 17:49:52）、`hardware_facts.go` **838 行**（17:48:59）。这两个文件本轮正被另一位队友改动，**函数名是稳定锚点，行号只是当轮坐标**。凡是本文给出「行号 + 函数名」的地方，先认函数名。
 > **数字来源约定**：标「实测」的都有可重跑的命令（§八）；标「推算」的没有，只在纸面上成立，实现后必须重新测。
 
@@ -314,7 +314,7 @@ if !reflect.DeepEqual(got, want) {
 | 把 cap 提到 `switch` 外（无条件判断） | T3（pixel6 会拿到两个 cap） |
 | 把 `ram_dispersion` 加进触发集合 | T6 |
 | 把 `profile_unset:` 也加进触发集合 | T5 与 T2（mi8 的 gap 会被当成触发） |
-| 从 `socProfiles` 删掉 `gs101` 的任意一个 core part | T7 |
+| 从 `socProfiles` 删掉 `gs101` 的任意一个 core part | ~~T7~~ **实测不会红**：`cpu_core_set` 判的是交集为空，少一个 part 仍命中。见 §11.4(1) 与 `TestProfileGuardCatchesAWrittenWrongExpectation` |
 
 ---
 
@@ -428,7 +428,7 @@ for p in report.parameters:
 | 格 (b) 的 80/B 与「不修 overlay 就只剩 74/B」 | `TestGridAB` 的 `b/sam`；`TestRoadmapExact` 的 `T3r` |
 | MI 8 100/A 与它的 `PROFILE_UNSET` | `go test -run TestMi8ProfileUnset -v` |
 | 88/B（ram_dispersion 单因） | `go test -run TestRedteamRamOnly -v` |
-| 全库 30 份 + A′ 精确触发集合的改判份数（16 已 cap / **2 新压档** / 12 不受影响） | `go test -run TestLibraryCapImpact -v`、`go test -run TestLibraryTriggerSet -v`（需 `SM_REPORT_DIR` 指向存有 30 份详情 JSON 的目录） |
+| 全库 61 份 + A′ 落地后的改判份数（**实测 6 份，全部 B→D**） | `cd backend; $env:SIGMARK_CORPUS_DIR='<61份目录>'; go test -run TestCorpusReplay -v ./cmd/sigmark`（语料是真实客户数据，不进仓库，故为 opt-in） |
 
 ### 8.5 数字性质对照表
 
@@ -442,24 +442,90 @@ for p in report.parameters:
 | `ram_dispersion` 单因 = 88 / B；补齐 RAM 后 = 100 / A | **实测** |
 | 五份黄金：`mi8` 100/A cov 0.81、`pixel6` 82/D cov 0.94、`emulator` 80/D cov 0.67、`emulator-user10` 75/D cov 0.67、`emulator-permissive` 52/D cov 0.73 | **实测**（`testdata/*.golden.json` 逐份读出） |
 | 全库 30 份：A′ 精确触发集合下新压档 **2** 份（16 份已被别的 cap 压住、12 份不受影响、8 份空报告计入 unaffected） | **实测**（`TestLibraryTriggerSet`） |
-| **A′ 落地后 T3 变 83/D、`32632a5c` 变 80/D** | **推算**：cap 只改 band 不改 value（`score.go:884-887` R5），所以 value 必等于实现前的值、band 必为 D。没有实现，无法实测 |
+| **A′ 落地后 T3 变 83/D、`32632a5c` 变 80/D** | **已实测**（/8 落地后重放）：`32632a5c` 80/D、`77ac0fc8` 76/D，`value` 与 `coverage` 升版前后逐字节相同 —— 推算成立：cap 只改 band 不改 value（R5） |
 | **A′ 落地后方案 B 会把 MI 8 打成 `?`** | **推算**：依据 `declarationBlind`（`score.go:809-833`）只在 cov < 0.5 时生效，而 mi8 声明轴 cov = 0.67；要走通必须改判据措辞，改完必然命中 mi8 |
 
 ---
 
 ## 九、结论
 
-1. **推荐方案 A′**：`HARDWARE_CHANNEL_CONFLICT` 在 basis 含 `cpu_core_set` / `gpu_family` / `cpu_capacity_mismatch` 三条之一时追加 `DECISIVE_PROFILE_UNMATCHED` cap，且**只在 `foreign` 分支不成立时**追加（保 R2、保五份黄金零 diff）。`cma_total_mismatch` 明确排除。
+1. **方案 A′ 已采纳并落地**：`HARDWARE_CHANNEL_CONFLICT` 在 basis 含 `cpu_core_set` / `gpu_family` 两条之一时追加 `DECISIVE_PROFILE_UNMATCHED` cap，且**只在 `foreign` 分支不成立时**追加（保 R2、保五份黄金零 diff）。`cma_total_mismatch` 明确排除；**`cpu_capacity_mismatch` 经用户裁定也暂不纳入**，等同一颗 SoC 的第二家 OEM 真机样本。
 2. **不建议方案 B**：`PROFILE_UNSET` 是我们的覆盖债，不是设备属性；按字面实现要么对 T3 无效（覆盖率 1.00，开关不亮），要么把 MI 8 从 100/A 打成 `?`。
 3. **不建议照抄任务里的方案 A 措辞**：它绑在 `capacities`/`cmaMiB` 非空上，而只有 `gs101` 填了这两项，所以盖不到文档记录的那个攻击案例；且 `cmaMiB` 是 DT 值，会给 OTA 改配留下误伤面。
 4. **要升版**：`/7` → `/8`，后端 `score.go:105` 与前端 `score-view.ts:142` 同一次改；字段集与 `sigmark-profile` 都不动。
-5. **实测代价**：全库 30 份改判 2 份，两份都是伪装样本；五份黄金零 diff；T5（95/B）不关闭，A′ 只把门槛从「改属性」抬到「改属性 + 改 cpuinfo」。
+5. **实测代价（/8 落地后重跑全库 61 份）**：改判 **6 份，全部 B→D**——2 份 RMX5010 改机（`gpu_family`）与 4 份 `corot` 移植 ROM 的 Pixel 6 测试机（`cpu_core_set`）。后 4 份是本文初稿漏算的：初稿依据的是每页 30 份的抽样，不是全库。它们与 `pixel6Evidence` 是同一台机器，字段集 ≥24 的同类捕获早已因 `FOREIGN_PROFILE` 判 D，因此这 4 份改判消除的是「同一台设备随字段集不同而结论不同」这个更严重的缺陷。诚实零售机零改动（MI 8 100/A、官方 ROM Pixel 6 97/B）。五份黄金除 `version` 行外零 diff；T5（95/B）不关闭。
 
 ---
 
-## 十、这份文档刻意没做的事
+## 十、这份文档刻意没做的事（写作时，现在已过时——见 §十一）
 
 - **没有改任何代码。** A′ 的触发条件、cap 码名、断言写法都停在纸面；`score.go` / `hardware_facts.go` / 测试文件本轮零改动。
 - **没有构造伪造 fixture 来论证缺口。** §1.3、§3.4、§8.4 的每个数字都来自库里真实的 30 份报告或仓库里已有的 fixture。构造只用于反证方案 B 会误伤 MI 8（§2.3）与 `ram_dispersion` 单因会误伤诚实机（§3.2 第 1 条），两处都标了「推算」。
 - **没有替方案 A′ 之外的通道做决定。** `cma_total_mismatch` 为什么不进、`SOC_FREQ_TABLE_MISMATCH` 要不要提权，本文只写判据与可证伪的检验方式（§2.2），不替它们取样本。
 - **没有做时间预估。** 落地顺序只由依赖关系决定：T7 护栏 → 实现 → 变异验证 → 升版 → 重跑全库，每步的完成判据写在 §五。
+
+---
+
+## 十一、实现回填（`sigmark-score/8` 落地实测，2026-11-27）
+
+本节记录实现与本文预测不一致的地方。**只写实测，不写推算**；每条都附可重跑的命令。
+
+### 11.1 落地位置
+
+| 内容 | 位置 |
+| --- | --- |
+| 触发集合与理由 | `identityMismatchKeys`（`score.go`，紧邻 `nonOverlayBasis`）：只认 `cpu_core_set` / `gpu_family` 两个**精确字面量**，绝不用前缀匹配（`unregistered_soc:cpu_core_set` 语义不同） |
+| cap 追加点 | `declarationAxis` 的 `else if len(conflictBasis) > 0` 分支末尾，**在 `foreign` 分支之外**，保 R2 |
+| 版本 | `scoreVersion = "sigmark-score/8"`（后端 `score.go`），前端 `backend/web/src/score-view.ts` 同一次改 |
+| 契约文档 | `docs/SECURITY-SCORE.md` §2.3（`HARDWARE_CHANNEL_CONFLICT` 行标注）、§6.1（新增一行 + 两处排除的实测理由 + 全库改动面表）、§8 JSON 契约的 `caps[].code` 枚举 |
+
+### 11.2 测试对照（设计稿 → 实际测试名）
+
+| 稿 | 实测测试 | 结果 |
+| --- | --- | --- |
+| T1 | `TestScoreGoldenFreezesRealDevices`（黄金文件即实现前快照） | 五份黄金 `git diff` **只有 `version` 一行**，其余逐字节不变 |
+| T2 | `TestMi8KeepsItsHundredAndItsGap` | PASS（100/A，`memory.cmaTotal/PROFILE_UNSET` 仍在） |
+| T3 | `TestPixel6GoldenCapsStaySingular` | PASS（cap 恰为 1 条 `DECISIVE_FOREIGN_PROFILE`） |
+| T4 | `TestRegisteredSocWithUnmatchedProfileIsDecisive` | PASS（D + cap，`value` 仍出版） |
+| T5 | `TestForgedCpuInfoAndRendererEscapeTheCap` | PASS（连 `cpuinfo` 与渲染器一起伪造则 cap 不触发——T5 仍开放） |
+| T6 | `TestRamDispersionAloneIsNeverDecisive` | PASS（38% 离散、零 cap、非 D） |
+| T7 | `TestEveryRegisteredSocConfirmsItsOwnProfile` + `TestProfileGuardCatchesAWrittenWrongExpectation` | PASS（见 11.4：**初稿对 T7 的期望是错的**） |
+| T8 | `TestDecisiveCapContract` | PASS（四条 cap 逐条可达 + 反向断言无未登记 cap） |
+| 新增 | `TestRegisteredSocsAreDistinguishableFromEachOther` | PASS（每条登记画像至少与其它条目在一条身份通道上可区分；`mt6985`/`sm8550` 共享核集但 GPU 家族不同，被正确放过） |
+
+`go test -count=1 ./...` 全绿；`go vet` 与 `gofmt -l` 干净；Web `133/133`；`tsc --noEmit` 与 `vite build` 均 exit 0。
+
+### 11.3 变异矩阵（逐条拆规则，实测哪些测试变红）
+
+| 拆掉/改坏什么 | 实测变红的测试 |
+| --- | --- |
+| 删掉 cap 追加（M1） | `TestRegisteredSocWithUnmatchedProfileIsDecisive`、`TestDecisiveCapContract` |
+| 把 cap 提到 `else if` 之外（M2） | `TestRegisteredSocWithUnmatchedProfileIsDecisive`、`TestPixel6GoldenCapsStaySingular` |
+| 把 `ram_dispersion` 加进触发集合（M3） | `TestRamDispersionAloneIsNeverDecisive`、`TestForgedCpuInfoAndRendererEscapeTheCap` |
+| 把 `profile_unset:` 加进触发集合（M4） | `TestForgedCpuInfoAndRendererEscapeTheCap` |
+| 把 `gs101` 的 capacities 写错（M5） | `TestEveryRegisteredSocConfirmsItsOwnProfile`、`TestProfileGuardCatchesAWrittenWrongExpectation` |
+| 从 `socProfiles` 少写一个 core part（M6） | **无**——见 11.4 |
+
+M4 只让 T5 变红、没让 T2（MI 8）变红，原因值得记：MI 8 的硬件标签是 `not_observed`，`else if` 那条分支根本不执行，所以「把 gap 当触发源」这个错误在 MI 8 上表现为**不触发**而不是误判。真正挡住它的是 T5 那条伪造 fixture。
+
+### 11.4 初稿错在哪（两条，都是实测推翻纸面）
+
+**(1) T7 抓不到「少写一个 part」。** 稿子 §5.3 写「从 `socProfiles` 删掉 `gs101` 的任意一个 core part → T7 红」。实测 M6 **没有任何测试变红**，因为 `cpu_core_set` 判冲突的条件是**交集为空**（`hardware_facts.go`：任一 part 命中即 confirmed）。少写一个 part，设备剩下的 part 仍然命中，冲突照旧不发生——这不登记表的漏洞，是这条通道的定义。
+
+修正后的 T7 拆成两档，并把这个边界写成断言而不是留白：
+
+- 有真机原子的 SoC（`gs101` 从 Pixel 6、`sdm845` 从 MI 8）用**写在测试里的常量**构造诚实读数，因此期望值写错（M5）必红。
+- 没有真机样本的四个条目只能从登记表推导，只能证明「条目自洽」。**这条限制写在测试注释里，评测时不会被当成已验证。**
+- `TestProfileGuardCatchesAWrittenWrongExpectation` 把三种情形钉死：写错 capacities → 标签 `hit`（但**不出 cap**，因为 `cpu_capacity_mismatch` 按裁定不在触发集合）；核集完全认不出 → `hit`；少写单个 part → 仍 `not_observed`。
+
+**(2) 全库改动面是 6 份，不是 2 份。** 稿子依据的是每页 30 份的抽样（`limit=30`），不是全库。按 61 份重放：6 份 B→D，其中 2 份 RMX5010 改机（`gpu_family`）与 4 份 `corot` 移植 ROM 的 Pixel 6 测试机（`cpu_core_set`，字段集 22/23，缺 `cpuCapacity`/`cmaTotal` 因而当年识别不出 foreign）。后 4 份与 `pixel6Evidence` 是同一台机器，字段集 ≥24 的同类捕获早已判 D，**所以这次改判消除的是「同一台设备随字段集不同而结论不同」**，而不是新增了一个更严的判据。诚实零售机零改动。
+
+### 11.5 复现命令
+
+```powershell
+cd backend
+go test -count=1 ./...                                  # 全绿
+$env:SIGMARK_CORPUS_DIR='<61 份语料目录>'
+go test -count=1 -run TestCorpusReplay -v ./cmd/sigmark  # 逐份打印，6 份 D
+cd web; npm.cmd test; npx.cmd tsc --noEmit; npm.cmd run build
+```

@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 28
-const dictionaryVersion = "sigmark-lan-fields/19"
+const latestFieldSet = 29
+const dictionaryVersion = "sigmark-lan-fields/20"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`
@@ -108,6 +108,19 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 	// inheriting kernel_cpu_list from the sysfsFields branch.
 	case "cpu.cpufreqTable":
 		f.ValueKind, f.Unit, f.Observer = "enum_text", "khz_cluster_table", "APP_SYSFS"
+	// The capability bounding set is published as the raw kernel hex string, not as a decoded
+	// capability list. A reader that wants to see "NET_RAW" must not depend on the server
+	// having agreed with the client about names, and the raw string is what the kernel said.
+	// display_text is the honest kind for that, and APP_PROC names the channel correctly —
+	// it is /proc/self/status, not a sysfs node, which is why it is not in sysfsFields.
+	//
+	// What the field is for: it records a fact and nothing prices it. Measured on a Pixel 6
+	// and on LDPlayer 14, the archived value is 0000000000000000 for every app process,
+	// because zygote forks app processes with the bounding set cleared. The field exists so a
+	// reviewer can see what the process was actually given — including the difference between
+	// "given 0" and "could not be read", which the row's status carries.
+	case "environment.capBnd":
+		f.ValueKind, f.Unit, f.Observer = "display_text", "capability_bitmap", "APP_PROC"
 	}
 	if f.Unit == "epoch_ms" {
 		f.ValueKind = "integer_text"

@@ -16,11 +16,13 @@
 >
 > 这条铁律不是新增限制，而是**把一直隐含的假设显式写出来**：§13 F16 的「非空≠对」、§4 R10 的「没看过不等于一致」，前提都是「看到的是 App 看到的东西」。视角一旦混用，那两条规则会同时失效。落到本章见 **§1.3**。
 
-> 状态：**已实现并上线**（2026-11-26，`sigmark-score/6` + `sigmark-profile/9` + 字段集 28）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:83](../backend/cmd/sigmark/score.go#L83)），前端 `backend/web/src/score-view.ts` 负责渲染，**260 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**260 PASS / 3 SKIP / 0 FAIL**；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **111 项 Web 测试**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+> 状态：**已实现并上线**（`sigmark-score/6` + `sigmark-profile/9` + 字段集 29）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:83](../backend/cmd/sigmark/score.go#L83)），前端 `backend/web/src/score-view.ts` 负责渲染，**310 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**310 PASS / 3 SKIP / 0 FAIL**；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **121 项 Web 测试** + **189 项 Android 单测**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+>
+> 字段集 29 的增量只有 `environment.capBnd` 一个键，**五份黄金文件零字节变动**——原因是真机 `0xc0` 只有 2 位低于阈值 12，模拟器 fixture 属于旧字段集没有该键。这不是判据失效，`TestCapBndEmulatorCaptureIsCharged` 与 `TestCapBndThresholdSurvivesVendorVariation` 证明它在阈值另一侧会触发。
 >
 > **本文的定位**：定义口径与契约。凡是「文档声称、代码没有」的地方，§13 的 F 系列逐条记录；上一版收敛到只剩 U2 一项，**U2 已于 `sigmark-score/2` 落地**，F12 现在没有遗留项。凡是「代码有、文档没写」的地方，同样在 §13 里点出来。这不是一次性的设计稿，而是随实现同步维护的契约。
 >
-> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 28**、字段词典 `sigmark-lan-fields/19`、打分规则 `sigmark-score/6`。
+> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 29**、字段词典 `sigmark-lan-fields/20`、打分规则 `sigmark-score/6`。
 
 >
 > 结论先行：分数是**归档数据的只读投影**；`band` 才是结论，`value` 只用于排序；覆盖不足时不给数字；决定性命中直接把结论压到 D；打分**不能证明设备是真的**。
@@ -159,6 +161,34 @@
 | **派生**（本轮新增） | —（不走 `profileSignals`） | behavior | `FIRMWARE_READ_DENIED` | 10 | 否 |
 | **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_TABLE_MISMATCH` | 12 | 否 |
 | **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_UNCOMPARABLE` | 0 | 否 |
+| ~~`UNCONFINED_CAPABILITY_SET`~~ | 已撤回 | — | — | — | — |
+
+**字段集 29 的 `environment.capBnd` 不产生任何扣分码。它只记录、不判定。**
+
+曾实现过一条 28 分的 `UNCONFINED_CAPABILITY_SET`，因一条实测推翻的前提而撤回：**App 进程自读 `/proc/self/status` 的 `CapBnd` 在真机和模拟器上都是 `0000000000000000`**（Pixel 6 与雷电 14 装机实采一致）。在雷电上用 root 枚举全部进程可以看清结构——只有 init / zygote / 系统守护进程持有 `0x1ffffffffff`，所有普通应用进程（含 `com.sigmark.app`）都是 `0`。这是 Android 的 zygote fork 模型决定的，与模拟器无关。
+
+所以任何以 App 进程 `CapBnd` 位数为输入的判据都**永远不会触发**。
+
+**为什么要留这一笔**：那条判据曾有 11 条测试全绿、五份黄金文件零变动。但测试喂的是手工构造的 `0x1ffffffffff`——一个只会出现在 shell / init 的值。绿的原因不是阈值保守，是判据不可能动。**一条永远返回「正常」的检测，和一条永远不跑的检测，在报告里长得一模一样。** 详见 [hardware-fingerprint-candidates.md](disguise/hardware-fingerprint-candidates.md) 第八节。
+
+撤回后 `score_capbnd_test.go` 从「验判据」重写为 5 条「验不变量」测试，核心是 `TestCapBndRecordedValueIsNeverPriced`（10 个输入全部必须零扣分，**按 key 匹配而非扣分码**，换名字重新引入也会红）和 `TestCapBndRealPixel6CaptureIsInvisible`（真采集值喂进去，整个 `deviceScore` 必须 `reflect.DeepEqual` 逐字段不变）。
+
+### 为什么这个维度在 `untrusted_app` 下不可测
+
+三条路都已被实测否掉，别重试：
+
+| 读法 | 结果 | 原因 |
+| --- | --- | --- |
+| App 自读 `/proc/self/status` | `0000000000000000` | **这就是 App 的真实边界**，不是读取失败 |
+| `adb shell grep /proc/<app-pid>/status` | `0000000000000000` | 同上，也是真值 |
+| `run-as com.sigmark.app cat /proc/self/status` | `00000000000000c0` | **`run-as` 落在 `u:r:runas_app:s0`，是第三个域**，不是 App 的 `untrusted_app` |
+| `run-as … cat /proc/1/status` | `Permission denied` (exit=1) | 普通 app 没有 `readproc` 组（gid 3009），shell 有 |
+
+决定性控制组：**同一条命令、同一个 shell、同一台机器，只换 pid**——`/proc/1/status` 读到 `0x1ffffffffff`，`/proc/<app-pid>/status` 读到 `0`。所以不是跨 uid 读被挡了返回假值，App 进程**真的就是 0**。
+
+`run-as` 那条最危险：它读得到、看起来成功，但读的是 `runas_app` 域的值。用它当 App 的读数，就会得到「真机 `c0` / 模拟器全集」这个**曾经写进文档的错结论**。
+
+**结论：这个维度在 `untrusted_app` 下永久不可测**（除非有 root 或 platform 签名）。字段保留只是因为它记录一个内核事实——「给了 0」和「读不到」是两件事，靠行的 `status` 区分。
 
 **`SOC_FREQ_TABLE_MISMATCH` 为什么是 12 分、为什么不 decisive**：`cpu.cpufreqTable`（字段集 28）是内核 OPP 频率阶梯，开机器时从设备树写入，所有出货手机都全局可读。它是 `ro.board.platform` 够不着的那一层——后者一条 `setprop` 就能改，前者不能。两者是同一个问题的独立证人，对不上值得报。
 
@@ -971,7 +1001,7 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 
 ### 8.7 版本对应与升版规则
 
-`sigmark-score/6` 对应 `sigmark-profile/9` 与字段集 28（`/5` 对应字段集 26，历史）。两者独立升版：
+`sigmark-score/6` 对应 `sigmark-profile/9` 与字段集 29（`/5` 对应字段集 26，历史）。两者独立升版：
 
 | 变更 | 升 `sigmark-score` | 说明 |
 | --- | --- | --- |

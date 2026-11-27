@@ -1512,6 +1512,14 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter) (scoreAxis, []s
 	// has had its chance (R2) and it never adds a cap. It is the last thing the axis says
 	// because it is the weakest thing the axis can say: something was asked and not answered.
 	axis.Deductions = append(axis.Deductions, firmwareReadDeniedDeductions(parameters, markerHit)...)
+	// environment.capBnd is deliberately NOT priced here. It is collected, projected and
+	// archived, and the archived value is always 0000000000000000 for this process — measured
+	// on a Pixel 6 and on LDPlayer 14, and true of every app-uid process on both (only init,
+	// zygote and system daemons hold 0x1ffffffffff). An app process is forked by zygote with
+	// its bounding set cleared, so a threshold over this field can only ever return "normal":
+	// a rule that cannot fire is indistinguishable from a rule that never ran, which is the
+	// same failure this repository keeps paying for. See field_dictionary.go for what the
+	// field is for now — a recorded fact, not a judgement.
 	finalizeScoreAxis(&axis, decided, total)
 	return axis, caps, undetermined
 }

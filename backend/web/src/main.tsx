@@ -15,6 +15,7 @@ import {ObservationPanel} from './observation-panel';
 import {ReportRecoveredPanel} from './report-recovered-panel';
 import {AcceptancePanel} from './acceptance-panel';
 import {LabPage} from './lab';
+import {DeviceClustersPage} from './device-clusters';
 import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
 import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, pageRangeText, type Report, type Page, type CoverageGroup } from './reports';
@@ -82,7 +83,8 @@ function App(){
     {session==='active'&&error&&<p className="workspace error" role="alert">{error}</p>}
     {section==='downloads'?<Downloads/>:session==='active'?
       section==='settings'?<SettingsPage/>:section==='builds'?<BuildPage/>:
-        section==='assets'?<AssetsWorkspace/>:section==='security'?<SecurityPage/>:section==='lab'?<LabPage/>:<Archive/>:
+        section==='assets'?<AssetsWorkspace/>:section==='security'?<SecurityPage/>:section==='lab'?<LabPage/>:
+        section==='clusters'?<DeviceClustersPage/>:<Archive/>:
       <main className="workspace"><PageHead section={section} description="通过管理员令牌访问内网工作台。"/><section className="login"><h2>管理员登录</h2>
       {session==='checking'?<p className="muted" role="status">正在检查登录状态…</p>:
         session==='unavailable'?<>

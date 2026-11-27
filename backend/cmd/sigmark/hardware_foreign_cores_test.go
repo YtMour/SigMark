@@ -131,6 +131,65 @@ func TestUnidentifiableCoreSetStaysAGap(t *testing.T) {
 	}
 }
 
+// A core set registered by two entries cannot identify either of them. sdm845 and sdm710 both
+// report Qualcomm's {0x802, 0x803}; before this guard the answer was whichever map iteration
+// reached first, so the same reading could convict a genuine Snapdragon 670 as an 845 or as a
+// 710 across two runs.
+func TestForeignCoresRequiresAUniqueMatch(t *testing.T) {
+	if _, ok := socProfiles["sdm845"]; !ok {
+		t.Skip("sdm845 no longer registered")
+	}
+	if _, ok := socProfiles["sdm710"]; !ok {
+		t.Skip("sdm710 no longer registered")
+	}
+	if id, ok := foreignCores("", partsOf("0x51:0x802×2 / 0x51:0x803×6")); ok {
+		t.Fatalf("foreignCores(shared Kryo set) = %q, want no identification: two entries fit", id)
+	}
+}
+
+// The Snapdragon 8 Gen 2 shape has four parts (X3 + A715 + A710 + A510). The registry used to
+// carry mt6985's three-part set, which would have charged every real 8 Gen 2 with the "measured
+// a part the declared SoC does not have" arm.
+func TestForeignCoresMatchesTheEightGenTwoShape(t *testing.T) {
+	gen2 := partsOf("0x41:0xd4e×1 / 0x41:0xd4d×2 / 0x41:0xd47×2 / 0x41:0xd46×3")
+	if id, ok := foreignCores("", gen2); !ok || id != "sm8550" {
+		t.Fatalf("foreignCores(8 Gen 2 shape) = %q,%v, want sm8550,true", id, ok)
+	}
+	if id, ok := foreignCores("", partsOf("0x41:0xd4e×1 / 0x41:0xd4d×3 / 0x41:0xd46×4")); !ok || id != "mt6985" {
+		t.Fatalf("foreignCores(9200+ shape) = %q,%v, want mt6985,true", id, ok)
+	}
+}
+
+// Every SoC registered from a measured capture must accept that capture back. This is the
+// test that would have caught the three false positives of 2026-11-28: a real device reading
+// its own declared SoC has to come out not_observed, not hit.
+func TestMeasuredSocsAcceptTheirOwnCapture(t *testing.T) {
+	cases := []struct{ declared, parts, gpu string }{
+		{"SM8350", "0x41:0xd05×4 / 0x41:0xd41×3 / 0x41:0xd44×1", "Adreno (TM) 660"}, // Xiaomi 11, M2011K2C
+		{"SM8475", "0x41:0xd46×4 / 0x41:0xd47×3 / 0x41:0xd48×1", "Adreno (TM) 730"}, // Xiaomi 12S Pro, 2206122SC
+		{"MT6833", "0x41:0xd05×6 / 0x41:0xd0b×2", "Mali-G57 MC2"},                   // Redmi Note 13 5G, 2312DRAABC
+		{"SM4450", "0x41:0xd05×6 / 0x41:0xd41×2", "Adreno (TM) 613"},                // Redmi Note 12R, 23076RA4BC
+		{"sdm710", "0x51:0x802×2 / 0x51:0x803×6", "Adreno (TM) 616"},                // Mi 9 SE (SD712 bin), 630996fb
+		{"sdm660", "0x51:0x800×4 / 0x51:0x801×4", "Adreno (TM) 512"},                // vivo X21A, 67f835fb
+		{"sdm845", "0x51:0x802×4 / 0x51:0x803×4", "Adreno (TM) 630"},                // Mi 8, 693735ae
+	}
+	for _, c := range cases {
+		label := factsFrom(map[string]string{
+			"system.socModel": c.declared, "cpu.cpuParts": c.parts, "runtime.glesRenderer": c.gpu,
+		})
+		if label.State == "hit" {
+			t.Errorf("%s: a real capture of its own SoC was charged: basis %v", c.declared, label.Basis)
+		}
+		got := map[string]bool{}
+		for _, b := range label.Basis {
+			got[b] = true
+		}
+		if !got["cpu_core_set"] || !got["gpu_family"] {
+			t.Errorf("%s: want cpu_core_set and gpu_family confirmed, got basis %v", c.declared, label.Basis)
+		}
+	}
+}
+
 func joinBasis(basis []string) string {
 	out := ""
 	for _, b := range basis {

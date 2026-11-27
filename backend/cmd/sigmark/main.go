@@ -371,7 +371,10 @@ func (s server) reports(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_cursor")
 		return
 	}
-	const pageSize = 30
+	pageSize, ok := pageLimit(w, r)
+	if !ok {
+		return
+	}
 	rows, err := s.db.Query(ctx, `SELECT id,batch,received_at,jsonb_build_object(
 	  'model',body->'model','androidApi',body->'androidApi','network',body->'network',
 	  'brand',nullif(brand,'~missing'),'android',nullif(android,'~missing'),'device',nullif(device,'~missing'),'assetId',asset_id,
@@ -420,8 +423,38 @@ func (s server) reports(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
+	// "第 X–Y / 共 N" needs a position, and a keyset cursor does not carry one. Counting the
+	// rows the cursor already skipped is the only honest way to produce it: the alternative —
+	// a page number multiplied by the page size — silently lies whenever a report arrives or
+	// is trashed between two page loads, which is exactly what happens on a live collector.
+	//
+	// The comparison is `>=`, not `>`: the cursor *is* the last row of the previous page, so
+	// the number of rows before this page is "everything at or before it". Measured on
+	// 2026-11-28: with `>` the second page of a 49-row library reported 第 20–39 instead of
+	// 第 21–40 — off by one, because the cursor row itself was never counted.
+	offset := 0
+	if at != nil {
+		if err := s.db.QueryRow(ctx, `SELECT count(*) FROM reports `+reportDimensions+` WHERE `+
+			archivePredicate+archiveFacets+`
+		  AND (trashed_at IS NOT NULL)=$8
+		  AND (received_at,id)>=($9::timestamptz,$10::uuid)`, append(args, trash, at, id)...).
+			Scan(&offset); err != nil {
+			fail(w, 503, "storage_unavailable")
+			return
+		}
+	}
+	total := visibility.Active
+	if trash {
+		total = visibility.Trashed
+	}
+	start, end := 0, 0
+	if len(out) > 0 {
+		start, end = offset+1, offset+len(out)
+	}
 	send(w, 200, map[string]any{"items": out, "nextCursor": next,
-		"active": visibility.Active, "trashed": visibility.Trashed})
+		"active": visibility.Active, "trashed": visibility.Trashed,
+		"pageSize": pageSize, "offset": offset, "total": total,
+		"rangeStart": start, "rangeEnd": end})
 }
 
 func (s server) summary(w http.ResponseWriter, r *http.Request) {

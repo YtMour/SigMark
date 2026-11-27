@@ -147,7 +147,7 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 			}
 		}
 
-		opened, closed, err := syncClusterGaps(ctx, tx, clusterID, g.kind, len(g.samples))
+		opened, closed, err := syncClusterGaps(ctx, tx, clusterID, g.kind, real)
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +175,7 @@ func (s server) rebuildClusters(ctx context.Context) (map[string]any, error) {
 
 // desiredGaps 按簇的当前状态算出「还缺什么」。判据尽量窄：只说得出具体补采动作的才建缺口，
 // 否则缺口队列会变成一张永远清不空的愿望清单。
-func desiredGaps(kind clusterKind, samples int) map[string]string {
+func desiredGaps(kind clusterKind, realSamples int) map[string]string {
 	out := map[string]string{}
 	profile, known := socProfiles[kind.SocKey]
 	if known {
@@ -192,7 +192,12 @@ func desiredGaps(kind clusterKind, samples int) map[string]string {
 	}
 	// 一条样本只能证明「这台机器量出来是多少」，不能证明「这颗芯片都是多少」。
 	// 所以任何簇想要把读数提升成不变量，都需要第二条独立样本。
-	if samples < 2 {
+	// 只数 real 样本，不数 forge。改装样本描述的是改机手段，不是这颗芯片在这台机器上量出来
+	// 多少；拿它去关「第二台样本」等于让伪装者替我们把缺口补上，而缺口本来就是「我们没有
+	// 真机」。这条以前数的是全部样本，只是因为目前每个簇的 forge 样本都恰好落在 gs101
+	// 那个另有 3 条 real 的簇里，所以看不出差别——一旦某天有人在真机上刷伪装模板，它就会
+	// 悄悄把一个从没量过的通道标成「够了」。
+	if realSamples < 2 {
 		out[gapChannelSecondSample] = "single_sample"
 	}
 	return out
@@ -200,8 +205,8 @@ func desiredGaps(kind clusterKind, samples int) map[string]string {
 
 // syncClusterGaps 让缺口队列与当前状态一致：已经补上的关掉（保留行，记下关闭时间），
 // 新出现的打开，仍在缺的保持原样——`opened_at` 不动，否则「缺了多久」会被每次重算清零。
-func syncClusterGaps(ctx context.Context, tx pgx.Tx, clusterID string, kind clusterKind, samples int) (int, int, error) {
-	want := desiredGaps(kind, samples)
+func syncClusterGaps(ctx context.Context, tx pgx.Tx, clusterID string, kind clusterKind, realSamples int) (int, int, error) {
+	want := desiredGaps(kind, realSamples)
 	rows, err := tx.Query(ctx, `SELECT channel,closed_at FROM cluster_gaps WHERE cluster_id=$1`, clusterID)
 	if err != nil {
 		return 0, 0, err

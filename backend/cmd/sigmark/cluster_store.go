@@ -385,7 +385,12 @@ func syncClusterGaps(ctx context.Context, tx pgx.Tx, clusterID string, models []
 		tag, err := tx.Exec(ctx, `INSERT INTO cluster_gaps (cluster_id,channel,reason,opened_at,closed_at)
 		    VALUES ($1,$2,$3,now(),NULL)
 		  ON CONFLICT (cluster_id,channel) DO UPDATE SET
-		    reason=EXCLUDED.reason, closed_at=NULL, opened_at=now()
+		    reason=EXCLUDED.reason, closed_at=NULL,
+		    -- opened_at 只在「从关到开」时重置。还缺着的时候只换了 reason（例如某条样本被
+		    -- trash 让缺口从「需要硬件」变成「单次采样」）不该把 opened_at 清零：
+		    -- 那会把「这条缺口已经挂了三个月」改写成「今天才发现」。
+		    opened_at=CASE WHEN cluster_gaps.closed_at IS NOT NULL THEN now()
+		                   ELSE cluster_gaps.opened_at END
 		  WHERE cluster_gaps.closed_at IS NOT NULL OR cluster_gaps.reason<>EXCLUDED.reason`,
 			clusterID, channel, reason)
 		if err != nil {

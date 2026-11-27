@@ -300,6 +300,11 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 		// overlay disagreement. See socFreqMismatchPoints in score.go for the full argument,
 		// including why a two-entry hand-measured registry must not gate a band.
 		"SOC_FREQ_TABLE_MISMATCH": {"soc_freq_table", 12, axisDeclaration, ""},
+		// There is deliberately no UNCONFINED_CAPABILITY_SET entry. environment.capBnd is
+		// collected and archived but never priced: the value is 0000000000000000 for every
+		// app-uid process on a Pixel 6 and on LDPlayer alike, because zygote forks app
+		// processes with the bounding set cleared. A threshold over that field could only ever
+		// report "normal". See the comment at the end of behaviorAxis in score.go.
 	}
 
 	type seen struct {
@@ -655,7 +660,9 @@ func TestScoreRule1EveryDeductionHasProvenance(t *testing.T) {
 			// label the score layer defines itself over archived rows (fresh_boot_on_aged_rom,
 			// declaration_timeline, soc_freq_table, §2.3 note). Both are documented, so both
 			// are named here rather than the assertion being loosened to "any non-empty
-			// string".
+			// string". capability_breadth is no longer on this list: the rule was removed
+			// along with UNCONFINED_CAPABILITY_SET, so a deduction carrying that label now
+			// means something reintroduced it without restoring the label.
 			derived := deduction.Label == "fresh_boot_on_aged_rom" ||
 				deduction.Label == "declaration_timeline" ||
 				deduction.Label == "soc_freq_table"

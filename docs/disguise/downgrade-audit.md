@@ -524,3 +524,198 @@ bothblank: identity=insufficient value=100 band=A caps=0
 **没有修任何代码。** 本文只做审计，修法建议在 §三 各自条目里，供 lead 排期。
 
 **最重要的一条是缺陷 1**：它是今天那个 bug 的同族，但更安静——今天那个至少留下 `unregistered_soc:` 标记，缺陷 1 连标记都不留，`basis` 直接是空数组。而且它恰好落在"登记得最完整"的那个 SoC 上，这意味着**覆盖越完整、静默越彻底**，这个方向必须扭过来。
+
+---
+
+## 七、C 档可达性分析（本轮新增，2026-11-27）
+
+### 7.1 问题
+
+报告库约 31 份，band 分布 **A=1 / B=4 / C=0 / D=25**。观察到的分数只有 56、71、77、79、80、92、97、100。
+
+**C 档（50–69）一次都没出现。** 是样本没覆盖，还是规则让这个区间不可达？
+
+### 7.2 方法
+
+不推断、不猜分值表——**直接调用真实评分函数穷举**。定义 12 个"扣分输入"（每个改一到两个参数值使一条判据命中），对每个底子遍历它**活着的那批输入**的全部子集，每个世界都走完整生产路径（`scoreFixture` → `profileSignals` → `buildDeviceScore`），包括 R2 单因单果抑制、R7 薄轴掉分母、R8 门槛、R10 盲区、cap 钉档。
+
+这一步已经固化成了常驻回归测试 `backend/cmd/sigmark/score_band_reach_test.go`，三个用例：
+
+| 用例 | 断言什么 |
+| --- | --- |
+| `TestScoreDopingsAreLive` | 每条扣分输入至少在一份底子上产出它自己的码；每份底子活输入不少于 6 条 |
+| `TestBandCIsReachable` | 三份底子各自能落满 `50–69` 全部 20 个整数 |
+| `TestScoreFloorIsNotPinned` | 可达下限不高于 45（防止某次改点值把下半区抬走） |
+
+之所以做成常驻测试而不是一次性探针：前两次的错误都是"探针悄悄失效、数字照样很像样"，这种失败模式只有断言能拦住，人工复查拦不住。
+
+**关键：换三个底子各跑一遍**，因为可达空间取决于底子。这一步是本文最关键的修正——见 7.4。
+
+### 7.3 关键前置：先证明每条触发器是"活的"
+
+这是第三次迭代，前两次都因为**哑触发器**而测错了。哑触发器 = 一个 apply 函数写了值却没能让判据命中，它占着"触发器"的名额，贡献零扣分。枚举因此测的是子集，报的却是全集。
+
+四个典型的哑法（全部实际踩过）：
+
+| 触发器 | 哑法 | 为什么哑 | 正确写法 |
+| --- | --- | --- | --- |
+| `OVERLAY_CODENAME_MISMATCH` | 只写 `environment.overlayDeviceCodename` 的值 | 该键在 `mi8Evidence` 里状态是 `UNAVAILABLE`，`score.go:917-919` 的 gate 要求 `Status == "AVAILABLE"`，走 insufficient | 先 `delete(status, ...)` |
+| `SOC_FREQ_TABLE_MISMATCH` | 写 `300000 1800000 2800000` | 不满足 `cpuFreqBlockPattern`（`hardware_facts.go:102`）的 `a/b/c/d..e` 阶梯格式，`cpuFreqBlocks` 返回 nil，只落 `SOC_FREQ_UNCOMPARABLE` gap | 写成 `300000/400000/500000/600000..1800000;…` |
+| `SELINUX_PERMISSIVE` | 只写 `system.selinux=Permissive` | 该键状态是 `RESTRICTED`，状态优先于值 | 先 `delete(status, ...)` 再写值 + `selinuxEvidence=exact` |
+| `DEBUGGER_ATTACHED` | 写 `runtime.tracerPid` | 这个 group 不存在；真实 key 是 `environment.tracerPid`，且需配 `app.debuggerConnected="是"` | 改对 group |
+
+所以这一版**先跑活性自检再枚举**。而且自检的判据必须是"这条输入能否产出它自己那个扣分码"，不是"扣分码集合有没有变化"——后者会把"底子上本来就在发这条扣分"误判成"哑"，我第一版活性检查就是这么错的。
+
+跑出来：
+
+```
+anchor pixel6    live=10 inert=2  [HARDWARE_CHANNEL_CONFLICT, SOC_FREQ_TABLE_MISMATCH]
+anchor mi8       live=12 inert=0  []
+anchor emulator  live= 8 inert=4  [IDENTITY_SKU, SOC_FREQ_TABLE_MISMATCH,
+                                   FIRMWARE_READ_DENIED, FRESH_BOOT_ON_AGED_ROM]
+lowest reachable score across three anchors: 35
+```
+
+**"在某份底子上哑"和"探针坏了"要分开看。** R2 是单因单果：同一个根因只归到一个标签。所以在 Pixel 6 上，`physicalRam` 造成的冲突已经由 `FOREIGN_PROFILE` 或别的分支承担，再写 `physicalRam=16GiB` 就产不出 `HARDWARE_CHANNEL_CONFLICT` 这个码——这是**设备的真实性质**，不是探针缺陷。
+
+判据因此分成两层：
+
+1. **全局层**：每条扣分输入必须**至少在一份底子上**产出它自己的码。一条处处哑的输入是探针坏了，直接 `t.Errorf`。
+2. **单底子层**：枚举只用**该底子上活着的那个子集**。用惰性输入去枚举，只会增加世界的个数而不增加结果，让测出来的空间看起来比实际窄。
+
+**一个不能省的自检**：活性检查必须写成断言（`t.Errorf`），不能写成日志。一个悄悄失效的探针仍然会打印出很像样的数字——前两次就是这么错的。
+
+### 7.4 结果：C 档在三份底子上都是满覆盖
+
+| 底子 | 活输入 | 世界数 | 可达区间 | 可达值个数 | band 分布 | C 档覆盖 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `pixel6Evidence` | 10 | 1024 | **40–82** | 41 | **D: 1024** | **20/20 全覆盖** |
+| `mi8Evidence` | 12 | 4096 | **35–100** | 64 | A:1 B:1276 C:2494 D:325 | **20/20 全覆盖** |
+| `emulatorEvidence` | 8 | 256 | **42–86** | 41 | **D: 256** | **20/20 全覆盖** |
+
+注意世界数不是一律 4096：只枚举该底子上活着的输入，Pixel 6 是 `2^10`、模拟器是 `2^8`。三份底子并集覆盖 64 个可达值。
+
+**三份底子并集可达（64 个值）：**
+
+```
+35 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62
+63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89
+90 91 92 93 94 95 96 97 98 100
+```
+
+**不可达（37 个）：`0–34`、`36`、`99`。**
+
+### 7.5 三个结论
+
+**① C 档（50–69）完全可达，三份底子各自都是 20/20 全覆盖。** 报告库里 C=0 是**纯样本问题**。当前 31 份报告由"干净真机 × 几台模拟器"构成，恰好没有一份落进 50–69，这与规则无关。
+
+**② 全局下限是 35，不是 52，也不是 58。** 最低世界在 `mi8` 底子上：三轴各扣满，`declaration 23 / behavior 10 / usage 88`，手算 `(23×40 + 10×35 + 88×25)/100 = 34.7 → 35`，`caps=0`（不带 decisive）。`0–34` 和 `36` 不可达是分值组合的整数空洞，不影响任何档位结论（35 与 36 同为 D）。
+
+**③ 同一分数的档位竞争由 cap 决定，与加权无关。** `score.go:655-658` 的 decisive cap 在 `out.Band = scoreBandOf(value)`（`:608`）**之后**执行，只改 band 不改 value。物证是四个 golden 文件：
+
+| golden | value | band |
+| --- | --- | --- |
+| `score-pixel6` | 82 | D |
+| `score-emulator` | 80 | D |
+| `score-emulator-user10` | 75 | D |
+| `score-emulator-permissive` | **52**（算术落在 C） | **D** |
+
+**报告库里那 25 份 D，大部分不是"分数低"而是"被 cap 钉住"。** Pixel 6 和模拟器底子上的每一个世界 band 都是 D，value 却在 40–86 区间波动，正是这个机制。
+
+### 7.6 我在这个问题上错了三次（这一节是本文最重要的部分）
+
+| 次序 | 我的结论 | 错在哪 |
+| --- | --- | --- |
+| 1 | 「`[50,57]` 结构性不可达，下限 58」 | 只跑了 `mi8Evidence` **一个底子** |
+| 2 | 「`0–51` 结构性不可达，下限 52」 | 换了三个底子，但**四个触发器是哑的**（只活 8 条） |
+| 3 | 「C 档三底子 20/20 全覆盖，下限 35」 | 12 条全活 + 三底子 + 活性自检 |
+
+三次的**形状完全相同**：
+
+- 第 1 次：某个底子的输入不在枚举范围 → 结论外推 → 「结构性」
+- 第 2 次：某条触发器的 status 没清 → 通道不计分 → 少算了扣分 → 下限抬高
+
+两次都是**用一个不完整的输入集去支撑一个全域结论**。这和 §一 审计的六个缺陷是同一个形状——那些是"跳过的分支变成清白"，我这些是"漏掉的输入变成断言"。
+
+**更值得记的是：我每次都是被数据推翻的，不是被推理想通的。** 第 1 次靠换底子推翻，第 2 次靠 `score-design` 指出触发器哑掉推翻。这说明改正的机制不能是"下次更小心"，只能是**流程里强制放一道自检**——所以这一版探针把活性检查写成了 `t.Errorf`，哑一条就红。
+
+> **硬规则（本条已写入 `next-directions.md`）**：任何"这个区间/这条路径不可达"的断言，必须满足两个条件才允许写 ——
+> ① 至少在**三个形状不同的真实底子**上验过；
+> ② 枚举前证明**每条输入都能真正影响输出**（活性自检），否则测的是子集，报的是全集。
+
+### 7.7 建议
+
+**不需要改分值表，不需要改档位阈值，不需要新增判据。** 前两次迭代曾基于错误前提（下限 58 / 52）建议过调分值表或重划档位，那些建议全部作废。
+
+真要补 C 档样本，需要的是一台**有 3–8 条中等扣分但不带 decisive cap** 的真实设备——即"有 hook/root 痕迹、声明有小矛盾，但不是模拟器"的机器。这类设备真实存在（报告库里的 56 分那份就接近），只是当前库里没有落在 50–69 区间的。
+
+### 7.8 缺陷 ②–⑥ 现状复核（2026-11-27，同一棵树）
+
+`score.go` 在两次审计之间被改过（删除 capBnd 判据，减 120 行），原文行号已漂移。下面按**语义**重新定位，每条都在当前树上跑了实测探针。
+
+| 缺陷 | 原描述 | 现状 | 证据 |
+| --- | --- | --- | --- |
+| ② | `hardware_facts.go` RAM 格式不可解析时整块跳过 | **仍然存在** | 见下 |
+| ③ | `cpu.cpuInfo` / `system.boardPlatform` RESTRICTED 时既不扣分也不落 gap | **仍然存在** | 见下 |
+| ④ | `bootQemu` 非 `"1"` 时不落 gap | **仍然存在** | 见下 |
+| ⑤ | usage 轴 `decided = 1` 无条件 | **仍然存在**，但后果限于排序键 | 见下 |
+| ⑥ | 两侧都空白 → `insufficient` 有 gap 但 band 回 A | 未复核（需 `device_profile.go` + `identity_consistency.go` 联合场景） | — |
+
+#### 缺陷 ②：RAM 不可解析不留痕
+
+把 MI 8 三份 RAM 字段全改成不可解析：
+
+```
+baseline:     value=100 band=A gaps=[declaration:PROFILE_UNSET(1) declaration:UNAVAILABLE(1) behavior:RESTRICTED(1)]
+garbled RAM:  value=100 band=A gaps=[同上，一字不差]
+>>> SAME GAPS: the garbling left no trace
+```
+
+`hardware_facts.go:344-357` 的循环是 `if value, ok := gibValue(read(key)); ok && value > 0.5`——解析失败就 `continue`，`ram` 少一项，`len(ram) >= 2` 不成立时 `ram_dispersion` 通道**根本不存在**。既不扣分，也不加 `undetermined`。
+
+#### 缺陷 ③：结构性通道 RESTRICTED 不落 gap
+
+三条结构性输入全设 `RESTRICTED`：
+
+```
+structural RESTRICTED: value=97 band=B
+gaps: [declaration:PROFILE_UNSET(1) declaration:UNAVAILABLE(1) behavior:RESTRICTED(1)]
+ded FIRMWARE_READ_DENIED 10pts
+```
+
+gaps 里只有一条 `behavior:RESTRICTED`（那是 `system.virtualModules` 的），`cpu.cpuInfo` 与 `system.boardPlatform` **两个 key 一次都没出现**。设备丢了三条虚拟化通道中的两条，仍拿 `97/B`。
+
+#### 缺陷 ④：`bootQemu` 非 `"1"` 不落 gap
+
+```
+bootQemu="0"     value=100 band=A  qemuDed=[]       gaps 不变
+bootQemu="true"  value=100 band=A  qemuDed=[]       gaps 不变
+bootQemu="1"     value=88  band=D  qemuDed=[35pts]  gaps 不变
+```
+
+`"0"` 和 `"true"` 在语义上都不是「确认没有 QEMU」，但代码把它们与「确认不是 QEMU」等价处理。`score.go:1633` 只有 `p.Value == "1"` 才扣分，其余直接返回 `nil, false`，**不落 gap**。
+
+这是「未知被渲染成干净」的又一例：一个**无法解释的值**被当成了**否定答案**。
+
+#### 缺陷 ⑤：usage 轴 `decided = 1` 无条件
+
+把 usage 两条输入都设 `RESTRICTED`：
+
+```
+axis declaration  score=100   cov=0.67 ded=0
+axis behavior     score=100   cov=0.83 ded=0
+axis usage        score=null  cov=0.00 ded=0    ← 轴分 null，覆盖度 0
+total: value=100 band=B gaps=[... usage:RESTRICTED ×2]
+```
+
+**这里要纠正我自己的一个误判。** 初稿看到「usage 覆盖 0.00、轴分 null、总分 100」就写成了严重缺陷。读代码后发现这是**正确行为**：
+
+`score.go:642-652` 的 R10 扩展明确写了「盲轴只禁止顶档」——`if out.Band == bandA && axisBlind != "" { out.Band = bandB }`。所以 `value=100` 配 `band=B` 正是设计意图：分数保留（排序键），档位压到 B（不能用「一致」描述一张没看完的图）。
+
+**真正剩下的问题比这个小得多**：删掉 usage 证据后分数从 `97` 变 `100`（档位都是 B）。攻击者无法靠删证据升级档位，但可以**抬高排序键**。这是 R7 的已知取舍（原文记录过 MI 8 上 97/B → 100/A 的历史，A 档那条已被 R10 堵上，B 档内的排序键抬高仍开放）。
+
+#### 对 §一 结论的修正
+
+原文说「找到 6 个真实缺陷，修了 0 个」。本轮复核确认 **②③④⑤ 在 2026-11-27 的树上全部仍在**。其中 ⑤ 我初稿误判成「比原文更严重」，读代码后修正为「后果限于排序键」。
+
+这四条可以用同一个判据检出：**把某个输入置为不可读，看 `undetermined` 是否多一条、`value` 是否下降**。只要其中一个不成立，就是「跳过 → 无痕」。

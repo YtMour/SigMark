@@ -117,3 +117,110 @@ run-as com.sigmark.app cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_availabl
 ```
 
 两条都在 `untrusted_app` 域下读取成功，所以它们不只是「shell 能读」。**第三、四节及第五节的表格仍未做这一层实测**，仍按必要条件看待。
+
+## 八、`environment.capBnd`：字段已落地，判据已撤回
+
+`CapBnd`（capability bounding set）是内核对**本进程**施加的能力边界位图，来自 `/proc/self/status`。**这个字段采集了、也上传了，但不参与任何评分。**
+
+### 实测结果
+
+**App 进程自读 `/proc/self/status`，真机和模拟器都是 `0000000000000000`。**
+
+Pixel 6 与雷电 14 装机实采后，`environment.capBnd` 落库值（两台一致）：
+
+```json
+{"group":"environment","key":"capBnd","value":"0000000000000000",
+ "source":"/proc/self/status","status":"AVAILABLE"}
+```
+
+在雷电上用 root 枚举**全部进程**才看清结构：
+
+```
+000001ffffffffff   /system/bin/init second_stage
+000001ffffffffff   zygote64
+000001ffffffffff   /system/bin/keystore2
+000001ffffffffff   [kernel]
+0000000000000000   android.process.acore            ← 普通应用进程
+0000000000000000   com.android.providers.media.module
+0000000000000000   com.android.keychain
+0000000000000000   com.android.packageinstaller
+0000000000000000   com.sigmark.app                  ← 我们
+```
+
+**普通 App 进程的 `CapBnd` 恒为 0，这与模拟器无关**。原因是 Android 的进程模型：app 进程由 zygote fork 时能力边界被清空。只有 init / zygote / 系统守护进程持有 `0x1ffffffffff`。
+
+所以任何以 app 进程 `CapBnd` 位数为输入的判据（包括曾实现的「popcount ≥ 12 就扣 28 分」）在生产路径上**永不可能命中**，已撤回。
+
+### 撤回的原因：这是一个假的覆盖
+
+判据实现完之后，**11 条测试全绿，五份黄金文件零字节变动**。看起来是「判据保守、样本未覆盖」，实际是**判据不可能触发**。
+
+绿的原因不是设计好，是测试喂的 fixture（`0x1ffffffffff`）本身就是那个错误测量方法的产物。测试忠实地验证了错误的假设。
+
+结果比「没有判据」更糟：它给出「这个维度已覆盖」的错觉。
+
+### 测量陷阱：三种读法给出三个不同的值
+
+这是整件事最关键的一节，**不记下来下次一定重犯**。
+
+同一条命令、同一个 shell、**同一台 Pixel 6、同一时刻**，只更换读的是哪个进程：
+
+```
+/proc/1/status          → CapBnd: 000001ffffffffff    ← init，系统守护进程
+/proc/self/status       → CapBnd: 00000000000000c0    ← shell 自己
+/proc/<app-pid>/status  → CapBnd: 0000000000000000    ← App 进程
+```
+
+三种值都是**真的**。没有任何一个是「被拦截后填的假值」——内核不报错、不返回 `EACCES`，就是照实报。这是决定性控制组：换成读 init 就得到全集，说明读取权限没问题。
+
+所以：
+
+| 读法 | 拿到的是 | 能不能当 App 的值 |
+| --- | --- | --- |
+| `adb shell grep /proc/self/status` | shell 自己的边界 | **不能** |
+| `adb shell grep /proc/<app-pid>/status` | App 进程的真实边界（`0`） | 能，但**这就是 0** |
+| `run-as com.sigmark.app cat /proc/self/status` | **`runas_app` 域**的值（`c0`） | **不能** |
+
+`run-as` 那条最阴：`run-as com.sigmark.app cat /proc/self/attr/current` 返回 `u:r:runas_app:s0:c193,c256,c512,c768`——它**不是 App 的 `untrusted_app` 域，也不是 shell 域，是第三个域**。读得到、看起来成功、数字还很好看，但它不是被测对象的边界。
+
+> **我曾经就是拿 `run-as` 的值当 App 的值，写出了「真机 `c0` / 模拟器全集，可区分虚拟化」这个结论，并据此实现了判据。** 真值是 App 进程恒为 `0`，判据一次都不会触发。
+
+### 结论：这个维度对 app 进程是一个常量
+
+在雷电上用 root 枚举全部进程，结构一目了然：
+
+```
+000001ffffffffff   /system/bin/init second_stage
+000001ffffffffff   zygote64
+000001ffffffffff   /system/bin/keystore2
+000001ffffffffff   [kernel]
+0000000000000000   android.process.acore
+0000000000000000   com.android.providers.media.module
+0000000000000000   com.android.keychain
+0000000000000000   com.android.packageinstaller
+0000000000000000   com.sigmark.app
+```
+
+Pixel 6 上 47 个进程是 `0`，559 个是 `0x1ffffffffff`（init / zygote / 守护进程）。两台机器的 `u0_a*` 进程**去重后只有一个值**：`0000000000000000`。
+
+这是 Android 的 zygote fork 模型决定的，**与是不是模拟器毫无关系**。任何以 app 进程 `CapBnd` 位数为输入的判据都永远不可能触发。
+
+### 为什么这个错误特别值得记
+
+判据实现完之后，**11 条测试全绿，五份黄金文件零字节变动**。
+
+看起来是「判据保守、样本未覆盖」，实际是**判据不可能触发**。绿的原因不是设计好，是测试喂的 fixture（`0x1ffffffffff`）本身就是那个错误测量方法的产物。测试忠实地验证了错误的假设。
+
+> **一条永远返回「正常」的检测，和一条永远不跑的检测，在报告里长得一模一样。**
+
+这是本项目「未知被渲染成干净」的另一种形态：前几种在**数据**层（读不到当正常、解析失败当没有），这一种在**判据**层——判据自己不会跑，却占着「这个维度已覆盖」的位置。
+
+**由此得出的硬规则**：新增判据前，必须先证明它能被**真实采集的数据**触发。不是「构造一个输入让它红」，而是「从真实设备采一次，看这个输入会不会出现」。构造输入永远造得出来；真实采集才是判据的定义域。
+### 为什么没登记进 `sysfsFields`
+
+`/proc/self/status` 不是 sysfs 节点。登记它会让 `configuration_evidence.go` 发布 `APP_SYSFS` 与 `kernel_cpu_list` 两个标签，两者都是错的。代价是要在 `protocol.go` 里按名放行 errno，那里加了 `fieldSet >= 29` 的门控，并有测试证明这个放行**不会外溢**到同文件的 `tracerPid`。
+
+### 仍未验证的部分
+
+- **没有 instrumented 测试**：`SafeReader.node(PROCESS_STATUS)` 的真实 I/O 在 JVM 单测里碰不到，单测覆盖的是解析器 + `read/explainMissing/map` 链路。
+- **`/proc/1/status` 这条路已实测否掉**：`run-as com.sigmark.app cat /proc/1/status` → `Permission denied`（exit=1）。app 没有 `readproc` 组（gid 3009），shell 有。所以「改测别的进程」不可行，这个维度在 `untrusted_app` 下永久不可测。

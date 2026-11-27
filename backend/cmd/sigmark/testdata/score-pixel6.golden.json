@@ -1,5 +1,5 @@
 {
-  "version": "sigmark-score/6",
+  "version": "sigmark-score/7",
   "value": 82,
   "band": "D",
   "bandLabel": "高度可疑",
@@ -8,6 +8,8 @@
   "decisive": true,
   "evidenceTier": "SELF_REPORTED",
   "evidenceTierLabel": "仅设备自述",
+  "evidenceTierNote": "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。",
+  "attestationState": "NOT_SUBMITTED",
   "axes": [
     {
       "code": "declaration",
@@ -65,6 +67,13 @@
     }
   ],
   "undetermined": [
+    {
+      "axis": "declaration",
+      "keys": [
+        "environment.attestationChain"
+      ],
+      "reason": "NOT_ARCHIVED"
+    },
     {
       "axis": "behavior",
       "keys": [

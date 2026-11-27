@@ -19,6 +19,9 @@ export type ScorePayload = {
   // 证据层级：回答「这个结论有多少来自设备无法自述的证据」，与 band 的
   // 「有多可疑」是正交的两个问题。旧报告没有这两个字段，必须按缺失处理。
   evidenceTier?: string; evidenceTierLabel?: string;
+  // /7 起新增。evidenceTierNote 是「这份为什么是这一档」的一句话（含验签结论或失败
+  // 原因）；attestationState 是四态枚举。两者都可能缺失（旧报告），按缺失处理。
+  evidenceTierNote?: string; attestationState?: string;
   axes?: ScoreAxis[]; caps?: ScoreCap[]; undetermined?: ScoreUndetermined[];
 };
 
@@ -48,7 +51,11 @@ export type ScoreView = {
   // 无法自述的证据」。旧报告没有这个字段，此时 evidenceTier 为空字符串、hasEvidenceTier
   // 为 false，界面不得显示任何层级结论（不能默认成「仅设备自述」，那也是一种断言）。
   evidenceTier: string; evidenceTierLabel: string; hasEvidenceTier: boolean;
+  // 说明文字：优先取后端 evidenceTierNote，缺失时回退 evidenceTierNotes 静态表。
   evidenceTierNote: string;
+  // 认证证据四态。hasAttestationState=false 时界面不显示状态行（旧报告没有这个字段，
+  // 「没记录」不等于 NOT_SUBMITTED——那也是一句我们没做过的断言）。
+  attestationState: string; hasAttestationState: boolean; attestationStateText: string;
 };
 
 // 五档映射：band 是主产物，label 只是它的中文名。
@@ -70,10 +77,28 @@ export const undeterminedLead = '这些通道没读到，所以本次判断不�
 
 // 证据层级的中文说明。键是后端 evidenceTier 的取值，只写「这一层意味着什么」，
 // 不写分数、不写建议——层级不是分数，不该被读成「可信度百分比」。
+//
+// 这是**回退表**：/7 起每份报告都带 evidenceTierNote，那句才是「这份为什么是这一档」
+// （提交了什么、验签结果、被拒在哪个阶段）。本地表只能说「这一档一般意味着什么」，
+// 说不出单份报告的原因，所以 scoreView() 优先用后端那句，这里只服务老报告。
 export const evidenceTierNotes: Record<string, string> = {
   SELF_REPORTED: '本报告的结论全部来自设备自己声明的值（属性、Build、/proc 读数）。改一处会和另一处矛盾，但整体仍可被同一套改机手段一起改写。',
-  PARTIALLY_ATTESTED: '本报告含至少一项设备无法凭空生成的证据（如认证证书链），但链未通过签名校验，或根证书不是 Google 硬件认证根。它比纯自述难伪造，但仍不足以独立采信。',
-  ATTESTED: '本报告含由 Google 硬件认证根签发的证书链，字段由 TEE 签名。这类声明改属性改不出来。注意：当前版本只解析字段并做交叉比对，尚未在服务端校验签名链。',
+  PARTIALLY_ATTESTED: '本次采集提交过认证材料，但没通过验签，或者通过了却没绑定到本次采集。伪造它比改属性贵，但它仍不足以单独采信。',
+  ATTESTED: '本次采集提交了证书链，服务端验签通过，信任根是 Google 硬件认证根，并且绑定到了这次采集。这类声明改属性改不出来。',
+};
+
+// 认证证据的四态。层级回答「结论有多硬」，状态回答「我们查到哪一步了」——
+// 这两种走不通的路，修法完全不同：
+//   NOT_SUBMITTED → 采集侧根本没拿到链（探针失败、协议还没传），要补采集；
+//   REJECTED      → 拿到链了但验签不过，这是对证据本身的否定，要查为什么被拒；
+//   UNBOUND       → 链自洽但没绑定本次采集（可能从别的设备抄来），要补挑战值比对；
+//   VERIFIED      → 验签通过且已绑定，这一态才能支撑 ATTESTED。
+// 不认识的取值原样透出（不猜含义），与 reasonLabels 的兜底约定一致。
+export const attestationStateLabels: Record<string, string> = {
+  NOT_SUBMITTED: '本次未提交可验签的证书链',
+  REJECTED: '提交了证书链，但验签没通过',
+  UNBOUND: '证书链验签通过，但没绑定到本次采集',
+  VERIFIED: '证书链验签通过，并绑定到本次采集',
 };
 
 // 版本协商。这是 §8.4 的降级约定，之前只写在文档里，代码不读 version 字段。
@@ -106,7 +131,15 @@ export const evidenceTierNotes: Record<string, string> = {
 //   ③ SOC_FREQ_TABLE_MISMATCH（12 分，声明轴）：内核 OPP 频率表与登记的 SoC 不符。
 //      这是 setprop 改不动的指纹，和 ro.board.platform 互为独立见证。
 //   三条都改变 band 的边界判定，所以必须升版本，不能只当前端常量不动。
-export const scoreVersion = 'sigmark-score/6';
+// /7：证据层级（evidenceTier）从「字符串匹配 App 写的一句话」改成「真实验签结论」。
+//   这不是形状变化，是判定变化——它直接推翻了旧报告里的 ATTESTED：旧版只要 App 在摘要里
+//   写了「信任根=Google 硬件认证根」就判 ATTESTED，而那句话是设备自己写的，一个 setprop
+//   级别的对手就能编。现在 ATTESTED 只来自一条验签通过、信任根是 Google 硬件认证根、且
+//   绑定到本次采集的证书链，其余一律降档。实测后果：be09b564 与 c2bee523 从 ATTESTED 掉到
+//   SELF_REPORTED。那是修正，不是退化——所以界面在变档时不得暗示「设备变差了」。
+//   档位本身不影响 band、分数和颜色，但判定规则变了就必须升版本：一个还停在 /6 的前端会
+//   继续把旧的假 ATTESTED 当成可采信的硬件签名证据展示。
+export const scoreVersion = 'sigmark-score/7';
 export const versionMismatchNote = (version: string) =>
   '这份打分来自 ' + version + '，当前界面只认得 ' + scoreVersion +
   '。等级和数字仍按后端原样显示，但颜色已停用——判定规则可能变了，不该用旧阈值给它上色。';
@@ -114,9 +147,10 @@ export const undeterminedNote = '没读到不等于正常：这里列的是判�
 
 // undetermined[].reason 有两族，必须分开显示，否则运维会去重采一台采集完全正常的设备。
 //   - 字段状态（UNAVAILABLE / RESTRICTED / ERROR / NOT_ARCHIVED）回答「App 为什么没读到」。
-//   - 我们自己的记账缺口（PROFILE_UNSET / SOC_FREQ_UNCOMPARABLE / UNMAPPED_SDK_LEVEL /
-//     UNPARSEABLE_PARTITION_DATES）回答「读到了，但判据这边没东西可对」。前两个的修法是
-//     补登记表，所以文案要说得出来。
+//   - 我们自己的记账缺口（PROFILE_UNSET / SOC_FREQ_UNCOMPARABLE / UNPARSEABLE_RAM /
+//     UNMAPPED_SDK_LEVEL / UNPARSEABLE_PARTITION_DATES / QEMU_FLAG_ZERO /
+//     UNRECOGNISED_BOOT_FLAG）回答「读到了，但判据这边没东西可对」。
+//     这几个的修法都是补登记表或补解析器，不是重采设备，所以文案要说得出来。
 // 不认识的 reason 原样透出是安全的兜底（不猜含义）——所以这张表不必枚举穷尽，宁缺勿猜。
 const reasonLabels: Record<string, string> = {
   UNAVAILABLE: '采样时未取得读数',
@@ -127,6 +161,16 @@ const reasonLabels: Record<string, string> = {
   // 频率表读到了，但 socFreqTables 里这颗 SoC 没有实测阶梯，或者值不是可解析的阶梯格式。
   // 与 PROFILE_UNSET 同类：该补的是登记表，不是重采设备。
   SOC_FREQ_UNCOMPARABLE: '读到内核频率表，但该 SoC 缺实测阶梯可对照',
+  // 内存字段有值，但这个字符串按它自己声明的单位读不出数（例如 `8 GB`、`not-a-size`）。
+  // 与 PROFILE_UNSET 同类：该补的是解析器，不是重采设备。过去这种值被静默丢弃，
+  // 于是「把内存全改乱」和「一切正常」在报告上长得一模一样。
+  UNPARSEABLE_RAM: '读到内存值，但按它声明的单位读不出数',
+  // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，
+  // 带值的采集全部来自模拟器会话。所以这不是「干净」，是「这个通道的形状不对」。
+  QEMU_FLAG_ZERO: '启动标记存在但值为 0（真机上该属性通常不存在）',
+  // ro.boot.qemu 的值不是 AOSP 会写的 "1"。App 端白名单只放行 [01]，所以这种值只可能来自
+  // 改过的客户端或伪造的报告——服务端必须自己判断，不能信客户端的过滤。
+  UNRECOGNISED_BOOT_FLAG: '启动标记的取值格式无法识别',
 };
 
 const finite = (value: unknown): number | null =>
@@ -227,6 +271,12 @@ export function scoreView(payload: ScorePayload | null | undefined): ScoreView |
     };
   });
 
+  // 证据层级与认证状态。两者都按「缺失即空」归一，绝不补默认值：
+  // 旧报告没有这些字段，替它写一个 SELF_REPORTED / NOT_SUBMITTED 就是替设备补结论。
+  const tier = typeof payload.evidenceTier === 'string' ? payload.evidenceTier : '';
+  const backendTierNote = typeof payload.evidenceTierNote === 'string' ? payload.evidenceTierNote.trim() : '';
+  const attestationState = typeof payload.attestationState === 'string' ? payload.attestationState : '';
+
   return {
     scored,
     band,
@@ -264,9 +314,15 @@ export function scoreView(payload: ScorePayload | null | undefined): ScoreView |
     // 证据层级。旧报告（字段集 28 之前）没有这两个字段，此时 hasEvidenceTier=false，
     // 界面不得显示任何层级结论——「没记录」和「记录为仅自述」是两件事，
     // 把前者渲染成后者就是又一次「未知被渲染成干净」。
-    evidenceTier: typeof payload.evidenceTier === 'string' ? payload.evidenceTier : '',
+    evidenceTier: tier,
     evidenceTierLabel: typeof payload.evidenceTierLabel === 'string' ? payload.evidenceTierLabel : '',
-    hasEvidenceTier: typeof payload.evidenceTier === 'string' && payload.evidenceTier !== '',
-    evidenceTierNote: evidenceTierNotes[payload.evidenceTier ?? ''] ?? '',
+    hasEvidenceTier: tier !== '',
+    // 说明文字优先用后端那句：只有它知道这份报告提交了什么、验签过没过、卡在哪个阶段。
+    // 静态表是「这一档一般意味着什么」，说不出单份报告的原因，所以只当回退。
+    evidenceTierNote: backendTierNote || (evidenceTierNotes[tier] ?? ''),
+    // 认证状态同理：没有这个字段的旧报告不显示状态行，而不是默认成「没提交」。
+    attestationState: attestationState,
+    hasAttestationState: attestationState !== '',
+    attestationStateText: attestationStateLabels[attestationState] ?? attestationState,
   };
 }

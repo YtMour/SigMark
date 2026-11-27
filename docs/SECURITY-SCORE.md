@@ -1,4 +1,4 @@
-# 设备安全打分（sigmark-score/6）设计与实现
+# 设备安全打分（sigmark-score/8）设计与实现
 
 > ## 铁律：SigMark 是 App
 >
@@ -16,13 +16,13 @@
 >
 > 这条铁律不是新增限制，而是**把一直隐含的假设显式写出来**：§13 F16 的「非空≠对」、§4 R10 的「没看过不等于一致」，前提都是「看到的是 App 看到的东西」。视角一旦混用，那两条规则会同时失效。落到本章见 **§1.3**。
 
-> 状态：**已实现并上线**（`sigmark-score/6` + `sigmark-profile/9` + 字段集 29）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:83](../backend/cmd/sigmark/score.go#L83)），前端 `backend/web/src/score-view.ts` 负责渲染，**310 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**310 PASS / 3 SKIP / 0 FAIL**；3 个 SKIP 是 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`，需要真实库）+ **121 项 Web 测试** + **189 项 Android 单测**锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
+> 状态：**已实现并上线**（`sigmark-score/8` + `sigmark-profile/9` + 字段集 29）。后端 `backend/cmd/sigmark/score.go` 是唯一投影实现（版本常量在 [score.go:114](../backend/cmd/sigmark/score.go#L114)），前端 `backend/web/src/score-view.ts` 负责渲染，**383 个顶层 Go 测试**（`go test -v -count=1 ./cmd/sigmark` 实测：**383 PASS / 7 SKIP / 0 FAIL**；7 个 SKIP 是需要真实库的用例，如 `TestIdentitySummaryPostgres` / `TestRepositoryStatsPostgres` / `TestAssetOverviewPostgres`）+ **133 项 Web 测试** + Android 单测锁住契约，五份黄金文件（Pixel 6 / MI 8 / 仿真器基准 / 仿真器改装两个变体）逐字节冻结真机结论。`go test -count=1 ./...` 全绿、`gofmt -l` 与 `go vet` 干净。
 >
 > 字段集 29 的增量只有 `environment.capBnd` 一个键，**五份黄金文件零字节变动**——原因是真机 `0xc0` 只有 2 位低于阈值 12，模拟器 fixture 属于旧字段集没有该键。这不是判据失效，`TestCapBndEmulatorCaptureIsCharged` 与 `TestCapBndThresholdSurvivesVendorVariation` 证明它在阈值另一侧会触发。
 >
 > **本文的定位**：定义口径与契约。凡是「文档声称、代码没有」的地方，§13 的 F 系列逐条记录；上一版收敛到只剩 U2 一项，**U2 已于 `sigmark-score/2` 落地**，F12 现在没有遗留项。凡是「代码有、文档没写」的地方，同样在 §13 里点出来。这不是一次性的设计稿，而是随实现同步维护的契约。
 >
-> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 29**、字段词典 `sigmark-lan-fields/20`、打分规则 `sigmark-score/6`。
+> 依赖：画像规则 `sigmark-profile/9`（[device_profile.go:25](../backend/cmd/sigmark/device_profile.go#L25)）、**字段集 29**、字段词典 `sigmark-lan-fields/20`、打分规则 `sigmark-score/8`。
 
 >
 > 结论先行：分数是**归档数据的只读投影**；`band` 才是结论，`value` 只用于排序；覆盖不足时不给数字；决定性命中直接把结论压到 D；打分**不能证明设备是真的**。
@@ -150,7 +150,7 @@
 | 布尔标签 9 | `identity_conflict` | declaration | `IDENTITY_APP_UID` | 25 | **是**（仅 model / device 对） |
 | 布尔标签 9 | `identity_conflict` | declaration | `IDENTITY_SKU` | 15 | 否 |
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `FOREIGN_PROFILE` | 30 | **是** |
-| 布尔标签 10 | `hardware_declaration_conflict` | declaration | `HARDWARE_CHANNEL_CONFLICT` | 30 | 否 |
+| 布尔标签 10 | `hardware_declaration_conflict` | declaration | `HARDWARE_CHANNEL_CONFLICT` | 30 | 否（**但身份级通道会另起一条 cap**，见 §6.1 `DECISIVE_PROFILE_UNMATCHED`） |
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `OVERLAY_CODENAME_MISMATCH` | 15 | 否 |
 | 派生 | `fresh_boot_on_aged_rom` | usage | `FRESH_BOOT_ON_AGED_ROM` | 12 | 否 |
 | **非标签通道**（`/4` 新增） | —（不走 `profileSignals`） | behavior | `STRUCTURAL_VIRTUAL_EVIDENCE` | 35 | **是** |
@@ -677,6 +677,7 @@ value = round((40×30 + 35×100 + 25×100) / 100) = round(7200/100) = 72 → B
 | `QEMU_BOOT_FLAG` | —（不走标签表） | `system.bootQemu == "1"`（`qemuBootFlagDeduction`，[score.go:1235](../backend/cmd/sigmark/score.go#L1235)） | D |
 | **`DMI_FIRMWARE_TABLE`** | —（不走标签表） | `system.dmiIdentity` 非空且非 `none`——ARM 手机内核不注册 DMI 类，有表即非手机（`dmiIdentityIsGuest`，[score.go:1319](../backend/cmd/sigmark/score.go#L1319)） | D |
 | **`VIRTIO_DRIVER_LOADED`** | —（不走标签表） | `system.virtualModules` 非空且非 `none`——已加载驱动清单命中 virtio / goldfish / ranchu / qemu / vbox 前缀（`virtualModulesAreLoaded`，[score.go:1330](../backend/cmd/sigmark/score.go#L1330)） | D |
+| **`DECISIVE_PROFILE_UNMATCHED`**（`/8` 新增） | `hardware_declaration_conflict` 的 `HARDWARE_CHANNEL_CONFLICT` 分支 | 声明 SoC**已登记**，且 `basis` 里至少一条**身份级**通道判 conflict：`cpu_core_set`（MIDR 寄存器读出的核集与声明 SoC 无交集）或 `gpu_family`（GLES 渲染器与声明 SoC 的 GPU 列表无交集）（`identityMismatchKeys`，[score.go:1156](../backend/cmd/sigmark/score.go#L1156)） | D |
 
 **第四条是 `/4` 新增的，它和第三条的关系必须写清**：两条都走 `DECISIVE_VIRTUAL_BUILD` 这个 cap，但**互斥**——第三条（黑名单）命中时第四条不出手。原因不是省分，是**它们不是两个独立证据**：它们回答的是同一个问题「这是不是模拟器」，只是问的地方不同。第三条问设备自己（可被改写），第四条问设备有没有自相矛盾（改写成本高得多）。§13 F17 有实测。
 
@@ -693,6 +694,24 @@ value = round((40×30 + 35×100 + 25×100) / 100) = round(7200/100) = 72 → B
 | 5 | **`VIRTIO_DRIVER_LOADED`** | **改不了**：驱动是内建的，`rmmod` 报 `Function not implemented` |
 
 **越往后命中，对手付出的成本越高。** 到第 4/5 条，`setprop` / `resetprop` 这条路彻底断了——这是字段集 27 之前不存在的能力。实测原始输出见 [FIRMWARE-CHANNELS.md](FIRMWARE-CHANNELS.md) §2.3 / §3.4。
+
+**`DECISIVE_PROFILE_UNMATCHED` 为什么是另一条路（`/8`，不是第 8 条模拟器通道）**：它压的不是「这是不是模拟器」，而是「这台机器是不是它声明的那个型号」。触发它需要三件事同时成立——声明**命中登记表**、冲突通道**非空**、且冲突里有身份级通道。这三条正是它不会误伤的原因，也解释了它为什么不与 `FOREIGN_PROFILE` 重复计价：cap 写在 `foreign` 分支的 `else if` 里，一台同时具备「像另一颗登记 SoC」和「身份通道冲突」的设备（金标 Pixel 6 就是这样）只有一个 cap，R2 不变。
+
+**触发集合刻意不含两条通道，两条都是实测结论**：
+
+| 排除的通道 | 为什么不能当身份证据 | 实测支撑 |
+| --- | --- | --- |
+| `ram_dispersion` | 它是设备**自己的三份 RAM 读数**互相矛盾，不需要登记表；诚实机型天然命中（`kernelMemTotal` 恒小于 `totalRam`） | `score_redteam_clean_test.go:18` 的诚实基线：38% 离散、88/**B**。加进触发集合第一个被判 D 的就是它，测试 `TestRamDispersionAloneIsNeverDecisive` |
+| `cpu_capacity_mismatch` | 语义上它确实是三重排除后的「谁也不是」，但**登记表里 `capacity-dmips-mhz` 的跨 OEM 稳定性只是文档推断**，我们手上没有同一颗 SoC 的第二家 OEM 真机样本 | 设计稿 §2.2 的可证伪检验：一旦实测到同 SoC 异 OEM 的 `cpuCapacity` 不同，这条排除就是唯一仍然正确的地方。补样本后再评估，不靠推断放行 |
+
+**`/8` 的全库改动面（实测 61 份重放，不是抽样）**：6 份改判，全部是 B→D，`value` 与 `coverage` 均未变——cap 只改等级不改数字。
+
+| 报告 | 设备 | 改动 | 身份通道 |
+| --- | --- | --- | --- |
+| `32632a5c` / `77ac0fc8` | RMX5010 改机 | 80/B → 80/D、76/B → 76/D | `gpu_family` |
+| `76423849` / `4263018e` / `933fedf6` / `ddb2b82e` | `corot` 移植 ROM 的 Pixel 6 测试机 | 80/B→80/D（`ddb2b82e` 86/B→86/D） | `cpu_core_set` |
+
+后四份与被广泛引用的 `pixel6Evidence`（`745264e0`，字段集 25）是**同一台机器**：它的 `cpuParts` 是 Tensor G1 的 `0xd44/0xd0b/0xd05`，而 ROM 声明 `mt6985`。字段集 ≥24 的同类捕获因为带着 `cpuCapacity`/`cmaTotal`，早已被 `FOREIGN_PROFILE` 判 D；只有字段集 22/23 那几份缺这两个键、又没有身份通道 cap，才停在 B。所以这次改判不是新判据变严，而是**同一台设备在不同字段集下的结论终于一致**——升版前后的分歧本身就是缺陷。诚实零售机零改动：MI 8（`dipper`）100/A、Pixel 6 官方 ROM（`oriole`）97/B、以及字段集 20 那几份没有身份通道的 `corot` 捕获 98/B 全部原样。设计推导与逐条论证见 [score/conflict-decisive-design.md](score/conflict-decisive-design.md)。
 
 **一个必须点明的空档**：这两条新通道在归档的 30 份报告里**零命中**，因为前面的通道先说话了（R2 互斥）。它们的定罪路径目前只由 `score_firmware_test.go` 的 8 个测试锁住，**没有被任何一份真实报告验证过**。详见 §13.1 与 [VIRTUALIZATION-MATRIX.md](VIRTUALIZATION-MATRIX.md) §4.5.3。
 
@@ -911,7 +930,7 @@ R10 落地后的结果是 `value=null`、`band="?"`、`coverage=0.60`——「�
 | --- | --- | --- | --- |
 | `score.version` | string | 否 | 打分规则版本；与 `ruleVersion`（`sigmark-profile/9`）独立 |
 | `score.value` | int | 可 null | 0–100；**三种情况为 `null`**：① R8（总体 coverage < `scoreCoverageFloor`）② `weights == 0`（没有任何轴有权重）③ 声明轴盲 **且** 非决定性（R10 严格形态）。**决定性命中不再是 `null` 的理由**（`/5` 改） |
-| `score.band` | enum | 否 | `A` / `B` / `C` / `D` / `?`；**结论** |
+| `caps[].code` | enum | 否 | `DECISIVE_FOREIGN_PROFILE` / `DECISIVE_IDENTITY_APP_UID` / `DECISIVE_VIRTUAL_BUILD` / `DECISIVE_PROFILE_UNMATCHED`（`/8` 新增） |
 | `score.bandLabel` | string | 否 | 一致 / 有疑点 / 可疑 / 高度可疑 / 未知 |
 | `score.coverage` | number | 否 | 0–1，两位小数；标签可判率，不是字段完整率 |
 | `score.coverageLabel` | string | 否 | 充分可判 / 部分可判 / 勉强可判 / 证据不足 |

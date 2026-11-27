@@ -104,6 +104,38 @@ internal fun lanEndpoint(raw: String): URI? {
 internal fun validFeedback(text: String): Boolean = text.codePointCount(0,text.length) <= 300 &&
     text.none { Character.isISOControl(it) }
 
+/**
+ * 400 有两种完全相反的原因，处理办法也相反，所以必须分开说。
+ *
+ * `field_set_ahead` 表示报告里的字段集比后台新——后台还是旧版本。这时候重新采集是白费的：
+ * 同样的采集脚本、同样的字段集，重来一次仍然是同一个 400。真正要做的是升级管理台。
+ *
+ * `invalid_report` 才是报告本身不合契约。这时两边的字段集可能一致也可能不一致，所以提示要
+ * 覆盖两个方向，不能只叫用户更新应用——实测中出问题恰恰是后台没升级的那一侧。
+ */
+internal fun uploadRejectionMessage(body: String?): String {
+    val text = body.orEmpty()
+    if (text.contains("field_set_ahead")) {
+        val server = fieldSetNumber(text, "serverFieldSet")
+        val report = fieldSetNumber(text, "reportFieldSet")
+        val detail = if (server != null && report != null) "（报告 $report，后台 $server）" else ""
+        return "后台版本较旧$detail：它还不认识这份报告用的字段集。" +
+            "这是管理台需要升级，不是手机的问题，重新采集也不会有用。升级后台后直接重试即可。"
+    }
+    return "报告未通过后台校验：字段取值不符合后台契约。" +
+        "请确认应用与管理台版本匹配（两者都可能是较旧的一方）后再试；" +
+        "若后台刚升级，重新采集一次即可通过。"
+}
+
+/**
+ * 从响应体里读一个整数字段，读不到就返回 null，绝不猜测。
+ *
+ * `(?!\d)` 不能省：`\d{1,3}` 单独用会把 `1234` 匹配成 `123` 并当成字段集显示出来，
+ * 而显示一个错的版本号比不显示更糟——用户会照着错的数字去升错的那一边。
+ */
+private fun fieldSetNumber(body: String, key: String): Int? =
+    Regex("\"$key\"\\s*:\\s*(\\d{1,3})(?!\\d)").find(body)?.groupValues?.get(1)?.toIntOrNull()
+
 internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? = null): UploadReceipt {
     check(lanEndpoint("http://${endpoint.host}:${endpoint.port}") == endpoint)
     val http = endpoint.toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
@@ -131,17 +163,13 @@ internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? 
                 require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false))
                 UploadReceipt(id, reply.opt("assetLinked") as? Boolean)
             }
+            400 -> throw LanFailure(uploadRejectionMessage(errorBody(http)))
             403 -> throw LanFailure("后台未接受当前客户端，请确认手机和管理台版本匹配。")
-            400 -> throw LanFailure("报告未通过后台校验。通常是采集字段与后台版本不一致，请更新应用后重新采集。")
             413 -> throw LanFailure("报告超过后台接收上限。")
             409 -> throw LanFailure("提交编号已对应另一份内容，未覆盖旧报告。如需产生新报告，请重新采样。")
             429 -> throw LanFailure("提交过快，请稍候再试。")
             503 -> {
-                val message = http.errorStream?.bufferedReader()?.use {
-                    val text = CharArray(512)
-                    val count = it.read(text)
-                    if (count > 0) String(text, 0, count) else ""
-                }
+                val message = errorBody(http)
                 if (message?.contains("\"uploads_paused\"") == true) throw LanFailure("管理员已暂停接收报告。可先保存本地 JSON。")
                 throw LanFailure("后台暂时无法接收报告，请稍后重试。")
             }
@@ -151,3 +179,15 @@ internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? 
 }
 
 internal class LanFailure(message: String) : Exception(message)
+
+/**
+ * 把错误响应体的前 512 字符读出来，读不到返回 null。
+ *
+ * 单独抽出来的原因是它必须读**错误流**：`inputStream` 在 4xx/5xx 上会抛异常，
+ * 而 400 的正确提示完全依赖这里读到的 `error` 取值。
+ */
+private fun errorBody(http: HttpURLConnection): String? = http.errorStream?.bufferedReader()?.use {
+    val text = CharArray(512)
+    val count = it.read(text)
+    if (count > 0) String(text, 0, count) else null
+}

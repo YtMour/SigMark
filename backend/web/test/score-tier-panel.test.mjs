@@ -15,7 +15,7 @@ import {render} from './render-panel.mjs';
 
 // 一份「已给分」的报告，tier 由参数注入；其余字段固定，好让 tone 的差异只能来自 tier。
 const report = (extra = {}) => ({
-  version: 'sigmark-score/7', value: 72, band: 'C', bandLabel: '可疑',
+  version: 'sigmark-score/8', value: 72, band: 'C', bandLabel: '可疑',
   coverage: 0.9, coverageLabel: '大部分可判', decisive: false,
   axes: [{
     code: 'declaration', label: '声明一致性', weight: 40, score: 72, coverage: 0.9, deductions: [],

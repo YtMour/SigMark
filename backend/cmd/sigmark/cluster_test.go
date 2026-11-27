@@ -175,37 +175,95 @@ func TestClusterKeepsOneMotherboardDespiteEightRendererClaims(t *testing.T) {
 	}
 }
 
-// 缺口队列只在「能说出具体补采动作」时才建行。gs101 是唯一量过 capacities/cmaMiB 的 SoC，
-// 所以它的容量通道不该出现在缺口里；其余 SoC 必须出现。
-func TestGapsOnlyNameChannelsWeHaveNotMeasured(t *testing.T) {
-	gs101 := desiredGaps(clusterKind{SocKey: "gs101"}, 5)
-	if _, ok := gs101[gapChannelCPUCapacity]; ok {
-		t.Errorf("gs101 已量过 capacities，不该开缺口: %v", gs101)
+// 期望值只吃真机样本。伪装样本的容量读数是整套复制来的——39 份伪装报告的 cpu_capacity
+// 全是 160/498/1024、CmaTotal 全是 652 MiB，正是那台 Pixel 6 的值。把它当期望值，
+// 等于把模板当基准。
+func TestModelExpectationsIgnoreForgedSamples(t *testing.T) {
+	samples := []clusterSample{
+		{Origin: clusterReal, Model: "Redmi Note 12R", Device: "sky", Capacities: "478/1024", CmaMiB: 244,
+			Kind: clusterKind{SocKey: "sm4450", CoreSet: "0xd05+0xd41"}, Gpu: "adreno"},
+		{Origin: clusterForge, Model: "Pixel 6 Pro", Device: "raven", Capacities: "160/498/1024", CmaMiB: 652,
+			Kind: clusterKind{SocKey: "gs101", CoreSet: "0xd05+0xd0b+0xd44"}, Gpu: "mali-g78"},
 	}
-	if _, ok := gs101[gapChannelCMATotal]; ok {
-		t.Errorf("gs101 已量过 cmaMiB，不该开缺口: %v", gs101)
-	}
-	other := desiredGaps(clusterKind{SocKey: "sm4450"}, 5)
-	if other[gapChannelCPUCapacity] != "never_measured" || other[gapChannelCMATotal] != "never_measured" {
-		t.Errorf("未量过容量的 SoC 应开两个缺口: %v", other)
-	}
-}
-
-// 单条样本不能升格成不变量：任何簇都要第二条独立样本才算「够了」。这里的数字是 **real** 样本数，
-// 不是簇里的报告总数——改装样本不能用来补我们的缺口。
-func TestGapsAlwaysAskForASecondSampleUntilThereAreTwo(t *testing.T) {
-	if got := desiredGaps(clusterKind{SocKey: "gs101"}, 1); got[gapChannelSecondSample] != "single_sample" {
-		t.Fatalf("单样本簇缺 second_sample 缺口: %v", got)
-	}
-	if _, ok := desiredGaps(clusterKind{SocKey: "gs101"}, 2)[gapChannelSecondSample]; ok {
-		t.Fatal("两条样本后不该再要第二样本")
+	got := buildModelExpectations(samples)
+	if len(got) != 1 || got[0].Model != "Redmi Note 12R" {
+		t.Fatalf("期望值不该包含伪装样本: %+v", got)
 	}
 }
 
-// 未登记的 SoC 连核集都是猜的，两个容量通道一起记，且原因不同于「已登记但没量过」。
-func TestGapsForAnUnregisteredSocSaySo(t *testing.T) {
-	got := desiredGaps(clusterKind{SocKey: "mt6989"}, 3)
-	if got[gapChannelCPUCapacity] != "soc_unregistered" {
-		t.Fatalf("want soc_unregistered, got %v", got)
+// 同一型号两次采样不一致时不取平均、不合并，把矛盾本身记下来。
+// 取平均会把「两台机器读数不同」抹成「差不多」，而不同本身就是结论。
+func TestModelExpectationsKeepConflictingReadingsAsAConflict(t *testing.T) {
+	kind := clusterKind{SocKey: "sm4450", CoreSet: "0xd05+0xd41"}
+	samples := []clusterSample{
+		{Origin: clusterReal, Model: "Redmi Note 12R", Device: "sky", Capacities: "478/1024", CmaMiB: 244, Kind: kind},
+		{Origin: clusterReal, Model: "Redmi Note 12R", Device: "sky", Capacities: "470/1024", CmaMiB: 232, Kind: kind},
+	}
+	got := buildModelExpectations(samples)
+	if len(got) != 1 || got[0].Samples != 2 {
+		t.Fatalf("want 一条 2 样本的期望值: %+v", got)
+	}
+	if !containsChannel(got[0].Conflicts, "cpu_capacity") || !containsChannel(got[0].Conflicts, "cma_total") {
+		t.Fatalf("两次读数不同必须记矛盾: %+v", got[0].Conflicts)
+	}
+}
+
+// 第一次读不到 capacity、第二次读到了：这是内核/ROM 差异，不是矛盾。
+func TestModelExpectationsTreatUnreadableThenReadableAsProgress(t *testing.T) {
+	kind := clusterKind{SocKey: "sdm845", CoreSet: "0x802+0x803"}
+	samples := []clusterSample{
+		{Origin: clusterReal, Model: "MI 8", Device: "dipper", Capacities: "", CmaMiB: 200, Kind: kind},
+		{Origin: clusterReal, Model: "MI 8", Device: "dipper", Capacities: "1024", CmaMiB: 200, Kind: kind},
+	}
+	got := buildModelExpectations(samples)
+	if len(got) != 1 || got[0].Capacities != "1024" {
+		t.Fatalf("want 补上的 1024: %+v", got)
+	}
+	if len(got[0].Conflicts) != 0 {
+		t.Fatalf("读到 vs 没读到不是矛盾: %+v", got[0].Conflicts)
+	}
+}
+
+// 单一机型只采过一次 —— 这条缺口**现在就能关**：同一台机器隔天再采一次即可。
+func TestGapsAskForARepeatCaptureNotANewMachine(t *testing.T) {
+	models := []modelExpectation{{Key: "mi 8|dipper", Samples: 1}}
+	got := desiredGaps(models, 1, true)
+	if got[gapChannelModelRepeat] != "single_capture" {
+		t.Fatalf("want model_repeat/single_capture: %v", got)
+	}
+	// 同 SoC 只有一个机型：这条要新硬件，必须与上一条分开报。
+	if got[gapChannelSocCrossModel] != "needs_hardware" {
+		t.Fatalf("want soc_cross_model/needs_hardware: %v", got)
+	}
+
+	// 采第二次（同一台机器）——第一条关，第二条仍然挂着。
+	models = []modelExpectation{{Key: "mi 8|dipper", Samples: 2}}
+	got = desiredGaps(models, 2, true)
+	if _, ok := got[gapChannelModelRepeat]; ok {
+		t.Fatalf("同一台机器采两次后不该再要重复采样: %v", got)
+	}
+	if got[gapChannelSocCrossModel] != "needs_hardware" {
+		t.Fatalf("跨机型那条不该被同一台机器的重复采样关掉: %v", got)
+	}
+}
+
+// 两个机型同一 SoC：跨机型那条才关得掉。
+func TestGapsDropTheCrossModelAskWhenTwoModelsExist(t *testing.T) {
+	models := []modelExpectation{{Key: "a|x", Samples: 1}, {Key: "b|y", Samples: 1}}
+	got := desiredGaps(models, 2, true)
+	if _, ok := got[gapChannelSocCrossModel]; ok {
+		t.Fatalf("两个机型后不该再要跨机型样本: %v", got)
+	}
+}
+
+// 内核不暴露 cpu_capacity：这不是「没采」，是「读不到」，补采也关不掉，要换 ROM。
+func TestGapsNameAnUnreadableCapacityChannel(t *testing.T) {
+	models := []modelExpectation{{Key: "mi 8|dipper", Samples: 2}}
+	got := desiredGaps(models, 2, false)
+	if got[gapChannelCapacityUnreadable] != "kernel_or_rom" {
+		t.Fatalf("want capacity_unreadable/kernel_or_rom: %v", got)
+	}
+	if _, ok := desiredGaps(models, 2, true)[gapChannelCapacityUnreadable]; ok {
+		t.Fatal("读到 capacity 时不该报这条")
 	}
 }

@@ -74,3 +74,13 @@
   border-inline-start-width: 3px; border-radius: var(--radius-control); background: var(--surface-recessed); }
 .score-version h3 { margin: 0 0 .3rem; font-size: .95rem; color: var(--muted); }
 .score-version p { margin-block: .2rem; }
+
+/* 证据层级：与 band 正交的第二个结论，所以整块用中性色。
+   它既不是「更可疑」（不该用琥珀/红），也不是「通过」（不该用薄荷绿）——
+   给任何一种颜色都会让人把「来源不同」读成「更安全 / 更危险」。 */
+.score-tier { min-inline-size: 0; padding: .55rem .75rem; border: 1px solid var(--line-subtle);
+  border-inline-start-width: 3px; border-radius: var(--radius-control); background: var(--surface-recessed); }
+.score-tier h3 { margin: 0 0 .25rem; font-size: .92rem; }
+.score-tier p { margin-block: .2rem; }
+/* 说明文字很长（一句话讲清这一层意味着什么），所以给一点行高，别挤成一坨。 */
+.score-tier p:not(.muted) { line-height: 1.55; }

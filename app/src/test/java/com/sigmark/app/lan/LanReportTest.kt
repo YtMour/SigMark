@@ -24,7 +24,11 @@ class LanReportTest {
         assertEquals(setOf("runtime.vulkanVersion","media.cameraCapabilitySummary","sensors.typeWakeupSummary"),
             lanParameters(snapshot).map { it.group+"."+it.key }.toSet())
         val report = lanReport(snapshot,"0.20.0","")
-        assertEquals(28, report.fieldSetVersion)
+        // Relative on purpose: this test is about the report *stamping* the current field set,
+        // not about what the number happens to be. The number itself is pinned once, in
+        // sharesProtectionFlagsButNotLocalIdentityEvidence below, so a bump stays one deliberate
+        // edit instead of a hunt through every test that mentions a version.
+        assertEquals(LanFieldSetVersion, report.fieldSetVersion)
         assertEquals(7, report.copy(fieldSetVersion = 7).copy(feedback = "old draft").fieldSetVersion)
     }
 
@@ -65,7 +69,10 @@ class LanReportTest {
             DeviceInfoItem(key,key,value,"public Android API")
         })))
         assertEquals(setOf("keyguardSecure","storageEncryption"),lanParameters(snapshot).map { it.key }.toSet())
-        assertEquals(28,LanFieldSetVersion)
+        // The one place the field-set number is written down. Field set 29 adds
+        // environment.capBnd; the resource file, the Go allowlist and the Go ceiling move with
+        // it, and a stale literal here is the cheapest possible warning that one of them did not.
+        assertEquals(29,LanFieldSetVersion)
     }
 
     // The QEMU boot flag is an ordinary app-visible property: it is projected with its

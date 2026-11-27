@@ -99,6 +99,12 @@ var versionedParameters = []versionedParameter{
 	// a setprop-level disguise cannot reach it — forging it means editing the kernel device
 	// tree or intercepting sysfs. Compared against socProfiles, never decisive.
 	{"cpu", "cpufreqTable", 28},
+	// Field set 29: the capability bounding set this process was given, read out of
+	// /proc/self/status. Collected and archived as a recorded fact, never scored: an app
+	// process is forked by zygote with its bounding set cleared, so the value is
+	// 0000000000000000 on a Pixel 6 and on LDPlayer alike, and a threshold over a constant
+	// can only report "normal". See the comment at the end of behaviorAxis in score.go.
+	{"environment", "capBnd", 29},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -157,7 +163,15 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 	}
 	if p.Errno != nil && (!(sysField || appProperty || (p.Group == "system" && oneOf(p.Key, "selinux", "selinuxPolicy")) ||
 		(p.Group == "cpu" && oneOf(p.Key, "cpuInfo", "features", "cpu0MaxFrequency", "kernelFull", "kernelMachine", "pageSize")) ||
-		(p.Group == "memory" && p.Key == "swap") || (schema >= 3 && p.Group == "environment" && p.Key == "selinuxDomain")) ||
+		(p.Group == "memory" && p.Key == "swap") || (schema >= 3 && p.Group == "environment" && p.Key == "selinuxDomain") ||
+		// capBnd is a /proc read, so it is deliberately NOT a sysfsFields registration: naming
+		// /proc/self/status a sysfs node would publish APP_SYSFS in the field dictionary and be
+		// a lie about the channel. But a /proc read is still a file read, and SafeReader's
+		// errnoResult is the only producer of an errno — so without this clause a denied
+		// /proc/self/status would make the whole report malformed and lose the capture. That is
+		// the field set 27 incident in a new place, so the permission is granted by name here
+		// and the row is allowed to say "asked and refused" instead of silently going absent.
+		(fieldSet >= 29 && p.Group == "environment" && p.Key == "capBnd")) ||
 		p.Status == "AVAILABLE" || *p.Errno < 1 || *p.Errno > 4095) {
 		return false
 	}
@@ -548,6 +562,9 @@ func decodeStrict(r io.Reader, dst any) error {
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 29 {
+		return 264 // 240 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 28 {
 		return 263 // 239 fixed keys and up to 24 dynamic partition rows.
 	}

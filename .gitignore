@@ -12,6 +12,7 @@ node_modules/
 backend/web/dist/
 backend/build-data/
 backend/build-catalog/
+.kotlin/
 安卓采集.md
 技术栈方案.md
 指纹采集.md

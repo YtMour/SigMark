@@ -135,3 +135,29 @@ CREATE TABLE IF NOT EXISTS cluster_gaps (
   closed_at timestamptz,
   PRIMARY KEY (cluster_id, channel)
 );
+
+-- 机型级期望值：一台真机量一次，就够立它自己的期望值。
+--
+-- 为什么不是 SoC 级：实测 8 台真机给出 8 组互不相同的 (cpu_capacity, CmaTotal)
+-- （160/498/1024+652、325/828/1024+360、277/832/1024+488、478/1024+244、356/1024+336，
+-- 另三台读不到 capacity 但 CMA 分别是 200/172/196 MiB）。这两个量来自内核 OPP 表与设备树，
+-- 是**机型级**常量，不是 SoC 级常量。所以「等第二台同 SoC 的机器」永远证明不了 SoC 级不变量——
+-- 那不是一个还缺数据的结论，而是一个不存在的结论。
+--
+-- `samples` 是参与计算的真机样本数（伪装样本一律不进）。`conflicts` 记录同一型号内互相
+-- 矛盾的通道；不一致时不取平均、不合并，保留矛盾本身。
+CREATE TABLE IF NOT EXISTS device_expectations (
+  cluster_id uuid NOT NULL REFERENCES device_clusters(id) ON DELETE CASCADE,
+  model_key text NOT NULL,
+  model text NOT NULL,
+  device text NOT NULL DEFAULT '',
+  soc_key text NOT NULL,
+  core_set text NOT NULL,
+  gpu_family text NOT NULL,
+  capacities text NOT NULL DEFAULT '',
+  cma_mib int NOT NULL DEFAULT 0,
+  samples int NOT NULL DEFAULT 1,
+  conflicts text[] NOT NULL DEFAULT '{}',
+  measured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (cluster_id, model_key)
+);

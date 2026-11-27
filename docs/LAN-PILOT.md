@@ -125,7 +125,21 @@ python -u backend/scripts/build_worker.py work --origin http://<LAN_BIND>:<LAN_P
 - 顶层：`reportId, ruleVersion, capturedAtEpochMs, linked, historyDays, historyLimit, historySamples, historyLimited, labels`。采样时间是手机上报的 Unix 毫秒，不是接收时间或受信时间戳。
 - 时间窗：所选报告采样时间前 30×24 小时（左闭右开）；仅使用当前同一资产、未入回收站、且接收时间不晚于所选报告的样本。同一采样毫秒不互为历史；按采样时间降序，数量超过 50 时只算最近 50 份，并标记截断。这不限制入库或保留数量。未归组只评估当前报告。
 - 每项：`code`、`state=hit|not_observed|insufficient`、逐字段 `evidence`（`key/status` 与可用的 `value/source/reason/errno`）。`NOT_ARCHIVED` 意味着这份报告没有该字段，并不推断手机不支持。历史命中数是 `historyHits`，分母是本项可判断的历史样本 `historyEvaluable`；不足项不算零。若命中历史，则有 `lastHistoricalHit.id/capturedAtEpochMs` 指向在库原件。
+- `score.undecidedReasons`：结论为「判定不足」（`band="?"`）时的原因码，取值固定为 `field_set_too_old`（字段集 < 24，不出结论）、`field_set_no_environment`（字段集 < 26，不判环境轴但照给数值）、`coverage_below_floor`、`weights_all_zero`、`declaration_blind_and_undecisive`。为空时这个键**整个不出现**，所以老报告与老客户端的 JSON 形状不变。原因码与 band 从同一个判定点产出，界面不可能说「没结论」而接口说不出为什么。
 - 复现：从仓库根目录运行 `docker build -t sigmark-qa:device-profile backend`、`python -B backend/scripts/qa_device_profile.py --browser`。浏览器需 Node 可解析 Playwright，使用本机 Chrome 时设置 `SIGMARK_QA_BROWSER=chrome`。不带 `--browser` 仅跑 SQL/API。测试启动独立临时 PostgreSQL 与 API，不向配置的仓库上传。对明确指定的真实归档仅 GET：按工作台文档设置 QA 地址和本地令牌，执行 `node backend/web/qa/device-profile.cjs --archive <报告UUID>`。
+
+### 可复核证据包读取契约
+
+`GET /api/admin/reports/{id}/evidence-package`，鉴权与错误码同设备画像（401/400/404/503）。
+
+这个接口回答一个很窄的问题：**不看我们的代码，能不能得出同一个结论。** 所以包里必须同时有原始输入、中间推导和版本号——缺任何一样都只能选择相信导出人。
+
+- 顶层：`packageVersion, reportId, batch, receivedAt, versions, inputDigest, inputDigestAlgorithm, fieldCount, availableCount, fields, labels, score, recompute, caveats`。
+- `fields` 是参数的原样投影（`group/key/status/value/source/reason/note`），字段名与上传 JSON 一致，避免同一份数据在包里和接口里叫两个名字。
+- `inputDigest`：`sha256` over 按 `group.key` 排序、以 `<TAB>` 分隔 `group.key / status / source / value` 的行，`value` 为 nil 时写字面量 `-`。排序必须参与，否则客户端上报顺序变化会算出两个指纹；`status` 必须参与，否则「系统拒绝读取」和「读到空值」会撞成同一个指纹。
+- `recompute`：给出重算入口与命令。分数不落库，永远按当前 `profileVersion`/`scoreVersion` 重算，所以结论必须连版本号一起给出。
+- `caveats`：只写报告里真实存在的限制（RESTRICTED 通道数、字段集旧于当前版本），不写通用免责声明——通用免责声明会让复核方学会跳过整段文字。
+- 包里**不含**任何设备唯一标识；需要资产关联时用 `GET /api/admin/reports/{id}?include=asset`。
 
 ## 服务器部署前
 

@@ -447,9 +447,17 @@ func (s server) listDeviceClusters(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
+	// 「这张表比库里旧多少」和簇内容一起返回，读者就不用自己去比 rebuiltAt 与最新收到的报告。
+	// 数不出来不算错：陈旧提示是附加信息，为它让整个接口 503 是本末倒置。
+	stale, staleErr := s.staleClusterReports(ctx)
+	if staleErr != nil {
+		log.Printf("cluster staleness check failed (list): %v", staleErr)
+	}
 	send(w, 200, map[string]any{
 		"clusters":      payload,
 		"rebuiltAt":     rebuiltAt,
+		"staleReports":  stale,
+		"staleHint":     clusterStalenessSentence(stale),
 		"classifiedBy":  clusterClassifiedBy,
 		"isDerivedData": true,
 	})

@@ -269,3 +269,22 @@ test('重算结果用一句话回显，截断时说出来',async t=>{
   const cut=mod.rebuildSentence({scannedReports:20000,clusters:8,gapsOpened:0,gapsClosed:0,expectations:8,limit:20000,truncated:true});
   assert(cut.includes('只处理了最近 20,000 份'));
 });
+
+// 陈旧提示：空串表示「不说」，非空必须同时给出「缺了几份」和「怎么修」。
+// 这三件事缺一件，读者就会把「表旧了」读成「有设备没归属」或者「系统坏了」。
+test('stale banner stays silent when fresh and names the fix when stale',async()=>{
+  const mod=await panel();
+  assert.equal(mod.staleBanner(0,''),'');
+  assert.equal(mod.staleBanner(undefined,undefined),'');
+  assert.equal(mod.staleBanner(-2,'x'),'');
+
+  const text=mod.staleBanner(3,'簇表比库里的报告旧：有报告是在上次重算之后入库的，下面这些计数暂不包含它们。');
+  assert(text.includes('簇表比库里的报告旧'),'必须点明是哪张表旧了');
+  assert(text.includes('3 份待纳入'),'必须给出缺了几份');
+  assert(text.includes('重算'),'必须给出修法');
+
+  // 后端没给 hint 时前端要能自己说清，而不是显示一个空的「数据不是最新的：」。
+  const fallback=mod.staleBanner(1,undefined);
+  assert(fallback.includes('簇表比库里的报告旧'));
+  assert(fallback.includes('1 份待纳入'));
+});

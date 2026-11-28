@@ -34,6 +34,11 @@ type server struct {
 }
 
 func main() {
+	// `sigmark romcheck` reads one local report and needs neither a database nor a token,
+	// so it is dispatched before the environment is validated. See rom_diagnose.go.
+	if len(os.Args) > 1 && os.Args[1] == "romcheck" {
+		os.Exit(runROMCheck(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	// `sigmark deploycheck` answers "is the running image built from this checkout?" and
 	// must work without a database or an admin token, so it is dispatched before the
 	// environment is validated. See fieldset_release_deploy.go.
@@ -64,6 +69,8 @@ func main() {
 	}
 	s := server{db: db, token: token, readerToken: readerToken, batch: batch, secureCookies: os.Getenv("COOKIE_SECURE") == "true",
 		builds: &buildCenter{root: os.Getenv("BUILD_DATA"), catalog: os.Getenv("BUILD_CATALOG")}}
+	// 兜底扫一次「簇表有没有落后于库」，覆盖上传之外的入口（恢复回收站、撤销合并、改归属）。
+	s.startClusterGuard()
 	srv := listener(":8080", s.routes())
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -141,6 +148,7 @@ func (s server) routes() http.Handler {
 				read.Get("/device-assets", s.deviceAssets)
 				read.Get("/device-assets/{id}/dossier", s.deviceDossier)
 				read.Get("/device-clusters", s.listDeviceClusters)
+				read.Get("/model-expectations", s.listModelExpectations)
 				read.Get("/reports/{id}", s.reportDetail)
 				read.Get("/reports/{id}/device-profile", s.deviceProfile)
 				read.Get("/reports/{id}/evidence-package", s.reportEvidencePackage)
@@ -280,6 +288,8 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
+	// 新报告进库 → 让派生数据跟上。这一步不阻塞响应，失败只记日志（见 cluster_auto.go）。
+	s.nudgeClusters("ingest")
 	send(w, 201, map[string]any{"reportId": id, "batch": config.Batch, "assetLinked": linked})
 }
 

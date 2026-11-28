@@ -330,15 +330,92 @@
 
 ## 九、v1 完成的定义
 
+| # | 判据 | 现状（2026-11-28 晚） |
+| --- | --- | --- |
+| 1 | 41 份（及此后新到）报告 100% 能回答三件事：归属哪个 asset、声称是谁、实际是哪个硬件簇 | **达成**：50 份活跃报告 / 9 个 asset / 8 个簇，三类归属都有接口 |
+| 2 | 任何一份报告都不会展示「不可复算」之外的分数 | **达成**：分数不落库，按 `sigmark-score/9` 每请求复算 |
+| 3 | `fs<24` 的报告表现为「判定性：insufficient + 原因」，不出现 A/B | **达成**（闸门已上线），但活跃库当前**没有** fs<24 的报告（分布 25×7 / 28×2 / 29×41），所以这条在线上是 no-op，只有单测构造验证过 |
+| 4 | 按机型查询参考指纹时，返回的每一条都是 `origin=real` | 接口 `GET /api/admin/model-expectations` 已存在；数据源 `device_expectations` 只由 real 样本产生 |
+| 5 | 缺口队列里没有「人工已补齐」的行；每条关闭都有对应的新到 real 报告 | **达成**：唯一关闭的一条（sdm845 / `model_repeat`）由 MI 8 第二次真实上传触发 |
+| 6 | 后台能按 30/50/100 翻页，并显示「第 X–Y / 共 N」 | **达成**（2026-11-28 上线，越界 400 `invalid_limit`） |
+| 7 | 归档快照存在且 sha256 校验通过；被删的报告在 `report_mutations` 有账 | **快照达成**（见下）；**「被删的 7 份」不存在**，见下一节 |
 
+### 批次 C 的实际结论：那 7 份被删的样本不在这个库里
 
-1. 41 份（及此后新到）报告 100% 能回答三件事：归属哪个 asset、声称是谁、实际是哪个硬件簇。
-2. 任何一份报告都不会展示「不可复算」之外的分数：分数要么按当前规则复算得出，要么明确写「无法复算」。
-3. `fs<24` 的报告在界面上表现为「可判定性：insufficient + 原因」，不再出现 A/B。
-4. 按机型查询参考指纹时，返回的每一条都是 `origin=real`。
-5. 缺口队列里没有「人工已补齐」的行；每一条关闭都有对应的新到 real 报告。
-6. 后台能按 30/50/100 翻页，并显示「第 X–Y / 共 N」。
-7. 归档快照存在且 sha256 校验通过；被删的 7 份在 `report_mutations` 有账。
+计划里写的是「先归档再 trash 7 份误导样本（`2b5f56eb` / `55b00f37` / `890f2714` / `e538c2a2` /
+`3791eb62` / `a65bfefe` + MI 8 `ed0d9ff6`）」。逐个核对后发现：**这 7 个 id 在活跃库里一个都不存在**
+（活跃 50 份、回收站 0 份）。
+
+`report_mutations` 台账里确实有 21 条记录，但全部集中在 2026-11-27 13:39–14:03，是接口冒烟测试留下的
+（单条 trash → restore → purge 的循环，5 次 purge 真正生效，id 为 `82585206` / `198f9c2a` / `576f3043` /
+`ff28efd9` / `cc7fe0f3`），**不是批次 C 的处置记录**。
+
+所以批次 C 在本库无事可做，而这个结论必须写下来：如果照计划「执行处置」，我会去删一批不存在的 id，
+然后在报告里写「已清理 7 份」——那是假账。那 7 份应当来自 61 份**离线语料**
+（`output/corpus-archive-20261127`，不在仓库内），不在这台部署机的数据库里。
+
+同时钉一条纪律：`1891f976` 那个 asset 上的 **41 份伪装报告必须留着**。它们是 `origin=forge` 的证据，
+证明陷阱有效；删掉它们不是「清理误导数据」，是销毁证据。会让读者误以为有 41 台设备的，从来不是这些行，
+而是「不看 asset 只看报告条数」的读法。
+
+### 派生数据怎么跟上：三条路径，不是三选一
+
+簇表是派生数据。2026-11-28 的事故：一份 19:40 入库的报告，簇表还是 19:34 算的，于是「簇内计数之和」
+比「活跃报告数」少一份——读者第一反应会是「有一台设备没归属」，真相只是「表旧了六分钟」。
+
+| 路径 | 触发 | 延迟 | 覆盖谁 |
+| --- | --- | --- | --- |
+| ① 手动重算 | 人点「重算」/ `POST /device-clusters/rebuild` | 取决于人 | 兜底与强制入口 |
+| ② 上传后自动 | 报告写入成功 → `nudgeClusters("ingest")` | 秒级 | 常见路径（采集端上传） |
+| ③ 定时兜底 | `startClusterGuard`，每 2 分钟 | ≤2 分钟 | 恢复回收站、撤销合并、改归属 |
+
+②③ 共用一把 `clusterGuard` 互斥锁：已有重算在跑就直接跳过（TryLock）——那次重算扫的是同一份库，
+算完本来就包含后到的报告，排队只会把 N 次上传变成 N 次全量扫描。② 不阻塞上报响应，失败只记日志：
+重算失败的后果是「表旧了」，不是「报告丢了」，把上报改成 503 是本末倒置。
+
+判据用 `received_at` 而不是 `captured_at`：簇表是「按库里有什么算的」，采集完隔几天才上传是常态，
+拿采样时间比会把刚上传的旧报告永远判成陈旧。
+
+陈旧状态会被**说出来**，不只藏在时间戳里：`GET /device-clusters` 增加 `staleReports` 与 `staleHint`
+（不陈旧时 `staleHint` 是空串，不塞恒存在的「一切正常」），后台「硬件簇」页顶部出现提示条，
+v1 验收脚本第 1 条会把陈旧原因直接写进证据行并提示跑 `--rebuild`。
+
+实测（把 `rebuilt_at` 回拨到 2026-11-27 00:00）：`staleReports=51` + 提示语出现 → **40 秒后**
+兜底 ticker 自动重算，`rebuiltAt` 前移、`staleReports=0`、提示消失。② 路径另有真库用例：
+只调 `nudgeClusters` 不上传，10 秒内陈旧归零，日志留下
+`cluster rebuild after test: 1 stale reports, clusters=1 expectations=0`。
+
+### 一份真实的自定义 ROM 自测报告（SM-S911B）
+
+2026-11-28 02:40 收到的第 51 份报告是需求方 ROM 团队的自测样本，它自己就是最好的教材：
+
+| 通道 | 读数 |
+| --- | --- |
+| `system.model` / `system.board` | **SM-S911B** / **kalama**（三星 S23，骁龙 8 Gen 2） |
+| `runtime.glesRenderer` | **Adreno 740** |
+| `cpu.cpuParts` | **0xd05 / 0xd0b / 0xd44**（Tensor G1 的核集） |
+| `cpu.cpuCapacity` | **160/498/1024**（Pixel 6 的算力权重） |
+| `memory.cmaTotal` | **652 MiB**（Pixel 6 的 CMA） |
+| `environment.overlayDeviceCodename` | **oriole**（Pixel 6 的代号） |
+
+结论 `sigmark-score/9` → **D / 82（高度可疑）**，归到 `gs101|0xd05+0xd0b+0xd44` 簇、`origin=forge`。
+这不是误判：一块 kalama 板子长着 Tensor G1 的核集和 Pixel 6 的容量/代号，报告自相矛盾。
+**注意 `cpuParts` 的读法**：它来自 `/proc/cpuinfo`，ROM 侧 hook 可以伪造——所以它和 `cpuCapacity`
+一起被伪造时，簇会跟着假证据走（归到 gs101），但 `origin=forge` 与 D 结论同时成立：
+「它声称是什么」和「它实际像什么」是两件事，两者都要留痕。
+### 归档快照（v1 第 7 条的前半）
+
+| 项 | 值 |
+| --- | --- |
+| 位置 | `backend/var/archive/20261128-v1/reports-20261127T193029Z.zip`（不进仓库，`.gitignore` 已排除 `backend/var/`） |
+| 大小 | 790177 字节 |
+| 内容 | `reports/*.json` 50 份 + `manifest.json`，共 51 条目 |
+| sha256 | `bce8fa447a9240d23c20d8597291ee02ffc319e6aaa0c857a4888b75c68f0724` |
+| 校验方式 | 写盘后**重新读回文件**再算一遍，与写入时摘要一致（复用内存里的字节不算校验） |
+| 生成方式 | `POST /api/admin/reports/export {"mode":"filtered"}` |
+
+注意一条 AGENTS 纪律：JSON/ZIP 下载**不等于**数据库备份，PostgreSQL 卷才是。这份快照的用途是
+「某一时刻的归档内容可被第三方核对」，不是恢复手段。
 
 ## 变更记录
 
@@ -349,6 +426,8 @@
 | 2026-11-28 | 新增 §八点六：用公开资料核对登记表（`sm8550` 核集改正、712/12S Pro/Note 13 5G 三处命名修正）；共享核集改为「歧义不识别」；后台分页 30/50/100 + 「第 X–Y / 共 N」上线 |
 | 2026-11-28 | 字段集闸门上线（score/9）：`fieldSetVersion<24` 不出结论、`<26` 不判环境轴但照给数值；新增 `undecidedReasons`，界面把裸 `?` 改成「判定不足 + 具体原因」。实测 50 份报告 band 与 value 全部未动 |
 | 2026-11-28 | MI 8 第二次采样 → `model_repeat` 首次被真实采样关闭；缺口 17 → 16；后台「硬件簇」页上线（首屏缺口队列，按可执行性分三组） |
+| 2026-11-28 | 派生数据自动跟上：上传后异步重算 + 2 分钟兜底 ticker（共用 TryLock），`/device-clusters` 增加 `staleReports`/`staleHint`，页面顶部提示条；实测回拨 `rebuilt_at` 后 40 秒自愈 |
+| 2026-11-28 | v1 第 4 条：`GET /api/admin/model-expectations`（只由 `origin=real` 产生，带 `usable`/`usableReason`）；`sigmark romcheck` 本地 ROM 体检工具 + `docs/ROM-TESTING.md`；`backend/scripts/v1_acceptance.py` 一键七条验收 |
 | 2026-11-28 | 可复核证据包接口 `GET /api/admin/reports/{id}/evidence-package`：原始输入 + 中间推导 + 版本号 + `inputDigest`，缺任何一样就只能相信导出人 |
 | 2026-11-28 | 期望值粒度从 SoC 降到机型：实测 8 台真机 8 组不同容量值，证明 `cpu_capacity`/`CmaTotal` 是机型级常量；缺口拆成 `model_repeat`（同一台机器再采一次即可关）/ `soc_cross_model`（要新硬件）/ `capacity_unreadable`（换 ROM）；新增 `device_expectations` 表 |
 | 2026-11-28 | 簇落库：`device_clusters` / `device_cluster_reports` / `cluster_gaps` 三表 + 重算与只读接口；线上 49 份 → 8 簇、21 条缺口，重算幂等 |

@@ -1,4 +1,4 @@
-.gradle/
+﻿.gradle/
 build/
 **/build/
 local.properties
@@ -16,3 +16,6 @@ backend/build-catalog/
 安卓采集.md
 技术栈方案.md
 指纹采集.md
+# 归档快照与运行时数据：是用户数据，不进仓库（v1 验收要求「快照存在且 sha256 校验通过」，
+# 校验和记在 docs/DEVICE-LIBRARY.md 里，文件本身留在部署机上）。
+backend/var/

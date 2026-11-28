@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console';
 import {date} from './reports';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
+import {ModelReferencePanel} from './model-reference';
 
 // 设备库的硬件簇读法（批次 B 第一段的前端）。
 //
@@ -28,7 +29,7 @@ export type DeviceCluster={
 };
 // rebuiltAt 可能是 null：库里一条簇都没有时 `max(rebuilt_at)` 就是 NULL。
 // 「没算过」和「算过但没结果」是两件事，界面必须能分开说。
-export type ClustersPayload={clusters:DeviceCluster[];rebuiltAt:string|null;classifiedBy?:string;isDerivedData?:boolean};
+export type ClustersPayload={clusters:DeviceCluster[];rebuiltAt:string|null;staleReports?:number;staleHint?:string;classifiedBy?:string;isDerivedData?:boolean};
 // 重算接口返回的 clusters 是**数量**（后端 rebuildClusters 的 map），不是簇数组。
 // 与列表接口同名字段不同形状，类型上就必须分开写，否则读的人会把它当数组去遍历。
 export type RebuildSummary={
@@ -216,6 +217,15 @@ export function ExpectationTable({expectations}:{expectations:ClusterExpectation
   </>;
 }
 
+// staleBanner 决定「派生数据陈旧」要不要说、怎么说。返回空串表示不说：
+// 恒出现在页面上的「数据正常」会被读成装饰，久了就没人看。
+// 后端已经算好了 staleReports 与 staleHint，前端不再自己比时间——两处各算一次必然有一天不一致。
+export function staleBanner(stale:number|undefined,hint:string|undefined):string{
+  if(!stale||stale<=0)return '';
+  const base=hint&&hint.trim()?hint.trim():'簇表比库里的报告旧：有报告是在上次重算之后入库的，下面的计数暂不包含它们。';
+  return base+'（'+fmt(stale)+' 份待纳入，点「重算」即可）';
+}
+
 // ClusterTable 是目录，排在缺口之后。点一行展开该簇的机型期望值。
 export function ClusterTable({clusters}:{clusters:DeviceCluster[]}){
   const [open,setOpen]=useState<string[]>([]);
@@ -300,6 +310,10 @@ export function DeviceClustersPage(){
     </PageHead>
     {error&&<p className="panel inset error" role="alert">{error}</p>}
     {notice&&<p className="panel inset text-available" role="status">{notice}</p>}
+    {staleBanner(data?.staleReports,data?.staleHint)!==''&&
+      <p className="panel inset" role="status" data-stale-reports={data?.staleReports}>
+        <strong>数据不是最新的：</strong>{staleBanner(data?.staleReports,data?.staleHint)}
+      </p>}
 
     <section className="panel" aria-labelledby="cluster-gaps">
       <div className="pane-title">
@@ -331,5 +345,7 @@ export function DeviceClustersPage(){
       </div>
       {data?<ClusterTable clusters={clusters}/>:<p className="empty" role="status">{loading?'正在读取簇表…':'还没有读到簇表数据。'}</p>}
     </section>
+
+    <ModelReferencePanel/>
   </main>;
 }

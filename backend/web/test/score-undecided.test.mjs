@@ -17,7 +17,7 @@ import {render} from './render-panel.mjs';
 
 // 一份「未给分」的最小报告，原因码由参数注入；其余字段固定，好让差异只能来自原因。
 const payload = (extra = {}) => ({
-  version: 'sigmark-score/9', value: null, band: '?', bandLabel: '未知',
+  version: 'sigmark-score/10', value: null, band: '?', bandLabel: '未知',
   coverage: 0.67, coverageLabel: '部分可判', decisive: false,
   axes: [{code: 'declaration', label: '声明一致性', weight: 40, score: null, coverage: 0.8, deductions: []}],
   caps: [], undetermined: [], undecidedReasons: ['field_set_too_old'],

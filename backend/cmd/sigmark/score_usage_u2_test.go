@@ -214,15 +214,18 @@ func TestScoreUsageU2UnmappedSdkIsNamedNotAssumed(t *testing.T) {
 // on every bump would be noise; what matters is that changing the literal is a deliberate
 // act that shows up in review next to the rule change that forced it.
 func TestScoreVersionTracksVerdictChanges(t *testing.T) {
-	if scoreVersion != "sigmark-score/9" {
-		t.Fatalf("scoreVersion = %q, want sigmark-score/9: /7 was the evidenceTier change — the "+
+	if scoreVersion != "sigmark-score/10" {
+		t.Fatalf("scoreVersion = %q, want sigmark-score/10: /7 was the evidenceTier change — the "+
 			"band arithmetic did not move, yet every archived report changed tier because "+
 			"ATTESTED started requiring a chain the server verified. /8 adds one row to the "+
 			"decisive list, DECISIVE_PROFILE_UNMATCHED, and that alone is enough: the decisive "+
 			"list is contract, and a /7 frontend explaining a /8 report would read a report "+
-			"already pinned to D as \"only a 30-point doubt\". It is also not a zero-hit bump — "+
-			"two archived reports (32632a5c, 77ac0fc8) move 80/B and 76/B to D. Verdict changes "+
-			"include changes to the decisive list, not just to weights", scoreVersion)
+			"already pinned to D as \"only a 30-point doubt\". /9 put the field-set gates into "+
+			"the contract, so the same parameters can now get a different band depending on "+
+			"their field set. /10 adds the authenticity axis: band and value are byte-identical "+
+			"on all five golden files, but the response now carries a second conclusion, and a "+
+			"/9 document may legitimately have no such block — the version is what tells an "+
+			"archived document which shape it should have", scoreVersion)
 	}
 	values, statuses := pixel6Evidence()
 	score := scoreDevice(values, statuses)

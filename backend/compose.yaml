@@ -1,4 +1,4 @@
-name: sigmark-lan
+﻿name: sigmark-lan
 services:
   db:
     image: postgres:17-alpine
@@ -21,6 +21,8 @@ services:
       REPOSITORY_READ_TOKEN: ${REPOSITORY_READ_TOKEN:-}
       LAN_BATCH: ${LAN_BATCH:-lan-direct}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 证据包签名密钥：留空 = 关闭签名（包会带 signatureHint），不要在这里写死密钥。
+      SIGMARK_EVIDENCE_KEY: ${SIGMARK_EVIDENCE_KEY:-}
       BUILD_DATA: /build-data
       BUILD_CATALOG: /build-catalog/versions.json
     volumes:

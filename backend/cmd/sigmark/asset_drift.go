@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -182,7 +183,7 @@ func driftBuild(assetID string, captures []driftCapture) assetDriftReport {
 	case len(cores) > 1:
 		report.Verdict = driftChanged
 		report.VerdictText = fmt.Sprintf(
-			"同一份资产内出现过 %d 套不同的实测核集：%s。物理设备的核集不会换，所以要么这台机器换过主板，要么其中某次采集的核集被改写或伪造了。先按时间顺序核对两次采集之间做过什么。",
+			"同一份资产内出现过 %d 套不同的实测核集：%s。物理设备的核集不会换，所以只有三种解释：这台机器换过主板；某次采集的核集被改写或伪造；或者同一个 installation key 被多台不同设备复用了（同一份 key 会把不同机器并进同一个资产）。线上已经见过第三种：同一资产下先后出现 SM-S911B 与 NE2213。先按时间顺序核对两次采集之间做过什么，再核对这些机器的安装标识是不是同一个。",
 			len(cores), driftTransitionList(transitions))
 	case len(declared) > 1:
 		report.Verdict = driftSocConflict
@@ -240,6 +241,37 @@ func driftCaptureOf(reportID string, report Report, score deviceScore) driftCapt
 // assetDrift 读这份资产的全部活跃报告。这里刻意把 body 读进 Go 再用与判定链相同的
 // 提取器解析，而不是在 SQL 里拼第二套 jsonb 路径：漂移结论必须和判定页对同一份报告
 // 给出同一个 SoC 与核集，两套提取逻辑迟早会分叉。单份资产的报告数是有界的（个位数到几十）。
+// driftDB 让 HTTP 处理器与证据包共用同一段读取逻辑（证据包的资产上下文必须和
+// 漂移页看到的是同一份结论，否则签名签的是另一个东西）。
+type driftDB interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+// loadAssetDrift 是漂移结论的唯一构造点。
+func loadAssetDrift(ctx context.Context, db driftDB, assetID string) (assetDriftReport, error) {
+	rows, err := db.Query(ctx,
+		`SELECT id,body FROM reports WHERE asset_id=$1::uuid AND trashed_at IS NULL ORDER BY received_at DESC LIMIT 200`,
+		assetID)
+	if err != nil {
+		return assetDriftReport{}, err
+	}
+	defer rows.Close()
+	captures := make([]driftCapture, 0, 8)
+	for rows.Next() {
+		var id string
+		var report Report
+		if rows.Scan(&id, &report) != nil {
+			return assetDriftReport{}, err
+		}
+		score := buildDeviceScoreForFieldSet(report.Parameters, profileSignals(report.Parameters), report.CapturedAt, report.FieldSetVersion)
+		captures = append(captures, driftCaptureOf(id, report, score))
+	}
+	if rows.Err() != nil {
+		return assetDriftReport{}, rows.Err()
+	}
+	return driftBuild(assetID, captures), nil
+}
+
 func (s server) assetDrift(w http.ResponseWriter, r *http.Request) {
 	assetID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if assetID == "" {
@@ -251,28 +283,10 @@ func (s server) assetDrift(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	rows, err := s.db.Query(ctx,
-		`SELECT id,body FROM reports WHERE asset_id=$1::uuid AND trashed_at IS NULL ORDER BY received_at DESC LIMIT 200`,
-		assetID)
+	report, err := loadAssetDrift(ctx, s.db, assetID)
 	if err != nil {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
-	defer rows.Close()
-	captures := make([]driftCapture, 0, 8)
-	for rows.Next() {
-		var id string
-		var report Report
-		if rows.Scan(&id, &report) != nil {
-			fail(w, 503, "storage_unavailable")
-			return
-		}
-		score := buildDeviceScoreForFieldSet(report.Parameters, profileSignals(report.Parameters), report.CapturedAt, report.FieldSetVersion)
-		captures = append(captures, driftCaptureOf(id, report, score))
-	}
-	if rows.Err() != nil {
-		fail(w, 503, "storage_unavailable")
-		return
-	}
-	send(w, 200, driftBuild(assetID, captures))
+	send(w, 200, report)
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """SigMark v1 验收（只读）。
 
 给产品负责人用一条命令看清 docs/DEVICE-LIBRARY.md §九 的七条验收过了几条。
@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]          # D:\SigMark
 ENV_FILE = ROOT / "backend" / ".env"
-SCORE_VERSION = "sigmark-score/9"                   # 当前规则版本（批次 A 已上线）
+SCORE_VERSION = "sigmark-score/10"                  # 当前规则版本（authenticity 轴上线后升 /10）
 SCORE_UNDECIDED_FIELD_SET_TOO_OLD = "field_set_too_old"
 MIN_FIELD_SET_FOR_VERDICT = 24                      # 闸门：fs<24 不出 A/B
 GAP_CHANNELS = {                                    # 通道 -> 唯一合法的 reason
@@ -541,6 +541,151 @@ def check_7_archive_and_ledger(api, active):
     return PASS, evidence, extra
 
 
+# ---------------------------------------------------------------- v1.5 四条
+
+def _not_yet(endpoint):
+    """接口没上线时的统一说法。PENDING 不是 PASS：它表示「这一条今天证不了」。"""
+    return PENDING, "GET %s 返回 404，接口未上线（部署后本项会自动转 PASS 或 FAIL）" % endpoint
+
+
+def check_8_report_compare(api, items):
+    """两份报告的逐通道 diff：必须先说「能不能比」，再说「差在哪」。"""
+    endpoint = "/api/admin/reports/{id}/compare"
+    # 优先找同一资产的两次采集（这才是「ROM 改动效果」的合法比较对象）。
+    by_asset = {}
+    for item in items:
+        asset = (item.get("report") or {}).get("assetId")
+        if asset:
+            by_asset.setdefault(asset, []).append(item["id"])
+    pair = next((ids[:2] for ids in by_asset.values() if len(ids) >= 2), None)
+    hint = ""
+    if pair is None:
+        if len(items) < 2:
+            return NA, "活跃报告不足 2 份，没有可比对象"
+        pair = [items[0]["id"], items[1]["id"]]
+        hint = "（同一资产不足两份，退化为跨资产对比——这一项正好用来验证「不可比要说出来」）"
+
+    code, body = api.get("/api/admin/reports/%s/compare?with=%s" % (pair[0], pair[1]))
+    if code == 404 and isinstance(body, dict) and body.get("error") in (None, "not_found"):
+        return _not_yet(endpoint)
+    if code != 200:
+        return FAIL, "compare 返回 %s：%s%s" % (code, json.dumps(body, ensure_ascii=False)[:140], hint)
+
+    missing = [key for key in ("comparable", "comparabilityNotes", "channelDiff", "totals", "verdict") if key not in body]
+    if missing:
+        return FAIL, "响应缺少字段：%s（顶层键 %s）%s" % ("、".join(missing), "、".join(body.keys()), hint)
+
+    totals = body.get("totals") or {}
+    same_asset = (body.get("assetIds") or {}).get("same")
+    text = ("comparable=%s；totals same=%s changed=%s onlyA=%s onlyB=%s statusChanged=%s；"
+            "verdict=%s" % (body.get("comparable"), totals.get("same"), totals.get("changed"),
+                            totals.get("onlyA"), totals.get("onlyB"), totals.get("statusChanged"),
+                            (body.get("verdict") or "")[:60]))
+    # 不可比却没说原因，就是把「两台设备不同」伪装成「我的改动有/没效果」。
+    if body.get("comparable") is False and not (body.get("comparabilityNotes") or []):
+        return FAIL, "comparable=false 但 comparabilityNotes 为空：不可比必须给出原因" + hint
+    return PASS, text + hint
+
+
+def check_9_authenticity(api, items, sample):
+    """真伪轴：每份抽样报告都要有 authenticity，且 contradictory 必须给出具体冲突对。"""
+    # 必须走 pick_sample：--sample 的默认值表示「按上限抽样」，不是「取前 0 份」。
+    # 直接 items[:sample] 会得到空列表，然后「全部都缺」这个结论会被脚本自己造出来。
+    tail = pick_sample(items, sample)
+    if not tail:
+        return NA, "没有可抽样的报告"
+    states = {}
+    missing = 0
+    bad = []
+    for item in tail:
+        code, body = api.get("/api/admin/reports/%s/device-profile" % item["id"])
+        if code != 200:
+            bad.append("%s → %s" % (item["id"][:8], code))
+            continue
+        authenticity = ((body.get("score") or {}).get("authenticity") or {})
+        state = authenticity.get("state")
+        if not state:
+            missing += 1
+            continue
+        states[state] = states.get(state, 0) + 1
+        if state == "contradictory":
+            conflicts = [pair for pair in (authenticity.get("evidence") or [])
+                         if (pair or {}).get("state") == "conflict"]
+            if not conflicts:
+                bad.append("%s 判 contradictory 却没有 conflict 证据" % item["id"][:8])
+        if state not in ("consistent", "contradictory", "unknown"):
+            bad.append("%s 的 state=%r 不在枚举内" % (item["id"][:8], state))
+    if bad:
+        return FAIL, "；".join(bad[:3])
+    if missing == len(tail):
+        return _not_yet("device-profile.score.authenticity")
+    if missing:
+        return FAIL, "%d/%d 份缺 authenticity（其余分布 %s）" % (missing, len(tail), states)
+    return PASS, "抽样 %d 份都有 authenticity；分布 %s" % (
+        len(tail), " / ".join("%s×%d" % (key, states[key]) for key in sorted(states)))
+
+
+def check_10_evidence_signature(api, items):
+    """签名：公钥可发布 + 证据包带签名 + 未配置密钥时明说。"""
+    code, key_body = api.get("/api/admin/evidence-key")
+    if code == 404:
+        return _not_yet("/api/admin/evidence-key")
+    if code != 200:
+        return FAIL, "evidence-key 返回 %s：%s" % (code, json.dumps(key_body, ensure_ascii=False)[:140])
+    public_key = key_body.get("publicKey")
+    if not public_key:
+        return FAIL, "evidence-key 200 但没有 publicKey（顶层键 %s）" % "、".join(key_body.keys())
+
+    code, body = api.get("/api/admin/reports/%s/evidence-package" % items[0]["id"])
+    if code != 200:
+        return FAIL, "evidence-package 返回 %s" % code
+    signature = body.get("signature")
+    if not signature:
+        # 未配置密钥是配置状态，不是证据问题；但必须说清「这份包证明不了来源」。
+        if body.get("signatureHint"):
+            return PENDING, "公钥已发布，但服务端未配置签名密钥：%s" % str(body["signatureHint"])[:80]
+        return FAIL, "证据包既无 signature 也无 signatureHint：读者无法判断来源是否可信"
+    for field in ("algorithm", "keyId", "signedDigest", "signature", "canonicalization"):
+        if not signature.get(field):
+            return FAIL, "signature 缺字段 %s（现有 %s）" % (field, "、".join(signature.keys()))
+    if signature["algorithm"].lower() != "ed25519":
+        return FAIL, "algorithm=%r，与契约（Ed25519）不符" % signature["algorithm"]
+    return PASS, "公钥已发布（keyId=%s）；证据包已签名（signedDigest=%s…）" % (
+        signature.get("keyId"), str(signature.get("signedDigest"))[:16])
+
+
+def check_11_channel_coverage(api):
+    """通道覆盖矩阵：blocked 与 unarchived 必须分开，且要点出「被阻断但参与判定」。"""
+    code, body = api.get("/api/admin/field-coverage")
+    if code == 404:
+        return _not_yet("/api/admin/field-coverage")
+    if code != 200:
+        return FAIL, "field-coverage 返回 %s：%s" % (code, json.dumps(body, ensure_ascii=False)[:140])
+    groups = body.get("groups") or []
+    if not groups:
+        return FAIL, "groups 为空（sampled=%s）" % json.dumps(body.get("sampled"), ensure_ascii=False)
+    allowed = {"healthy", "degraded", "blocked", "unarchived"}
+    bad = []
+    total = 0
+    blocked = 0
+    unarchived = 0
+    for group in groups:
+        for key in group.get("keys") or []:
+            total += 1
+            verdict = key.get("verdict")
+            if verdict not in allowed:
+                bad.append("%s 的 verdict=%r" % (key.get("key"), verdict))
+            if verdict == "blocked":
+                blocked += 1
+            if verdict == "unarchived":
+                unarchived += 1
+    if bad:
+        return FAIL, "；".join(bad[:3])
+    exposed = body.get("blockedButScored") or []
+    return PASS, "%d 条通道 / %d 组；blocked=%d、unarchived=%d（两者必须分开）；被阻断但参与判定=%d 条" % (
+        total, len(groups), blocked, unarchived, len(exposed))
+
+
 # ---------------------------------------------------------------- probe
 
 def _keys(obj):
@@ -670,6 +815,19 @@ def run(args):
     state, evidence, ledger_facts = check_7_archive_and_ledger(api, active)
     rows.append({"id": 7, "title": "归档 sha256 与删除台账", "state": state, "evidence": evidence})
 
+    # v1.5 四条：接口未上线时是 PENDING 而不是 PASS——「今天证不了」和「今天过了」必须分开。
+    state, evidence = check_8_report_compare(api, items)
+    rows.append({"id": 8, "title": "报告对比（可比性先说清）", "state": state, "evidence": evidence})
+
+    state, evidence = check_9_authenticity(api, items, args.sample)
+    rows.append({"id": 9, "title": "真伪轴 authenticity", "state": state, "evidence": evidence})
+
+    state, evidence = check_10_evidence_signature(api, items)
+    rows.append({"id": 10, "title": "证据包签名与公钥", "state": state, "evidence": evidence})
+
+    state, evidence = check_11_channel_coverage(api)
+    rows.append({"id": 11, "title": "通道覆盖矩阵", "state": state, "evidence": evidence})
+
     notes = []
     notes.append("第 1 条用的是「计数等价」判据：GET /api/admin/device-clusters 不返回 report_id，"
                  "逐条 report→cluster 映射在只读接口上取不到，所以用「簇的 real+forge+unknown 之和 == 活跃报告数」代替。")
@@ -683,7 +841,21 @@ def run(args):
     counts = {PASS: 0, FAIL: 0, NA: 0, PENDING: 0}
     for row in rows:
         counts[row["state"]] += 1
-    summary = "v1: %d PASS / %d FAIL / %d N/A / %d PENDING" % (counts[PASS], counts[FAIL], counts[NA], counts[PENDING])
+    # v1（1–7）与 v1.5（8–11）分开报：合并成一个数字会让「新功能还没上线」看起来像「v1 退步了」。
+    def _tally(upto):
+        local = {PASS: 0, FAIL: 0, NA: 0, PENDING: 0}
+        for row in rows:
+            if row["id"] <= upto:
+                local[row["state"]] += 1
+        return local
+
+    tally_v1 = _tally(7)
+    tally_v15 = {key: counts[key] - tally_v1[key] for key in counts}
+    line_v1 = "v1: %d PASS / %d FAIL / %d N/A / %d PENDING" % (
+        tally_v1[PASS], tally_v1[FAIL], tally_v1[NA], tally_v1[PENDING])
+    line_v15 = "v1.5: %d PASS / %d FAIL / %d N/A / %d PENDING" % (
+        tally_v15[PASS], tally_v15[FAIL], tally_v15[NA], tally_v15[PENDING])
+    summary = line_v1 + "；" + line_v15
     exit_code = 1 if counts[FAIL] else 0
 
     if args.json:

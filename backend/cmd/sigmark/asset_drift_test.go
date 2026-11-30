@@ -79,8 +79,11 @@ func TestDriftVerdictClasses(t *testing.T) {
 			t.Fatalf("迁移方向或端点错了：%+v", transition)
 		}
 		// 结论必须给出两种解释，而不是直接定罪。
-		if !strings.Contains(report.VerdictText, "换过主板") || !strings.Contains(report.VerdictText, "伪造") {
-			t.Fatalf("结论要把两种可能都说出来：%s", report.VerdictText)
+		// 三种解释都要写出来，其中「installation key 被复用」是线上真实见过的成因。
+		for _, fragment := range []string{"换过主板", "伪造", "installation key"} {
+			if !strings.Contains(report.VerdictText, fragment) {
+				t.Fatalf("结论缺 %q：%s", fragment, report.VerdictText)
+			}
 		}
 	})
 }

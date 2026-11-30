@@ -729,6 +729,44 @@ def check_12_asset_drift(api):
         len(items), "、".join(parts))
 
 
+def check_13_core_families(api):
+    """核集家族：跨资产核集重叠不许被当成造假，「共用 ARM part」必须能自我说明。"""
+    code, body = api.get("/api/admin/core-families")
+    if code == 404:
+        return _not_yet("/api/admin/core-families")
+    if code != 200:
+        return FAIL, "core-families 返回 %s：%s" % (code, json.dumps(body, ensure_ascii=False)[:120])
+    families = body.get("families") or []
+    allowed = {"consistent", "shared-fleet", "shared-cores", "soc-drift", "spoof-campaign"}
+    counts = {}
+    bad = []
+    for family in families:
+        verdict = family.get("verdict")
+        counts[verdict] = counts.get(verdict, 0) + 1
+        if verdict not in allowed:
+            bad.append("verdict=%r" % verdict)
+            continue
+        foreign = family.get("foreignSocs") or []
+        # 告警档必须给出「为什么讲不通」：没有 foreign 声明的 campaign 是空口定罪。
+        if verdict == "spoof-campaign" and not foreign:
+            bad.append("%s 说 spoof-campaign 却没有讲不通的声明" % family.get("fingerprint"))
+        if verdict in ("spoof-campaign", "soc-drift") and not family.get("verdictText"):
+            bad.append("%s 缺结论文字" % family.get("fingerprint"))
+        # 反过来：讲得通的共用核集不许被标成告警档。
+        if verdict in ("shared-cores", "shared-fleet") and foreign:
+            bad.append("%s 标成正常却带着讲不通的声明：%s" % (family.get("fingerprint"), foreign))
+        for asset in family.get("assets") or []:
+            if not asset.get("assetId"):
+                bad.append("%s 的资产缺 id" % family.get("fingerprint"))
+    if bad:
+        return FAIL, "；".join(bad[:3])
+    if not families:
+        return FAIL, "家族为空（sampled=%s）" % body.get("sampledReports")
+    parts = ["%s=%d" % (key, counts[key]) for key in sorted(counts)]
+    return PASS, "%d 个核集家族（抽样 %s 份报告）：%s（告警档必须有讲不通的声明，正常档不许带）" % (
+        len(families), body.get("sampledReports"), "、".join(parts))
+
+
 # ---------------------------------------------------------------- probe
 
 def _keys(obj):
@@ -871,9 +909,12 @@ def run(args):
     state, evidence = check_11_channel_coverage(api)
     rows.append({"id": 11, "title": "通道覆盖矩阵", "state": state, "evidence": evidence})
 
-    # 第 12 条（v2.0 第一项的切片）：同资产内的硬件漂移。
+    # 第 12/13 条（v2.0 第一项的切片）：同资产内的硬件漂移、跨资产的核集家族。
     state, evidence = check_12_asset_drift(api)
     rows.append({"id": 12, "title": "资产漂移（核集 vs 说法）", "state": state, "evidence": evidence})
+
+    state, evidence = check_13_core_families(api)
+    rows.append({"id": 13, "title": "核集家族（跨资产）", "state": state, "evidence": evidence})
 
     notes = []
     notes.append("第 1 条用的是「计数等价」判据：GET /api/admin/device-clusters 不返回 report_id，"

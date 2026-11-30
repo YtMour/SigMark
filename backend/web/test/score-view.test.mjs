@@ -6,9 +6,9 @@ import {
   evidenceTierNotes,scoreQualifier,scoreView,undeterminedLead,unscoredHeadline,
 } from '../src/score-view.ts';
 
-// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/9）。
+// 契约样本：GET /api/admin/reports/{id}/device-profile 顶层 score（version=sigmark-score/10）。
 const payload=()=>({
-  version:'sigmark-score/9',
+  version:'sigmark-score/10',
   value:62,band:'C',bandLabel:'可疑',coverage:0.73,coverageLabel:'部分可判',decisive:false,
   axes:[
     {code:'declaration',label:'声明一致性',weight:40,score:45,coverage:0.9,deductions:[
@@ -277,11 +277,11 @@ test('all five band labels map, and each band headlines its own label',()=>{
   assert.equal(undeterminedLead,'这些通道没读到，所以本次判断不覆盖它们。');
 });
 
-// 版本协商（§8.4）。升到 sigmark-score/9 之后阈值可能变，一个还停在 /7 的前端
-// 如果照旧按 A≥85 染色，会把 /8 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
-// 样本故意用一个比当前更新的 /9：降级逻辑必须对「任何不认识的版本」成立，不能只对
-// 紧邻的上一版成立。这条断言如果写成 /8（当前版），那就是在测「认识当前版本」，
-// 用一个**故意不存在**的版本号。原来这里写的是「下一版」的版本号，靠「再升一次版本它就自己
+// 版本协商（§8.4）。升到 sigmark-score/10 之后阈值可能变，一个还停在 /9 的前端
+// 如果照旧按 A≥85 染色，会把 /10 判成 C 的设备染成 B——颜色是给人看的结论，染错比不染更糟。
+// 样本故意用一个**故意不存在**的 /99：降级逻辑必须对「任何不认识的版本」成立，不能只对
+// 紧邻的上一版成立。这条断言如果写成当前版，那就是在测「认识当前版本」，
+// 而不是「未知版本不染色」。原来这里写的是「下一版」的版本号，靠「再升一次版本它就自己
 // 变绿」来维持——那是个自欺的夹具：升版本的人一定会顺手把它改成新版本号，于是这条测试永远
 // 证明不了「未知版本不染色」，只证明了「本版版本号等于本版」。
 test('an unknown score version stops colouring instead of guessing',()=>{
@@ -316,7 +316,7 @@ test('the current version keeps its colour and carries no warning',()=>{
   assert.equal(view.versionSupported,true);
   assert.equal(view.versionWarning,null);
   assert.equal(view.tone,bandTones.C);
-  assert.equal(view.version,'sigmark-score/9');
+  assert.equal(view.version,'sigmark-score/10');
 });
 
 // 每一代版本号都必须落到降级路径上，而不能被当成当前版本。之前这条测试只钉了 /5，
@@ -350,7 +350,7 @@ test('the real /5 capture now takes the downgrade path, and its verdict still re
   assert.equal(view.tone,bandTones['?']);
   assert.ok(view.versionWarning.includes('sigmark-score/5'));
   // 警告要提到界面当前认得的版本，否则运维不知道该刷新到哪一版。
-  assert.ok(view.versionWarning.includes('sigmark-score/9'));
+  assert.ok(view.versionWarning.includes('sigmark-score/10'));
   // 结论和数字是后端的产物，不随前端认不认得版本而改变。
   assert.equal(view.band,'D');
   assert.equal(view.bandLabel,'高度可疑');

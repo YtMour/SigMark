@@ -1,5 +1,5 @@
 {
-  "version": "sigmark-score/9",
+  "version": "sigmark-score/10",
   "value": 82,
   "band": "D",
   "bandLabel": "高度可疑",
@@ -10,6 +10,52 @@
   "evidenceTierLabel": "仅设备自述",
   "evidenceTierNote": "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。",
   "attestationState": "NOT_SUBMITTED",
+  "authenticity": {
+    "state": "contradictory",
+    "evidence": [
+      {
+        "pair": "system.model/system.device ↔ cpu.cpuParts",
+        "state": "unknown",
+        "detail": "声明值 system.model=23078PND5G / system.device=corot 不是登记表里的 SoC 名，无法判定它指向哪颗芯片（覆盖缺口，不是矛盾）"
+      },
+      {
+        "pair": "system.socModel/system.board ↔ cpu.cpuParts",
+        "state": "conflict",
+        "detail": "实测核集 0xd05+0xd0b+0xd44 含有 mt6985（Dimensity 9200+）登记核集 0xd46+0xd4d+0xd4e 里没有的 0xd05+0xd0b+0xd44：这份核集不属于声明的芯片"
+      },
+      {
+        "pair": "declared.soc ↔ cpu.cpuCapacity",
+        "state": "conflict",
+        "detail": "实测算力权重 160/498/1024 等于另一颗已登记 SoC gs101（Tensor G1）的登记值，而声明侧是 mt6985（Dimensity 9200+）：不是同一颗芯片"
+      },
+      {
+        "pair": "declared.soc ↔ memory.cmaTotal",
+        "state": "conflict",
+        "detail": "实测 CMA 652 MiB 等于另一颗已登记 SoC gs101（Tensor G1）的登记值，而声明侧是 mt6985（Dimensity 9200+）：不是同一颗芯片"
+      },
+      {
+        "pair": "declared.soc ↔ runtime.glesRenderer",
+        "state": "agree",
+        "detail": "渲染器「Immortalis-G715」落在 mt6985（Dimensity 9200+）登记的 GPU 族 mali-g715 / immortalis-g715 里"
+      },
+      {
+        "pair": "system.device ↔ environment.overlayDeviceCodename",
+        "state": "conflict",
+        "detail": "system.device=corot 与镜像 overlay 代号 oriole 不是同一个：代号被改过，或镜像是别人的"
+      },
+      {
+        "pair": "system.model ↔ system.propertyModel",
+        "state": "agree",
+        "detail": "system.model=23078PND5G 与 system.propertyModel=23078PND5G 一致"
+      },
+      {
+        "pair": "system.device ↔ system.propertyDevice",
+        "state": "agree",
+        "detail": "system.device=corot 与 system.propertyDevice=corot 一致"
+      }
+    ],
+    "note": "声明与实测在 4 对判据上指向不同的事实（system.socModel/system.board ↔ cpu.cpuParts、declared.soc ↔ cpu.cpuCapacity、declared.soc ↔ memory.cmaTotal、system.device ↔ environment.overlayDeviceCodename）；这条轴是附加结论，没有参与 band 与 value 的计算。"
+  },
   "axes": [
     {
       "code": "declaration",

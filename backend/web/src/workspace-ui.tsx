@@ -1,5 +1,5 @@
-import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {Archive, ArrowLeft, ArrowRight, Cpu, Download, Fingerprint, FlaskConical, LockKeyhole, Menu, Settings2, ShieldCheck, Smartphone, SquareTerminal} from 'lucide-react';
+﻿import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
+import {Archive, ArrowLeft, ArrowRight, Cpu, Download, Fingerprint, FlaskConical, GitCompareArrows, LockKeyhole, Menu, Settings2, ShieldCheck, Smartphone, SquareTerminal} from 'lucide-react';
 
 export const workspaces=[
   {id:'reports',label:'报告档案',icon:'archive',group:'collection'},
@@ -8,6 +8,7 @@ export const workspaces=[
   {id:'identity',label:'身份分布',icon:'identity',group:'analysis'},
   {id:'security',label:'指纹安全',icon:'shield',group:'analysis'},
   {id:'lab',label:'验收工作台',icon:'lab',group:'analysis'},
+  {id:'compare',label:'报告对比',icon:'compare',group:'analysis'},
   {id:'builds',label:'构建中心',icon:'build',group:'tools'},
   {id:'downloads',label:'应用下载',icon:'download',group:'tools'},
   {id:'settings',label:'设置',icon:'settings',group:'tools'},
@@ -18,7 +19,7 @@ const navigationGroups={
   tools:'发布与设置',
 } as const;
 type IconName=typeof workspaces[number]['icon']|'lock'|'menu'|'arrow'|'back';
-const icons={archive:Archive,devices:Smartphone,cpu:Cpu,shield:ShieldCheck,identity:Fingerprint,lab:FlaskConical,
+const icons={archive:Archive,devices:Smartphone,cpu:Cpu,shield:ShieldCheck,identity:Fingerprint,lab:FlaskConical,compare:GitCompareArrows,
   build:SquareTerminal,download:Download,settings:Settings2,lock:LockKeyhole,menu:Menu,arrow:ArrowRight,back:ArrowLeft};
 export function Icon({name}:{name:IconName}){
   const Glyph=icons[name];

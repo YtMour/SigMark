@@ -129,7 +129,20 @@ import (
 //	**一个都没动**（fieldSet 25×7 / 28×2 / 29×41，fs≥26 的 43 份 JSON 逐字节相同，
 //	fs=25 的 7 份只多了原因码）。也就是说 /9 不是靠改判换来的，它是把「什么时候不出结论」
 //	写进了契约——而这正是最容易在半年后没人说得清的那类变化。
-const scoreVersion = "sigmark-score/9"
+//	/10 — 真伪轴（authenticity）落地：判定链现在多读一遍参数，产出与 band 无关的第二根轴。
+//
+//	这一版**没有**改任何权重、任何阈值、任何决定性清单，五份 golden 的 band 与 value 逐字节
+//	未动（D/52、D/75、D/80、A/100、D/82）。版本号仍然必须升，因为「判定链读的东西变了」：
+//	同一份报告以前只输出「有多可疑」，现在同时输出「声明与实测是否互相矛盾」，而这两句
+//	话是同一个接口的同一条响应里的两个结论。留在 /9 会让存档里那份 /9 文档指向两种语义——
+//	一种有 authenticity 块，一种没有——这正是版本号存在的理由，与 /9 把「什么时候不出结论」
+//	写进契约是同一种变化。
+//
+//	轴本身在 authenticity.go，附加在 deviceScore 上：它不是第四条加权轴，不参与 value 的
+//	加权平均，也不参与 band 的判定。理由写在那份文件的头部注释里，一句话是：把「矛盾」
+//	折进分数会让「分数低」和「真伪不明」分不开，而前者要怀疑设备、后者要补采集或补登记表。
+//	前端只做展示（score-view.ts 的 authenticity 视图），未给分/染色逻辑完全不读它。
+const scoreVersion = "sigmark-score/10"
 
 const (
 	axisDeclaration = "declaration"
@@ -511,10 +524,20 @@ type deviceScore struct {
 	// this capture. It is reported even when the tier is SELF_REPORTED, because "the
 	// device claimed a Google root and sent nothing to check" is a different situation
 	// from "the device never claimed one".
-	AttestationState string              `json:"attestationState,omitempty"`
-	Axes             []scoreAxis         `json:"axes"`
-	Caps             []scoreCap          `json:"caps"`
-	Undetermined     []scoreUndetermined `json:"undetermined"`
+	AttestationState string `json:"attestationState,omitempty"`
+	// Authenticity 是真伪轴：与 band 并列的第二根轴，回答「它说的和它做的是不是同一件事」。
+	//
+	// 它是**附加结论**，不是第四条加权轴：不参与 value 的加权平均，不参与 band 的判定，
+	// 也不进入决定性清单。理由见 authenticity.go 头部——「矛盾」是可疑（要查设备），
+	// 「不明」是采集/登记不足（要补数据），把两者折进同一个数字就再也分不开。
+	// 因此改动这里的任何判据都必须让 TestAuthenticityLeavesBandAndValueAlone 保持绿。
+	//
+	// 没有 omitempty：一条连参数都没有的报告也必须给出 unknown，而不是整块消失——
+	// 「没有这一块」留给真正没有这个字段的旧版后端，前端要能区分两者。
+	Authenticity scoreAuthenticity   `json:"authenticity"`
+	Axes         []scoreAxis         `json:"axes"`
+	Caps         []scoreCap          `json:"caps"`
+	Undetermined []scoreUndetermined `json:"undetermined"`
 	// UndecidedReasons 回答「为什么这份报告没有结论」，是原因码而不是文案：
 	// field_set_too_old / field_set_no_environment / coverage_below_floor /
 	// weights_all_zero / declaration_blind_and_undecisive。
@@ -883,6 +906,10 @@ func buildDeviceScoreGated(parameters []Parameter, labels []profileLabel, captur
 	out.EvidenceTier, out.EvidenceTierLabel = evidenceTier(parameters)
 	out.EvidenceTierNote = attestation.Detail
 	out.AttestationState = attestation.State
+	// 真伪轴与证据层级并列、也与 band 并列：同一份参数的第二遍阅读，只产出结论，不产出分数。
+	// 它在这里（而不是在 R8/R10 的早退分支之后）计算，因为那些分支会直接 return：
+	// 一份被闸门拦下、没有结论的报告，仍然应该能说清「这里没有矛盾，只是没证据」。
+	out.Authenticity = authenticityAxis(parameters, gate)
 	// Order is part of the contract, not cosmetics: two captures of the same device must
 	// produce byte-identical documents, otherwise a golden diff cannot tell "the device
 	// changed" from "the map iteration order changed".

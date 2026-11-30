@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -49,6 +50,12 @@ type evidencePackage struct {
 	Score                deviceScore       `json:"score"`
 	Recompute            evidenceRecompute `json:"recompute"`
 	Caveats              []string          `json:"caveats"`
+	// Signature 把整份包（signature 自身除外）锁进一个 Ed25519 签名，回答 inputDigest
+	// 回答不了的问题：这包是不是我们出的。为 null 表示服务端没配置签名密钥，
+	// 此时 SignatureHint 必须出现并说明「只能证明完整性，不能证明来源」。
+	// 定义与算法见 evidence_sign.go，校验器见 evidence_verify.go。
+	Signature     *evidenceSignature `json:"signature"`
+	SignatureHint string             `json:"signatureHint,omitempty"`
 }
 
 type evidenceVersions struct {
@@ -201,5 +208,18 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
-	send(w, 200, buildEvidencePackage(doc, id, batch, received, trashedAt))
+	pkg := buildEvidencePackage(doc, id, batch, received, trashedAt)
+	// 签不签由服务端配置决定：未配置 → signature=null + hint（绝不生成临时密钥）；
+	// 配坏了 → 503，让运维立刻看见，而不是让每个包悄悄退化成「不可证明来源」。
+	signer, err := evidenceSignerFromEnv()
+	if err != nil {
+		log.Print("evidence signing key is invalid")
+		fail(w, 503, "evidence_key_invalid")
+		return
+	}
+	if err := sealEvidencePackage(&pkg, signer, time.Now().UTC()); err != nil {
+		fail(w, 503, "evidence_package_unavailable")
+		return
+	}
+	send(w, 200, pkg)
 }

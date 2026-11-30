@@ -130,16 +130,92 @@ python -u backend/scripts/build_worker.py work --origin http://<LAN_BIND>:<LAN_P
 
 ### 可复核证据包读取契约
 
-`GET /api/admin/reports/{id}/evidence-package`，鉴权与错误码同设备画像（401/400/404/503）。
+`GET /api/admin/reports/{id}/evidence-package`，鉴权同设备画像（401/400/404/503）。503 的 `error` 可能是 `storage_unavailable`；若签名配置有问题则是 `evidence_key_invalid`（密钥写坏了）或 `evidence_package_unavailable`（封签失败）。
 
 这个接口回答一个很窄的问题：**不看我们的代码，能不能得出同一个结论。** 所以包里必须同时有原始输入、中间推导和版本号——缺任何一样都只能选择相信导出人。
 
-- 顶层：`packageVersion, reportId, batch, receivedAt, versions, inputDigest, inputDigestAlgorithm, fieldCount, availableCount, fields, labels, score, recompute, caveats`。
+- 顶层：`packageVersion, reportId, batch, receivedAt, versions, inputDigest, inputDigestAlgorithm, fieldCount, availableCount, fields, labels, score, recompute, caveats, signature, signatureHint`。
 - `fields` 是参数的原样投影（`group/key/status/value/source/reason/note`），字段名与上传 JSON 一致，避免同一份数据在包里和接口里叫两个名字。
 - `inputDigest`：`sha256` over 按 `group.key` 排序、以 `<TAB>` 分隔 `group.key / status / source / value` 的行，`value` 为 nil 时写字面量 `-`。排序必须参与，否则客户端上报顺序变化会算出两个指纹；`status` 必须参与，否则「系统拒绝读取」和「读到空值」会撞成同一个指纹。
 - `recompute`：给出重算入口与命令。分数不落库，永远按当前 `profileVersion`/`scoreVersion` 重算，所以结论必须连版本号一起给出。
 - `caveats`：只写报告里真实存在的限制（RESTRICTED 通道数、字段集旧于当前版本），不写通用免责声明——通用免责声明会让复核方学会跳过整段文字。
 - 包里**不含**任何设备唯一标识；需要资产关联时用 `GET /api/admin/reports/{id}?include=asset`。
+
+#### 证据包签名与离线校验
+
+`signature` 回答 `inputDigest` 回答不了的问题：**这份包是不是我们出的、有没有被改过。** `inputDigest` 是自证——谁能改包，谁就能顺手把 digest 也改掉；只有服务端独占的私钥签出来的 Ed25519 签名，才能让第三方在不信任我们、也不看我们代码的前提下自己下结论。
+
+验证只需要三样东西：包文件、公钥、本节规则。不连我们的服务，也不需要管理令牌。
+
+- 公钥发布：`GET /api/admin/evidence-key`（read 组）返回 `{algorithm, keyId, publicKey, note}`。`publicKey` 是 base64 的 32 字节 Ed25519 公钥；`keyId` 是 `ed25519-` 加「公钥 sha256 的前 16 位十六进制」，同一把种子永远得到同一个 id，换私钥就换 id。未配置签名密钥时返回 `503 evidence_key_unconfigured`，配置写坏时返回 `503 evidence_key_invalid`——**不**返回 200 加空公钥，因为空串被脚本拿去验签会得到「签名不对」这个误导性结论。
+- 密钥配置：服务端只从环境变量 `SIGMARK_EVIDENCE_KEY` 读 base64 的 32 字节 Ed25519 **seed**（不是 64 字节私钥）。没有其他来源。未设置时证据包照常 200，但 `signature` 为 `null`，并带 `signatureHint: "服务端未配置签名密钥（SIGMARK_EVIDENCE_KEY），本包仅可用 inputDigest 校验完整性，不能证明来源"`。服务端**不生成临时密钥**：那会让每次重启后的验签都失败，第三方会把「服务端没配置」误判成「包坏了」。
+- `signature` 字段形状：`algorithm`（固定 `Ed25519`）、`keyId`、`signedDigest`（64 位小写十六进制）、`signature`（base64 的 64 字节签名）、`signedAt`、`canonicalization`（逐字规则，见下）。
+- `canonicalization` 一段是写给第三方照着重算的说明，必须逐字满足下面这条（包里 `canonicalization` 字段给的就是这段文字）：
+
+  > 对被签名的包 JSON 对象做四步：(1) 删除顶层成员 `signature` 与 `signatureHint`，其余成员一个不删（嵌套对象与数组里的对象同样处理）；(2) 每个对象的成员按成员名的 UTF-8 字节序升序排列；(3) 紧凑输出：成员之间只用 `,`，键与值之间只用 `:`，不写任何空白，末尾不加换行；字符串只做 RFC 8259 必需的转义（不把 `<` `>` `&` 转成 `\u003c` 一类；字符 U+2028 与 U+2029 按 Go `encoding/json` 规则转义为 `\u2028` / `\u2029`）；数字写成 Go `encoding/json` 的最短往返十进制形式（整数不带小数点，例如 `85` 而不是 `85.0`）。这串字节的 sha256（64 位小写十六进制）就是 `signedDigest`；`signature` 是 Ed25519 对 `signedDigest` **解码后的 32 字节**的签名，不是对 64 个十六进制字符签名。
+
+  两点必须说明：`signedDigest` 与 `signature` 自身都在被删除的顶层成员里（否则就是自指）；`canonicalization` 这段文字也在 `signature` 对象内、同样不参与被签字节，校验器执行的是自己内置的同一份实现，不是去解释这段文字。
+
+##### 验证步骤（断网可做）
+
+1. **取公钥**：`curl -s -H "Authorization: Bearer $SIGMARK_ADMIN_TOKEN" http://<host>:8080/api/admin/evidence-key`，记下 `publicKey`；顺手核对 `keyId` 与包里 `signature.keyId` 是否相同（不同就是包由另一把键签的，但用对应公钥仍可能验过）。
+2. **重算 canonical 字节**：按上面 `canonicalization` 的规则重算，得 32 字节 sha256。与包里 `signedDigest` 比对。
+3. **验签**：把 `signedDigest` 十六进制解码成 32 字节，用公钥对这 32 字节做 Ed25519 验证（`signature` 字段是 base64 的 64 字节签名）。
+4. **重算 `inputDigest`**：用包里 `fields` 按 `group.key<TAB>status<TAB>source<TAB>value` 排序后 sha256，`value` 为 `null` 时写字面量 `-`，与包里的 `inputDigest` 比对。
+5. 三关全过才算 PASS。一条命令做完：
+
+   ```
+   sigmark.exe evidence-verify evidence-package.json --key <publicKey>
+   sigmark.exe evidence-verify evidence-package.json --key <publicKey> --json
+   ```
+
+   退出码：`0` 三关全过；`1` 校验失败；`2` 用法或输入错误（参数、公钥格式、文件读不了、不是证据包 JSON）；`3` 包未签名。
+
+##### 每一步失败意味着什么
+
+| 失败点 / `reason`（`--json`） | 退出码 | 意味着 |
+| --- | --- | --- |
+| 无（三关全过） | 0 | 包是我们出的，内容与签名时逐字节一致，且 `fields` 与 `inputDigest` 自洽 |
+| `signed_digest_mismatch` | 1 | 包里某个值被改过（键序、缩进、空白不影响结果；值、成员增删影响） |
+| `signature_malformed` | 1 | 签名段本身形状不对：`algorithm` 不是 `Ed25519`、`signature` 不是 64 字节的 base64、`signedDigest` 不是 64 位十六进制 |
+| `signature_invalid` | 1 | 内容完整但验签不过：公钥不是签发这把，或 `signature` 被换过 |
+| `input_digest_algorithm_unsupported` | 1 | 包声明的 `inputDigestAlgorithm` 不是本工具实现的那一种，无法独立重算 |
+| `input_digest_mismatch` | 1 | `fields` 与 `inputDigest` 对不上：原始输入被改，或服务端写包写错（签名与 `signedDigest` 都对） |
+| 用法/输入错误 | 2 | 命令写错、公钥不是 32 字节、文件不存在或不是证据包 JSON |
+| `unsigned` | 3 | 服务端没配置签名密钥。**这是配置问题，不是证据问题**——回去配密钥，而不是怀疑包 |
+
+`signed_digest_mismatch` 与 `signature_invalid` 必须分开看：前者是证据被改，后者是公钥/签名被换；`unsigned` 更不能混进「失败」，否则运维修配置和复核方怀疑数据会互相掩盖。
+
+##### 生成密钥对
+
+仓库里没有内置 keygen 命令（避免把私钥生成塞进服务端二进制）。一次性生成用这段 Go（无第三方依赖）：
+
+```go
+// keygen.go
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+)
+
+func main() {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("SIGMARK_EVIDENCE_KEY=" + base64.StdEncoding.EncodeToString(private.Seed()))
+	fmt.Println("publicKey=" + base64.StdEncoding.EncodeToString(public))
+}
+```
+
+```
+go run keygen.go
+```
+
+第一行是服务端环境变量（`export SIGMARK_EVIDENCE_KEY=...`，Docker Compose 里放 `environment:`），第二行是对外发布的公钥。seed 只能进服务端环境变量，不要写进仓库、不要随包外发；公钥不敏感，可以公开。当前不做密钥轮换与撤销列表，换私钥后旧包仍需用旧公钥验签——所以更换前先把旧公钥存档。
 
 ## 服务器部署前
 

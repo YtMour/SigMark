@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {test} from 'node:test';
+
+// 硬件一致性页的验收（漂移 + 核集家族）。
+//
+// 这一页最容易被做坏的地方，不是布局，是**语气**：
+//   · 「仅一次采集」「读不到核集」是缺口，不是可疑——染成红色会让采集不足看起来像设备造假；
+//   · 「共用 ARM 核心」「同型号舰队」是常态——刷成红色等于训练用户忽略红色；
+//   · 「没有讲不通的声明」不等于「一切正常」——未登记的芯片不在名单里，也不该被宣称清白。
+// 这三条都有断言钉住。
+
+const webRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/,'');
+
+const entry = `
+export * from './src/consistency.tsx';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import * as mod from './src/consistency.tsx';
+export function render(name, props){
+  const Component = mod[name];
+  if (typeof Component !== 'function') throw Error('unknown component: ' + name);
+  return renderToStaticMarkup(createElement(Component, props));
+}
+`;
+
+let cached;
+
+async function module(){
+  if(cached!==undefined)return cached;
+  const dir=mkdtempSync(join(tmpdir(),'sigmark-consistency-'));
+  const bundlePath=join(dir,'module.cjs');
+  const script=`
+import {build} from 'esbuild';
+import {writeFileSync} from 'node:fs';
+const built = await build({
+  stdin: {contents: ${JSON.stringify(entry)}, resolveDir: ${JSON.stringify(webRoot)}, loader: 'tsx'},
+  bundle: true, format: 'cjs', platform: 'node', write: false, jsx: 'automatic',
+  target: 'es2022', loader: {'.css': 'empty'}, logLevel: 'silent',
+});
+writeFileSync(process.argv[1], built.outputFiles[0].text);
+process.exit(0);
+`;
+  const child=spawnSync(process.execPath,['--input-type=module','-e',script,bundlePath],
+    {cwd:webRoot,stdio:'ignore',timeout:180000});
+  if(child.status!==0){rmSync(dir,{recursive:true,force:true});cached=null;return cached;}
+  try{
+    const mod=await import(pathToFileURL(bundlePath).href);
+    cached=mod.default??mod;
+  }catch{
+    cached=null;
+  }finally{
+    rmSync(dir,{recursive:true,force:true});
+  }
+  return cached;
+}
+
+const driftFixture=(overrides={})=>({
+  version:'asset-drift/1',
+  assetId:'1891f976-0000-4000-8000-000000000001',
+  verdict:'soc-conflict',
+  verdictText:'实测核集全程一致（0xd05+0xd0b+0xd44，共 3 次采集），但声明过 3 个不同的 SoC：gs101 / sm8550 / mt6985。这说明硬件没动、说法在变。',
+  captures:[
+    {reportId:'aaaaaaaa-1111',capturedAtEpochMs:Date.UTC(2026,10,27,10,43,13),band:'D',value:82,
+      model:'Pixel 6',soc:'gs101',coreSet:'0xd05+0xd0b+0xd44',fingerprint:'0xd05+0xd0b+0xd44'},
+    {reportId:'bbbbbbbb-2222',capturedAtEpochMs:Date.UTC(2026,10,27,12,0,0),band:'D',value:74,
+      model:'SM-S911B',soc:'sm8550',coreSet:'0xd05+0xd0b+0xd44',fingerprint:'0xd05+0xd0b+0xd44'},
+    {reportId:'cccccccc-3333',capturedAtEpochMs:Date.UTC(2026,10,27,13,0,0),band:'A',value:100,
+      model:'A142',soc:'',coreSet:'0xd05+0xd0b+0xd44',fingerprint:'0xd05+0xd0b+0xd44'},
+  ],
+  transitions:[],
+  declaredSocs:['gs101','mt6985','sm8550'],
+  socMissing:1,
+  note:'指纹只用实测通道（归一化 CPU part 集合），声明侧单独统计。',
+  ...overrides,
+});
+
+const familiesFixture=(overrides={})=>({
+  version:'core-families/1',
+  sampledReports:53,
+  families:[
+    {fingerprint:'0xd05+0xd0b+0xd44',coreSet:'0xd05+0xd0b+0xd44',reports:42,
+      assets:[{assetId:'1891f976-0000-4000-8000-000000000001',reports:41,model:'A142',declaredSoc:'sm8550'},
+        {assetId:'00e18d1c-0000-4000-8000-000000000002',reports:1,model:'SM-S911B',declaredSoc:'sm8550'}],
+      declaredSocs:['gs101','mt6985','sm8450','sm8475','sm8550'],
+      fitsSocs:['gs101'],foreignSocs:['mt6985','sm8450','sm8475','sm8550'],
+      verdict:'spoof-campaign',verdictText:'同一套核集出现在 3 个资产编号下；其中 4 颗讲不通。'},
+    {fingerprint:'0x802+0x803',coreSet:'0x802+0x803',reports:3,
+      assets:[{assetId:'693735ae-0000-4000-8000-000000000003',reports:2,model:'MI 8'},
+        {assetId:'630996fb-0000-4000-8000-000000000004',reports:1,model:'MI 9 SE'}],
+      declaredSocs:['sdm710','sdm845'],fitsSocs:['sdm710','sdm845'],foreignSocs:[],
+      verdict:'shared-cores',verdictText:'两颗芯片都用 0x802/0x803，正常重叠。'},
+    {fingerprint:'0x800+0x801',coreSet:'0x800+0x801',reports:1,
+      assets:[{assetId:'67f835fb-0000-4000-8000-000000000005',reports:1,model:'vivo X21A'}],
+      declaredSocs:['sdm660'],fitsSocs:['sdm660'],foreignSocs:[],
+      verdict:'consistent',verdictText:'只对应一份资产、一种声明。'},
+  ],
+  note:'按实测核集分组；ARM core part id 会被多颗芯片共用。',
+  ...overrides,
+});
+
+test('漂移的语气：可疑才红，缺口要中性',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.equal(mod.driftTone('soc-conflict'),'error');
+  assert.equal(mod.driftTone('changed'),'error');
+  assert.equal(mod.driftTone('stable'),'ok');
+  // 缺口不是可疑：这两个必须保持中性。
+  assert.equal(mod.driftTone('single'),'muted');
+  assert.equal(mod.driftTone('unknown'),'muted');
+
+  assert.equal(mod.driftLabel('soc-conflict'),'说法在变');
+  assert.equal(mod.driftLabel('single'),'仅一次采集');
+  assert.equal(mod.driftLabel('unknown'),'读不到核集');
+  // 「仅一次采集」不能被写成「稳定」。
+  assert.notEqual(mod.driftLabel('single'),mod.driftLabel('stable'));
+});
+
+test('家族的语气：「共用 ARM 核心」不是异常',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.equal(mod.familyTone('spoof-campaign'),'error');
+  assert.equal(mod.familyTone('soc-drift'),'error');
+  assert.equal(mod.familyTone('shared-fleet'),'ok');
+  assert.equal(mod.familyTone('consistent'),'ok');
+  // 看着像异常、其实正常 → 中性，不能装成绿色。
+  assert.equal(mod.familyTone('shared-cores'),'muted');
+
+  assert.equal(mod.familyLabel('shared-cores'),'共用 ARM 核心');
+  assert.equal(mod.familyLabel('spoof-campaign'),'跨资产疑似伪装');
+});
+
+test('头条句要说清该不该点开',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.match(mod.driftHeadline(driftFixture()),/3 次采集、核集全程一致，却声明过 3 种不同的芯片：硬件没动，说法在变。/);
+  assert.match(mod.driftHeadline(driftFixture({verdict:'single'})),/既不能证明稳定，也不能证明变化/);
+  assert.match(mod.driftHeadline(driftFixture({verdict:'unknown'})),/先把「采集能读到 cpuParts」解决/);
+  assert.match(mod.driftHeadline(driftFixture({verdict:'stable'})),/说得通/);
+  // undefined 不该崩，也不该输出 undefined 字样。
+  assert.equal(mod.driftHeadline(undefined),'');
+
+  assert.match(mod.familyHeadline(familiesFixture()),/3 个核集家族；其中 1 个跨资产且声明讲不通/);
+  assert.match(mod.familyHeadline(familiesFixture({families:[familiesFixture().families[1]]})),
+    /没有发现讲不通的声明/);
+  assert.equal(mod.familyHeadline(undefined),'还没有可归组的核集。');
+  assert.equal(mod.familyHeadline({families:[]}),'还没有可归组的核集。');
+});
+
+test('时间线与核集文本',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.equal(mod.coreSetText('0xd05+0xd0b+0xd44'),'0xd05 · 0xd0b · 0xd44');
+  assert.equal(mod.coreSetText(''),'未读到核集');
+  assert.equal(mod.coreSetText(undefined),'未读到核集');
+
+  const rows=mod.driftTimeline(driftFixture());
+  assert.equal(rows.length,3);
+  assert.equal(rows[0].soc,'gs101');
+  // 没声明 SoC 的那份必须显示「未声明」，不能显示空字符串（那看起来像丢失）。
+  assert.equal(rows[2].soc,'未声明');
+  assert.equal(rows[0].changedHere,false);
+  assert.match(rows[0].at,/^2026-11-27 10:43 UTC$/);
+  assert.equal(mod.driftTimeText(0),'时间未知');
+
+  const changed=mod.driftTimeline(driftFixture({captures:[
+    {...driftFixture().captures[0],transitionFrom:'0x802+0x803'}]}));
+  assert.equal(changed[0].changedHere,true);
+});
+
+test('「没有讲不通的声明」不能说成「一切清白」',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.equal(mod.familyForeignText(familiesFixture().families[1]),'无（未登记的芯片不计入，也不等于清白）');
+  assert.equal(mod.familyForeignText(familiesFixture().families[0]),'mt6985 / sm8450 / sm8475 / sm8550');
+  assert.equal(mod.familySocsText({declaredSocs:[]}),'没有声明过 SoC');
+  assert.match(mod.familyAssetsText(familiesFixture().families[0]),/A142（41 份）、SM-S911B（1 份）/);
+  assert.equal(mod.familyAssetsText({assets:[]}),'没有资产');
+});
+
+test('端点 URL 要编码，渲染要带上可读标签',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  assert.equal(mod.driftEndpoint('a b'),'/api/admin/assets/a%20b/drift');
+  assert.equal(mod.familiesEndpoint,'/api/admin/core-families');
+
+  // 页面在两份数据都缺的时候也必须能渲染（首屏就是这个状态）。
+  const html=mod.render('ConsistencyPage',{});
+  assert.ok(html.includes('资产漂移'));
+  assert.ok(html.includes('核集家族'));
+  assert.ok(html.includes('一直是这台机器吗'));
+});

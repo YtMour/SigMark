@@ -19,6 +19,134 @@
   background: var(--canvas);
 }
 
+/* ---------------------------------------------------------------------------
+   状态语义词 —— 语气系统
+   ---------------------------------------------------------------------------
+   之前的状态标签只有「有背景色」这一档可用：`.state` 定义在 style.css 里，只配了
+   `.state.available` 一种颜色。于是新页面上 `state ok / warn / error / muted` 全是灰底，
+   「这台机器说法在变」和「只有一次采集」长得一模一样——这不是配色问题，是**判读问题**。
+
+   现在四档语义固定下来，并且约法三章：
+     · error 只给「可能是造假/矛盾」用；
+     · warn 只给「需要人看一眼」用；
+     · muted 给「数据缺口」用（缺口不是可疑，染红会让采集不足看起来像设备出事）；
+     · ok 给「这一维没有矛盾」用，绝不用来表达「这台机器可信」。
+   新页面一律用 `class="state <tone>"`，不再自己写颜色。
+   --------------------------------------------------------------------------- */
+:root {
+  --tone-ok-bg: #143b32;
+  --tone-ok-fg: #85efd6;
+  --tone-ok-line: #2f6b5c;
+  --tone-warn-bg: #3a3117;
+  --tone-warn-fg: #f0d48a;
+  --tone-warn-line: #6d5a25;
+  --tone-error-bg: #3c2024;
+  --tone-error-fg: #ffb0ae;
+  --tone-error-line: #7a3439;
+  --tone-muted-bg: #1a2a2e;
+  --tone-muted-fg: #9fb6b8;
+  --tone-muted-line: #34504f;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --elev-1: 0 1px 0 #ffffff0d inset, 0 2px 6px #00000040;
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--mint);
+}
+
+.state.ok { background: var(--tone-ok-bg); border-color: var(--tone-ok-line); color: var(--tone-ok-fg); }
+.state.warn { background: var(--tone-warn-bg); border-color: var(--tone-warn-line); color: var(--tone-warn-fg); }
+.state.error { background: var(--tone-error-bg); border-color: var(--tone-error-line); color: var(--tone-error-fg); }
+.state.muted { background: var(--tone-muted-bg); border-color: var(--tone-muted-line); color: var(--tone-muted-fg); }
+.state { border: 1px solid transparent; font-weight: 620; letter-spacing: .01em; }
+
+.tag.ok { border-color: var(--tone-ok-line); color: var(--tone-ok-fg); }
+.tag.warn { border-color: var(--tone-warn-line); color: var(--tone-warn-fg); }
+.tag.error { border-color: var(--tone-error-line); color: var(--tone-error-fg); }
+
+/* 键盘可达性：控制台里大量操作是自定义按钮与 chip，默认没有可见焦点环。
+   只在 :focus-visible 上加环，鼠标点击不会出现多余的描边。 */
+.console-shell a:focus-visible,
+.console-shell button:focus-visible,
+.console-shell summary:focus-visible,
+.console-shell input:focus-visible,
+.console-shell select:focus-visible,
+.console-shell textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* h2 带 tabIndex=-1 是为了「跳到内容」后能被读屏聚焦；它不该画焦点环。 */
+.console-shell h1:focus, .console-shell h2:focus { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .console-shell *, .console-shell *::before, .console-shell *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 选择芯片（资产/机型切换）。之前没有任何 .chip 定义，新页面上的按钮会退回浏览器默认样式。 */
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-block-size: 2.4rem;
+  padding: .35rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.chip:hover { border-color: #46706a; background: #16292c; }
+.chip small { color: var(--muted); font-size: .78em; }
+.chip.active { background: #1c3734; border-color: #3a615b; box-shadow: var(--elev-1); }
+
+/* 表格密度与可读性：宽表必须能横向滚动且表头跟随，否则「读法」一列会被挤到屏幕外。 */
+.console-shell .table-wrap { border-block-start: 1px solid var(--border); }
+.console-shell .table-wrap table { inline-size: 100%; border-collapse: collapse; }
+.console-shell .table-wrap th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--alt);
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 620;
+  text-align: start;
+  padding: .5rem .7rem;
+  white-space: nowrap;
+}
+.console-shell .table-wrap td { padding: .5rem .7rem; vertical-align: top; }
+.console-shell .table-wrap td small { display: block; color: var(--muted); font-size: .78em; }
+.console-shell .table-wrap tbody tr:hover { background: #16292c; }
+.console-shell .table-wrap td, .console-shell .table-wrap code { font-variant-numeric: tabular-nums; }
+
+/* 硬件一致性页：两栏在宽屏并排（时间轴窄、家族宽），窄屏堆叠。 */
+.consistency-workspace { display: grid; gap: var(--space-stack); }
+.consistency-workspace > .panel { display: grid; gap: var(--space-3); }
+.consistency-picker { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-inline: var(--space-3); }
+.consistency-headline {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--tone-muted-line);
+  background: var(--surface-recessed);
+  border-radius: .4rem;
+}
+.consistency-headline[data-tone=error] { border-inline-start-color: var(--tone-error-fg); }
+.consistency-headline[data-tone=warn] { border-inline-start-color: var(--tone-warn-fg); }
+.consistency-headline[data-tone=ok] { border-inline-start-color: var(--tone-ok-fg); }
+.consistency-workspace .panel ul.inset li { margin-block: .35rem; }
+.consistency-workspace .panel ul.inset li strong { color: var(--tone-error-fg); }
+
+
 .console-shell {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;

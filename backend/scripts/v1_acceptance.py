@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """SigMark v1 验收（只读）。
 
 给产品负责人用一条命令看清 docs/DEVICE-LIBRARY.md §九 的七条验收过了几条。
@@ -686,6 +686,49 @@ def check_11_channel_coverage(api):
         total, len(groups), blocked, unarchived, len(exposed))
 
 
+def check_12_asset_drift(api):
+    """资产漂移：同一份资产内「核集变了」与「只是说法在变」必须是两个不同的结论。"""
+    code, body = api.get("/api/admin/device-assets?limit=30")
+    if code == 404:
+        return _not_yet("/api/admin/device-assets")
+    if code != 200:
+        return FAIL, "device-assets 返回 %s" % code
+    items = body.get("items") or []
+    if not items:
+        return FAIL, "库里没有资产，无法检验漂移结论"
+    allowed = {"stable", "changed", "soc-conflict", "single", "unknown"}
+    seen = {}
+    worst = []
+    for asset in items:
+        asset_id = asset.get("id")
+        code, drift = api.get("/api/admin/assets/%s/drift" % asset_id)
+        if code == 404:
+            return _not_yet("/api/admin/assets/{id}/drift")
+        if code != 200:
+            return FAIL, "drift(%s) 返回 %s：%s" % (
+                asset_id[:8], code, json.dumps(drift, ensure_ascii=False)[:120])
+        verdict = drift.get("verdict")
+        if verdict not in allowed:
+            return FAIL, "drift(%s) verdict=%r" % (asset_id[:8], verdict)
+        seen[verdict] = seen.get(verdict, 0) + 1
+        # changed 与 soc-conflict 都必须是「有据可依」的：前者要给出迁移，
+        # 后者要给出两个以上不同的声明。空口结论比没有结论更糟。
+        if verdict == "changed" and not (drift.get("transitions") or []):
+            worst.append("%s 说 changed 却没有一次迁移" % asset_id[:8])
+        if verdict == "soc-conflict" and len(drift.get("declaredSocs") or []) < 2:
+            worst.append("%s 说 soc-conflict 却只有一个声明" % asset_id[:8])
+        if verdict == "soc-conflict" and (drift.get("transitions") or []):
+            worst.append("%s 说 soc-conflict 却同时报了核集迁移（两件事不能混）" % asset_id[:8])
+        for capture in drift.get("captures") or []:
+            if not capture.get("reportId"):
+                worst.append("%s 的采集缺 reportId" % asset_id[:8])
+    if worst:
+        return FAIL, "；".join(worst[:3])
+    parts = ["%s=%d" % (key, seen[key]) for key in sorted(seen)]
+    return PASS, "%d 份资产：%s（changed 必须有迁移、soc-conflict 必须有 ≥2 个声明且无核集迁移）" % (
+        len(items), "、".join(parts))
+
+
 # ---------------------------------------------------------------- probe
 
 def _keys(obj):
@@ -815,7 +858,7 @@ def run(args):
     state, evidence, ledger_facts = check_7_archive_and_ledger(api, active)
     rows.append({"id": 7, "title": "归档 sha256 与删除台账", "state": state, "evidence": evidence})
 
-    # v1.5 四条：接口未上线时是 PENDING 而不是 PASS——「今天证不了」和「今天过了」必须分开。
+    # v1.5 四条 + v2.0 切片：接口未上线时是 PENDING 而不是 PASS——「今天证不了」和「今天过了」必须分开。
     state, evidence = check_8_report_compare(api, items)
     rows.append({"id": 8, "title": "报告对比（可比性先说清）", "state": state, "evidence": evidence})
 
@@ -827,6 +870,10 @@ def run(args):
 
     state, evidence = check_11_channel_coverage(api)
     rows.append({"id": 11, "title": "通道覆盖矩阵", "state": state, "evidence": evidence})
+
+    # 第 12 条（v2.0 第一项的切片）：同资产内的硬件漂移。
+    state, evidence = check_12_asset_drift(api)
+    rows.append({"id": 12, "title": "资产漂移（核集 vs 说法）", "state": state, "evidence": evidence})
 
     notes = []
     notes.append("第 1 条用的是「计数等价」判据：GET /api/admin/device-clusters 不返回 report_id，"
@@ -841,21 +888,24 @@ def run(args):
     counts = {PASS: 0, FAIL: 0, NA: 0, PENDING: 0}
     for row in rows:
         counts[row["state"]] += 1
-    # v1（1–7）与 v1.5（8–11）分开报：合并成一个数字会让「新功能还没上线」看起来像「v1 退步了」。
-    def _tally(upto):
+    # v1（1–7）、v1.5（8–11）、v2.0 切片（12+）分开报：
+    # 合并成一个数字会让「新功能还没上线」看起来像「v1 退步了」。
+    def _tally(low, high):
         local = {PASS: 0, FAIL: 0, NA: 0, PENDING: 0}
         for row in rows:
-            if row["id"] <= upto:
+            if low <= row["id"] <= high:
                 local[row["state"]] += 1
         return local
 
-    tally_v1 = _tally(7)
-    tally_v15 = {key: counts[key] - tally_v1[key] for key in counts}
+    tally_v1 = _tally(1, 7)
+    tally_v15 = _tally(8, 11)
+    tally_v2 = _tally(12, 999)
     line_v1 = "v1: %d PASS / %d FAIL / %d N/A / %d PENDING" % (
         tally_v1[PASS], tally_v1[FAIL], tally_v1[NA], tally_v1[PENDING])
     line_v15 = "v1.5: %d PASS / %d FAIL / %d N/A / %d PENDING" % (
         tally_v15[PASS], tally_v15[FAIL], tally_v15[NA], tally_v15[PENDING])
-    summary = line_v1 + "；" + line_v15
+    line_v2 = "v2.0 切片: %d PASS / %d FAIL" % (tally_v2[PASS], tally_v2[FAIL])
+    summary = line_v1 + "；" + line_v15 + "；" + line_v2
     exit_code = 1 if counts[FAIL] else 0
 
     if args.json:

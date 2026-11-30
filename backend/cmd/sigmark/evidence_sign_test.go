@@ -349,3 +349,73 @@ func TestEvidenceKeyEndpoint(t *testing.T) {
 		t.Fatalf("配坏密钥时应当 503 evidence_key_invalid: %d %s", recorder.Code, recorder.Body)
 	}
 }
+
+// 资产上下文必须进签名范围：改一个字就要验不过。
+//
+// 这条测试守的是「第三方能不能指到被签过的字节」。如果 asset 段没进 canonical，
+// 一个包可以声称「这台机器说法在变」而签名照样通过——那这一段就只是装饰。
+func TestEvidenceAssetContextIsSigned(t *testing.T) {
+	signer := mustEvidenceSigner(t, "asset-context")
+	at := time.Date(2026, 11, 20, 10, 2, 0, 0, time.UTC)
+
+	withAsset := buildEvidencePackage(testEvidenceReport(), testEvidenceReportID, "b-2026-11-20", at, nil)
+	withAsset.Asset = assetEvidence("3f2a1b4c-5d6e-4f70-8123-9abcdef01234", assetDriftReport{
+		AssetID:      "3f2a1b4c-5d6e-4f70-8123-9abcdef01234",
+		Verdict:      driftSocConflict,
+		VerdictText:  "实测核集全程一致，但声明过 3 个不同的 SoC。",
+		DeclaredSocs: []string{"gs101", "sm8550", "mt6985"},
+		Captures:     make([]driftCapture, 3),
+	})
+	if err := sealEvidencePackage(&withAsset, signer, at); err != nil {
+		t.Fatalf("封签失败：%v", err)
+	}
+	raw, err := json.Marshal(withAsset)
+	if err != nil {
+		t.Fatalf("序列化失败：%v", err)
+	}
+	if !strings.Contains(string(raw), `"asset"`) || !strings.Contains(string(raw), "soc-conflict") {
+		t.Fatalf("包里没有 asset 段：%s", raw)
+	}
+
+	// ① 同样的内容再封一次，签名必须一样（确定性）。
+	again := buildEvidencePackage(testEvidenceReport(), testEvidenceReportID, "b-2026-11-20", at, nil)
+	again.Asset = withAsset.Asset
+	if err := sealEvidencePackage(&again, signer, at); err != nil {
+		t.Fatalf("封签失败：%v", err)
+	}
+	if again.Signature == nil || withAsset.Signature == nil || again.Signature.Signature != withAsset.Signature.Signature {
+		t.Fatal("资产上下文相同，签名却不一致")
+	}
+
+	// ② 偷改 asset 段（不动 fields），验签必须失败。
+	tampered := *withAsset.Asset
+	tampered.Verdict = driftStable
+	tampered.VerdictText = "一切正常。"
+	fake := withAsset
+	fake.Asset = &tampered
+	var back evidencePackage
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("反序列化失败：%v", err)
+	}
+	back.Asset = fake.Asset
+	body, err := json.Marshal(back)
+	if err != nil {
+		t.Fatalf("序列化失败：%v", err)
+	}
+	if result, err := verifyEvidencePackage(body, signer.public); err != nil || result.OK {
+		t.Fatal("改过 asset 段的包居然验签通过——那这一段就没有被签")
+	}
+}
+
+// 资产上下文缺席时必须有 caveat：缺席不等于「没有异常」。
+func TestEvidenceAssetContextAbsenceIsStated(t *testing.T) {
+	pkg := buildEvidencePackage(testEvidenceReport(), testEvidenceReportID, "b", time.Now(), nil)
+	// buildEvidencePackage 本身不碰数据库，所以 asset 一定是 nil；
+	// 处理器在读到资产时填它，读不到时补一条 caveat。这里断言的是「出厂状态」。
+	if pkg.Asset != nil {
+		t.Fatal("纯函数不该凭空造一个资产上下文")
+	}
+	if !strings.Contains(strings.Join(pkg.Recompute.Notes, " "), "asset 段") {
+		t.Fatalf("recompute 说明里必须讲清 asset 段是什么：%v", pkg.Recompute.Notes)
+	}
+}

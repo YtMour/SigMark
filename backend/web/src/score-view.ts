@@ -13,6 +13,13 @@ export type ScoreAxis = {
 };
 export type ScoreCap = { code: string; band?: string; reason?: string };
 export type ScoreUndetermined = { axis: string; keys?: string[]; reason?: string };
+// 真伪轴（后端 authenticity）。与 band 并列的第二根结论：band 说「有多可疑」，
+// 这一轴说「它说的和它做的是不是同一件事」。旧报告没有这个字段 —— 按缺失处理，
+// 整块不渲染，绝不默认成 consistent（那等于替一份没做过的比对下结论）。
+export type AuthenticityPairPayload = { pair?: string; state?: string; detail?: string };
+export type AuthenticityPayload = {
+  state?: string; evidence?: AuthenticityPairPayload[]; note?: string;
+};
 export type ScorePayload = {
   version?: string; value?: number | null; band?: string; bandLabel?: string;
   coverage?: number; coverageLabel?: string; decisive?: boolean;
@@ -28,6 +35,8 @@ export type ScorePayload = {
   // weights_all_zero / declaration_blind_and_undecisive。旧报告没有这个字段，按缺失
   // 处理——不给原因，也不许编一条出来。
   undecidedReasons?: string[];
+  // /10 起新增的真伪轴。缺失 = 这份报告出自 /9 或更早的后端。
+  authenticity?: AuthenticityPayload;
 };
 
 export type DeductionView = { code: string; label: string; pointsText: string; keys: string[]; detail: string };
@@ -42,6 +51,26 @@ export type AxisView = {
 export type CapView = { code: string; band: string; bandLabel: string; reason: string };
 export type UndeterminedView = { axis: string; axisLabel: string; keys: string[]; reason: string; reasonText: string };
 export type UndecidedReasonView = { code: string; text: string };
+export type AuthenticityState = 'consistent' | 'contradictory' | 'unknown';
+export type AuthenticityPairState = 'agree' | 'conflict' | 'unknown';
+export type AuthenticityEvidenceView = {
+  pair: string; state: AuthenticityPairState; stateLabel: string; detail: string;
+};
+export type AuthenticityView = {
+  state: AuthenticityState;
+  label: string;
+  // 语气：contradictory 是 error（一句「互相矛盾」的结论），unknown 中性，consistent 安静。
+  // 语气不是颜色主题：它是「这块该不该抢注意力」的约定。
+  tone: 'error' | 'neutral' | 'quiet';
+  note: string;
+  evidence: AuthenticityEvidenceView[];
+  conflicts: number; agreements: number; undecided: number;
+  // 一致时不刷存在感：它是默认状态，把它做成大标签会让读者把「没发现矛盾」
+  // 读成「已证明是真机」。面板只在 not-consistent 时给醒目块，一致时收进详情。
+  showBadge: boolean;
+  // unknown 时「缺什么所以判不了」：未判的对 + 各自的 detail，原样交给面板。
+  missing: string[];
+};
 export type ScoreView = {
   scored: boolean; band: Band; bandLabel: string; headline: string; tone: string;
   score: number | null; scoreText: string | null; scoreQualifier: string | null;
@@ -69,6 +98,11 @@ export type ScoreView = {
   // 认证证据四态。hasAttestationState=false 时界面不显示状态行（旧报告没有这个字段，
   // 「没记录」不等于 NOT_SUBMITTED——那也是一句我们没做过的断言）。
   attestationState: string; hasAttestationState: boolean; attestationStateText: string;
+  // 真伪轴。null = 这份报告没有这个字段（/9 或更早的后端）。
+  // 它与 band 并列：band 是「有多可疑」，它是「声明与实测是否互相矛盾」。
+  // 两者不能互相替代 —— 一份 D 报告可能只是到处有疑点却处处自洽，
+  // 一份 A 报告也可能在一条独立通道上自相矛盾。
+  authenticity: AuthenticityView | null;
 };
 
 // 五档映射：band 是主产物，label 只是它的中文名。
@@ -144,6 +178,106 @@ export const attestationStateLabels: Record<string, string> = {
   VERIFIED: '证书链验签通过，并绑定到本次采集',
 };
 
+// 真伪轴（/10）的文案层。三条规则，每一条都是为了避免一种误读：
+//
+//   1. contradictory 是**结论**，不是「分低的原因」。它说的是「声明指向 A，实测指向 B」，
+//      可以逐对复核；扣分是另一回事。
+//   2. unknown 是**缺数据**，不是「没问题」。把「没判」写成「一致」，就是本仓库从
+//      `?` 被读成「干净」以来反复出错的那个方向，所以这句里必须有「未知不是一致」。
+//   3. consistent 是**安静**的：它是默认状态，做成大标签会被读成「已证明是真机」。
+//      结论仍可查（详情里有逐对证据），只是不抢注意力。
+export const authenticityStateLabels: Record<AuthenticityState, string> = {
+  consistent: '声明与实测未见矛盾',
+  contradictory: '声明与实测矛盾',
+  unknown: '真伪未知',
+};
+
+// 单对判据的三态。agree 不叫「通过」、unknown 不叫「没问题」：它们都是「这一对怎么判的」。
+export const authenticityPairStateLabels: Record<AuthenticityPairState, string> = {
+  agree: '一致',
+  conflict: '矛盾',
+  unknown: '未判',
+};
+
+// 不认识的 state 一律按 unknown 处理，不猜、不沿用上一版的含义。
+const authenticityStateOf = (raw: unknown): AuthenticityState => {
+  const text = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (text === 'consistent' || text === 'contradictory' || text === 'unknown') return text;
+  return 'unknown';
+};
+
+const authenticityPairStateOf = (raw: unknown): AuthenticityPairState => {
+  const text = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (text === 'agree' || text === 'conflict' || text === 'unknown') return text;
+  return 'unknown';
+};
+
+// authenticityLabel：一条轴的大字。导出成纯函数，测试直接调它，面板不再写第二套文案。
+export const authenticityLabel = (state: string): string =>
+  authenticityStateLabels[authenticityStateOf(state)];
+
+// authenticityNote：一句话结论，且必须说清「为什么是这个结论」。
+//   contradictory → 点名哪几对矛盾（可复核），并声明这条轴不参与 band/value；
+//   unknown       → 点名列不出来的对，并明说未知不是一致；
+//   consistent    → 说清「能判的都一致」+「不等于证明是真机」。
+// evidence 省略时给一句通用话（缺字段的旧报告不会走到这里，但纯函数不该因此崩）。
+export const authenticityNote = (
+  state: string,
+  evidence: AuthenticityEvidenceView[] = [],
+): string => {
+  const resolved = authenticityStateOf(state);
+  const conflicts = evidence.filter(row => row.state === 'conflict').map(row => row.pair);
+  const agree = evidence.filter(row => row.state === 'agree').length;
+  const missing = evidence.filter(row => row.state === 'unknown');
+  if (resolved === 'contradictory') {
+    return '至少一对声明与实测指向不同的事实'
+      + (conflicts.length ? '：' + conflicts.join('、') : '')
+      + '。这条轴是附加结论，不参与 band 与 value 的计算——低分和自相矛盾是两件事，处置也不同。';
+  }
+  if (resolved === 'consistent') {
+    return '能判的 ' + agree + ' 对都一致，另有 ' + missing.length
+      + ' 对未判；这只说明读到的那几条通道没有互相矛盾，不等于证明是真机。';
+  }
+  return '没有一对判据能判：' + (missing.length
+    ? missing.length + ' 对缺登记值或读数（' + missing.map(row => row.pair).join('、') + '）'
+    : '全部判据都缺登记值或读数')
+    + '。所以真伪未知——未知不是一致。';
+};
+
+// buildAuthenticityView 只把后端的结论归一成渲染需要的东西，不重新判定任何一对：
+// 判据在后端（authenticity.go），前端连"什么算矛盾"都不知道，也就不可能给出第二套答案。
+function buildAuthenticityView(payload: AuthenticityPayload): AuthenticityView {
+  const state = authenticityStateOf(payload.state);
+  const evidence: AuthenticityEvidenceView[] = list<AuthenticityPairPayload>(payload.evidence).map(row => {
+    const pairState = authenticityPairStateOf(row.state);
+    return {
+      pair: typeof row.pair === 'string' ? row.pair : '',
+      state: pairState,
+      stateLabel: authenticityPairStateLabels[pairState],
+      detail: typeof row.detail === 'string' ? row.detail : '',
+    };
+  });
+  const conflicts = evidence.filter(row => row.state === 'conflict').length;
+  const agreements = evidence.filter(row => row.state === 'agree').length;
+  const undecided = evidence.filter(row => row.state === 'unknown').length;
+  const missing = evidence
+    .filter(row => row.state === 'unknown')
+    .map(row => row.pair + (row.detail ? '：' + row.detail : ''));
+  // 后端那句 note 优先：只有它知道这份报告里哪几对真的判过。缺失时用本地纯函数兜底，
+  // 兜底也只根据逐对证据说话，不额外断言。
+  const backendNote = typeof payload.note === 'string' ? payload.note.trim() : '';
+  return {
+    state,
+    label: authenticityStateLabels[state],
+    tone: state === 'contradictory' ? 'error' : state === 'unknown' ? 'neutral' : 'quiet',
+    note: backendNote || authenticityNote(state, evidence),
+    evidence,
+    conflicts, agreements, undecided,
+    showBadge: state !== 'consistent',
+    missing,
+  };
+}
+
 // 版本协商。这是 §8.4 的降级约定，之前只写在文档里，代码不读 version 字段。
 //
 // 为什么必须读：`sigmark-score/N` 的语义是「判定规则版本」。升到 /2 之后，阈值、
@@ -188,7 +322,14 @@ export const attestationStateLabels: Record<string, string> = {
 //   而旧前端若继续用 /7 的 cap 清单解释新报告，会把「已经压到 D」读成「只有 30 分疑点」。
 //   触发集合不含 ram_dispersion（诚实设备大量命中）与 cpu_capacity_mismatch（缺同 SoC 异 OEM
 //   实测样本），这两条排除正是它不会误伤诚实设备的原因。
-export const scoreVersion = 'sigmark-score/9';
+// /10：真伪轴（authenticity）落地。band 与 value 一字未改（五份 golden 的 band/value 全部不变），
+//   但一条响应里现在有两个结论：band 是「有多可疑」，authenticity 是「声明与实测是否互相矛盾」。
+//   一个还停在 /9 的前端不认这块，会把「真伪未知」和「未见矛盾」都读成「没有这个信息」；
+//   反过来，按 /10 的前端遇到 /9 报告也没有 authenticity 字段可用 —— 两边的降级路径都必须
+//   由版本号说清，这就是升版本的理由（与 /9 把闸门写进契约是同一种变化）。
+//   本版不把矛盾折进分数：折进去之后「分数低」与「真伪不明」再也分不开，
+//   而前者要怀疑设备、后者要补采集或补登记表。
+export const scoreVersion = 'sigmark-score/10';
 export const versionMismatchNote = (version: string) =>
   '这份打分来自 ' + version + '，当前界面只认得 ' + scoreVersion +
   '。等级和数字仍按后端原样显示，但颜色已停用——判定规则可能变了，不该用旧阈值给它上色。';
@@ -400,5 +541,10 @@ export function scoreView(payload: ScorePayload | null | undefined): ScoreView |
     attestationState: attestationState,
     hasAttestationState: attestationState !== '',
     attestationStateText: attestationStateLabels[attestationState] ?? attestationState,
+    // 真伪轴。字段缺失 → null（不是 consistent）：/9 及更早的后端没做过这次比对，
+    // 替它补一个「未见矛盾」就是替设备补一句我们没做过的断言。
+    authenticity: payload.authenticity && typeof payload.authenticity === 'object'
+      ? buildAuthenticityView(payload.authenticity)
+      : null,
   };
 }

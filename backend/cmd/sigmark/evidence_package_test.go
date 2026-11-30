@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -119,5 +120,55 @@ func TestEvidencePackageIsDeterministic(t *testing.T) {
 	if first.InputDigest != second.InputDigest || first.Score.Band != second.Score.Band {
 		t.Fatalf("同样输入两次结果不同: %s/%s vs %s/%s",
 			first.InputDigest, first.Score.Band, second.InputDigest, second.Score.Band)
+	}
+}
+
+// 包必须自己回答「能不能证明来源」，而不是让读者从缺字段去猜：
+//   - 没配密钥：signature 为 null，并且 signatureHint 明说「只能验完整性、不能证来源」；
+//   - 配了密钥：包里有 signature 对象，hint 不再出现（两句话同时出现会互相矛盾）。
+//
+// 这条守住的是「绝不静默生成临时密钥」：临时密钥会让每次重启后的验签都失败，
+// 第三方看到的是「包坏了」，而真实原因是「服务端没配置」——错误归因比缺签名更糟。
+func TestEvidencePackageSaysWhetherItCanProveOrigin(t *testing.T) {
+	at := time.Date(2026, 11, 20, 10, 2, 0, 0, time.UTC)
+	type shape struct {
+		Signature     json.RawMessage `json:"signature"`
+		SignatureHint *string         `json:"signatureHint"`
+	}
+	decode := func(pkg evidencePackage) shape {
+		t.Helper()
+		raw, err := json.Marshal(pkg)
+		if err != nil {
+			t.Fatalf("marshal 失败: %v", err)
+		}
+		var out shape
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("unmarshal 失败: %v", err)
+		}
+		return out
+	}
+
+	unsigned := buildEvidencePackage(testEvidenceReport(), testEvidenceReportID, "b-2026-11-20", at, nil)
+	if err := sealEvidencePackage(&unsigned, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	got := decode(unsigned)
+	if string(got.Signature) != "null" {
+		t.Fatalf("未配置密钥时 signature 必须是 null，实际 %q", got.Signature)
+	}
+	if got.SignatureHint == nil || *got.SignatureHint != evidenceUnconfiguredHint {
+		t.Fatalf("未配置密钥时缺少交代原因的 hint: %v", got.SignatureHint)
+	}
+
+	signed := buildEvidencePackage(testEvidenceReport(), testEvidenceReportID, "b-2026-11-20", at, nil)
+	if err := sealEvidencePackage(&signed, mustEvidenceSigner(t, "package"), at); err != nil {
+		t.Fatal(err)
+	}
+	got = decode(signed)
+	if len(got.Signature) == 0 || string(got.Signature) == "null" {
+		t.Fatalf("配置了密钥却没有签名: %q", got.Signature)
+	}
+	if got.SignatureHint != nil {
+		t.Fatalf("已签名时不该再出现 hint: %q", *got.SignatureHint)
 	}
 }

@@ -36,6 +36,13 @@ type server struct {
 func main() {
 	// `sigmark romcheck` reads one local report and needs neither a database nor a token,
 	// so it is dispatched before the environment is validated. See rom_diagnose.go.
+	if len(os.Args) > 1 && os.Args[1] == "romdiff" {
+		os.Exit(runROMDiff(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	// `sigmark evidence-verify` 离线校验证据包：不连库、不需要令牌。
+	if len(os.Args) > 1 && os.Args[1] == "evidence-verify" {
+		os.Exit(runEvidenceVerify(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "romcheck" {
 		os.Exit(runROMCheck(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -149,9 +156,12 @@ func (s server) routes() http.Handler {
 				read.Get("/device-assets/{id}/dossier", s.deviceDossier)
 				read.Get("/device-clusters", s.listDeviceClusters)
 				read.Get("/model-expectations", s.listModelExpectations)
+				read.Get("/field-coverage", s.fieldCoverage)
 				read.Get("/reports/{id}", s.reportDetail)
 				read.Get("/reports/{id}/device-profile", s.deviceProfile)
 				read.Get("/reports/{id}/evidence-package", s.reportEvidencePackage)
+				read.Get("/reports/{id}/compare", s.compareReports)
+				read.Get("/evidence-key", s.evidenceKey)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

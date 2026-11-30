@@ -56,6 +56,49 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
       <p className="score-meta">覆盖 {view.coverageText}
         {view.coverageLabel&&' · '+view.coverageLabel}
         {view.decisive&&' · 含决定性项'}</p>
+      {/* 真伪轴：与 band 并列的第二根结论，紧贴 band/覆盖信息、放在证据层级之前——
+          它比「证据有多硬」更靠近「这台设备可不可信」。三种状态刻意用三种呈现：
+            contradictory → 结论级警告（role=alert，与决定性项同一档重量）：这是可复核的发现，
+                            不该被埋在详情里；
+            unknown       → 中性虚线块 + 点名「缺什么所以判不了」：缺的是登记值或读数，
+                            修法是补数据，不是怀疑设备；
+            consistent    → 不刷存在感，只收在详情里：它是默认状态，做成大块会被读成
+                            「已证明是真机」。 */}
+      {view.authenticity&&view.authenticity.state==='contradictory'&&<div className="score-cap score-authenticity"
+        role="alert" data-authenticity-state="contradictory" data-authenticity-tone={view.authenticity.tone}
+        data-authenticity-conflicts={view.authenticity.conflicts}>
+        <h3>真伪轴 · {view.authenticity.label}</h3>
+        <p>{view.authenticity.note}</p>
+        <details className="score-ledger">
+          <summary>逐对证据 · 矛盾 {view.authenticity.conflicts} 对 / 一致 {view.authenticity.agreements} 对 / 未判 {view.authenticity.undecided} 对</summary>
+          <ul>{view.authenticity.evidence.map(row=><li key={row.pair} className="score-deduction"
+            data-authenticity-pair={row.pair} data-authenticity-pair-state={row.state}>
+            <p className="score-deduction-head"><b>{row.stateLabel}</b> <code>{row.pair}</code></p>
+            {row.detail&&<p>{row.detail}</p>}
+          </li>)}</ul>
+        </details>
+      </div>}
+      {view.authenticity&&view.authenticity.state==='unknown'&&<section className="score-undetermined score-authenticity"
+        role="note" aria-label="真伪轴为什么判不了" data-authenticity-state="unknown"
+        data-authenticity-tone={view.authenticity.tone}>
+        <h3>真伪轴 · {view.authenticity.label}</h3>
+        <p>{view.authenticity.note}</p>
+        {/* 「缺什么所以判不了」必须点名：否则读者看到的只是一个和「一切正常」长得一样的结论。 */}
+        {!!view.authenticity.missing.length&&<ul>{view.authenticity.missing.map(item=>{
+          const key=item.split('：')[0];
+          return <li key={key}><code>{key}</code><span className="score-undetermined-reason">{item.slice(key.length+1)}</span></li>;
+        })}</ul>}
+        <p className="muted">未判的对不是「没问题」：它们缺登记值或读数，补上之后才谈得上一致。</p>
+      </section>}
+      {view.authenticity&&view.authenticity.state==='consistent'&&<details className="score-tier score-authenticity"
+        data-authenticity-state="consistent" data-authenticity-tone={view.authenticity.tone}>
+        <summary>真伪轴 · {view.authenticity.label}（一致 {view.authenticity.agreements} 对 / 未判 {view.authenticity.undecided} 对）</summary>
+        <p>{view.authenticity.note}</p>
+        <ul>{view.authenticity.evidence.map(row=><li key={row.pair}
+          data-authenticity-pair={row.pair} data-authenticity-pair-state={row.state}>
+          <code>{row.pair}</code><span className="score-undetermined-reason">{row.stateLabel}{row.detail&&' · '+row.detail}</span>
+        </li>)}</ul>
+      </details>}
       {/* 证据层级与 band 正交：band 说「有多可疑」，层级说「这些结论里有多少是设备自己
           编不出来的东西」。旧报告没有这个字段（hasEvidenceTier=false），此时整块不渲染——
           「没记录」不是「仅自述」，把前者画成后者等于替设备补了一句我们没做过的判断。 */}

@@ -160,6 +160,7 @@ func (s server) routes() http.Handler {
 				read.Get("/reports/{id}", s.reportDetail)
 				read.Get("/reports/{id}/device-profile", s.deviceProfile)
 				read.Get("/reports/{id}/evidence-package", s.reportEvidencePackage)
+				read.Get("/assets/{id}/drift", s.assetDrift)
 				read.Get("/reports/{id}/compare", s.compareReports)
 				read.Get("/evidence-key", s.evidenceKey)
 				read.Get("/reports/{id}/lab", s.labReport)

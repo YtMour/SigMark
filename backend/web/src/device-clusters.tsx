@@ -1,8 +1,9 @@
-import {useEffect,useState} from 'react';
+﻿import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console';
 import {date} from './reports';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 import {ModelReferencePanel} from './model-reference';
+import {ChannelCoveragePanel} from './channel-coverage';
 
 // 设备库的硬件簇读法（批次 B 第一段的前端）。
 //
@@ -347,5 +348,6 @@ export function DeviceClustersPage(){
     </section>
 
     <ModelReferencePanel/>
+    <ChannelCoveragePanel/>
   </main>;
 }

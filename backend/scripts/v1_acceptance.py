@@ -767,6 +767,70 @@ def check_13_core_families(api):
         len(families), body.get("sampledReports"), "、".join(parts))
 
 
+def check_14_rom_review(api):
+    """ROM 复核接口：自证矛盾必须被抓到，真机不许被误报。"""
+    code, listing = api.get("/api/admin/reports?limit=6")
+    if code != 200:
+        return FAIL, "报告列表返回 %s" % code
+    items = listing.get("items") or []
+    if not items:
+        return FAIL, "报告列表为空，无法抽样复核"
+    allowed = {"plausible", "suspicious", "insufficient-baseline"}
+    statuses = {"same-as-baseline", "differs-from-baseline", "contradicts-declared-hardware",
+                "matches-another-hardware", "target-silent", "baseline-silent"}
+    kinds = {"machine-constant", "rom-changeable", "emulator-signal"}
+    bad = []
+    seen_verdicts = {}
+    checked = 0
+    for item in items:
+        rid = item.get("id")
+        code, review = api.get("/api/admin/reports/%s/rom-review" % rid)
+        if code == 404:
+            return _not_yet("/api/admin/reports/{id}/rom-review")
+        if code != 200:
+            bad.append("%s 返回 %s" % (rid[:8], code))
+            continue
+        checked += 1
+        verdict = review.get("verdict")
+        seen_verdicts[verdict] = seen_verdicts.get(verdict, 0) + 1
+        if verdict not in allowed:
+            bad.append("%s verdict=%r" % (rid[:8], verdict))
+        if not review.get("verdictText"):
+            bad.append("%s 缺 verdictText" % rid[:8])
+        if not review.get("summary") or verdict not in review.get("summary", ""):
+            bad.append("%s 的 summary 与 verdict 不一致" % rid[:8])
+        checks = review.get("checks") or []
+        if not checks:
+            bad.append("%s 没有任何通道对比" % rid[:8])
+        high = []
+        for check in checks:
+            if check.get("status") not in statuses:
+                bad.append("%s 状态 %r" % (rid[:8], check.get("status")))
+            if check.get("kind") not in kinds:
+                bad.append("%s 类别 %r" % (rid[:8], check.get("kind")))
+            if check.get("severity") == "high":
+                high.append(check["channel"])
+                # 高危必须给出可复核的依据，不能只是一句「不一致」。
+                if not check.get("advice"):
+                    bad.append("%s 的 %s 报高危却没给依据" % (rid[:8], check.get("channel")))
+        # 自证矛盾必须进高危：登记表说长不出的值，不能因为「与某台真机一致」被洗白。
+        for check in checks:
+            if check.get("status") == "contradicts-declared-hardware":
+                if check.get("severity") != "high":
+                    bad.append("%s 的自证矛盾 %s 没进高危" % (rid[:8], check.get("channel")))
+                if verdict != "suspicious":
+                    bad.append("%s 有自证矛盾却判 %s" % (rid[:8], verdict))
+        if high and verdict != "suspicious":
+            bad.append("%s 有高危通道却判 %s" % (rid[:8], verdict))
+        if verdict == "suspicious" and not high:
+            bad.append("%s 判 suspicious 却没有任何高危通道" % rid[:8])
+    if bad:
+        return FAIL, "；".join(bad[:3])
+    parts = ["%s=%d" % (key, seen_verdicts[key]) for key in sorted(seen_verdicts)]
+    return PASS, "抽样 %d 份报告：%s（自证矛盾必须进高危且判 suspicious；summary 必须与 verdict 一致）" % (
+        checked, "、".join(parts))
+
+
 # ---------------------------------------------------------------- probe
 
 def _keys(obj):
@@ -915,6 +979,10 @@ def run(args):
 
     state, evidence = check_13_core_families(api)
     rows.append({"id": 13, "title": "核集家族（跨资产）", "state": state, "evidence": evidence})
+
+    # 第 14 条（v2.0 配套）：给智能体读的 ROM 复核接口。
+    state, evidence = check_14_rom_review(api)
+    rows.append({"id": 14, "title": "ROM 复核接口（智能体）", "state": state, "evidence": evidence})
 
     notes = []
     notes.append("第 1 条用的是「计数等价」判据：GET /api/admin/device-clusters 不返回 report_id，"

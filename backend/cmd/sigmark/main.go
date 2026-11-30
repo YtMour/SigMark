@@ -163,6 +163,10 @@ func (s server) routes() http.Handler {
 				read.Get("/assets/{id}/drift", s.assetDrift)
 				read.Get("/core-families", s.coreFamilies)
 				read.Get("/reports/{id}/compare", s.compareReports)
+				// ROM 复核：给智能体读的比对结论（结论 + 逐通道证据 + 上一版差异）。
+				// GET 用已入库报告，POST 用请求体里的报告（不必先上传）。
+				read.Get("/reports/{id}/rom-review", s.reportROMReview)
+				read.Post("/rom-review", s.postROMReview)
 				read.Get("/evidence-key", s.evidenceKey)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)

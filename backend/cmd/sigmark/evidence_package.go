@@ -56,6 +56,23 @@ type evidencePackage struct {
 	// 定义与算法见 evidence_sign.go，校验器见 evidence_verify.go。
 	Signature     *evidenceSignature `json:"signature"`
 	SignatureHint string             `json:"signatureHint,omitempty"`
+
+	// Asset 是「出具这份包时，这份资产在时间轴上的样子」。它必须进签名范围：
+	// 第三方拿着包说「这份报告属于一台说法规规矩矩的机器」时，依据就在这一段里。
+	// 它是时点的快照（资产将来新增采集会变），所以同时给出 endpoint 与 verdictText，
+	// 让复核方能自己重取一遍、看见变化。
+	Asset *evidenceAsset `json:"asset,omitempty"`
+}
+
+// evidenceAsset 是资产上下文（时点快照）。
+type evidenceAsset struct {
+	AssetID      string   `json:"assetId"`
+	Captures     int      `json:"captures"`
+	Verdict      string   `json:"verdict"`
+	VerdictText  string   `json:"verdictText"`
+	DeclaredSocs []string `json:"declaredSocs"`
+	Transitions  int      `json:"transitions"`
+	Endpoint     string   `json:"endpoint"`
 }
 
 type evidenceVersions struct {
@@ -157,6 +174,7 @@ func buildEvidencePackage(report Report, id, batch string, received time.Time, t
 		Notes: []string{
 			"分数不落库：同一个请求永远按当前 profileVersion/scoreVersion 重算。换了版本，值可能变——这正是必须同时给出结论和版本号的原因。",
 			"inputDigest 只由 fields 决定。若你手里的参数与上面算出的指纹不同，那么结论不该被拿来比较，先对齐输入。",
+			"asset 段是出具这份包时的资产快照（同一份资产的其他活跃报告聚合而来），进签名范围；资产后来新增采集时它会变，所以要复核就按 asset.endpoint 重取一遍，看的是当时与现在是否一致。",
 		},
 	}
 
@@ -197,9 +215,10 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 	var batch string
 	var received time.Time
 	var trashedAt *time.Time
+	var assetID *string
 	var doc Report
-	err := s.db.QueryRow(ctx, `SELECT batch,received_at,body,trashed_at FROM reports WHERE id=$1`, id).
-		Scan(&batch, &received, &doc, &trashedAt)
+	err := s.db.QueryRow(ctx, `SELECT batch,received_at,body,trashed_at,asset_id FROM reports WHERE id=$1`, id).
+		Scan(&batch, &received, &doc, &trashedAt, &assetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "report_not_found")
 		return
@@ -209,6 +228,19 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pkg := buildEvidencePackage(doc, id, batch, received, trashedAt)
+	// 资产上下文在**封签之前**写入，所以它天然进签名范围（canonical 覆盖除
+	// signature/signatureHint 之外的一切）。这是这一段的全部意义：第三方拿到包说
+	// 「这台机器说法一直在变」时，能指到一段被签过的字节，而不是一个网页截图。
+	if assetID != nil && *assetID != "" {
+		if drift, driftErr := loadAssetDrift(ctx, s.db, *assetID); driftErr == nil {
+			pkg.Asset = assetEvidence(*assetID, drift)
+		} else {
+			// 资产上下文读不到时不让整份包失败：包的主体（字段、分数、inputDigest）
+			// 仍然成立。但必须在 caveat 里说清「这一段缺席」，否则读者会以为它是空的。
+			pkg.Caveats = append(pkg.Caveats,
+				"资产上下文这次没能读到，所以包内没有 asset 段；这不影响字段与分数的可复核性，但「这份报告属于一台说法是否一致的机器」这个问题在本包里没有答案。")
+		}
+	}
 	// 签不签由服务端配置决定：未配置 → signature=null + hint（绝不生成临时密钥）；
 	// 配坏了 → 503，让运维立刻看见，而不是让每个包悄悄退化成「不可证明来源」。
 	signer, err := evidenceSignerFromEnv()
@@ -222,4 +254,21 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, pkg)
+}
+
+// assetEvidence 把漂移结论压成包里要签的那一段。
+//
+// 刻意只放「结论 + 用来重取的入口」，不放整条时间线：包里已经有本份报告的字段，
+// 时间线上的其他报告会随时间增长——把整条时间线塞进签名会让同一个事件每过几天
+// 就换一个 signedDigest，复核方会以为是我们反复改口。
+func assetEvidence(assetID string, drift assetDriftReport) *evidenceAsset {
+	return &evidenceAsset{
+		AssetID:      assetID,
+		Captures:     len(drift.Captures),
+		Verdict:      drift.Verdict,
+		VerdictText:  drift.VerdictText,
+		DeclaredSocs: drift.DeclaredSocs,
+		Transitions:  len(drift.Transitions),
+		Endpoint:     "/api/admin/assets/" + assetID + "/drift",
+	}
 }

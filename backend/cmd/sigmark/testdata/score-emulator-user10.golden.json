@@ -1,5 +1,5 @@
 {
-  "version": "sigmark-score/9",
+  "version": "sigmark-score/10",
   "value": 75,
   "band": "D",
   "bandLabel": "高度可疑",
@@ -10,6 +10,52 @@
   "evidenceTierLabel": "仅设备自述",
   "evidenceTierNote": "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。",
   "attestationState": "NOT_SUBMITTED",
+  "authenticity": {
+    "state": "consistent",
+    "evidence": [
+      {
+        "pair": "system.model/system.device ↔ cpu.cpuParts",
+        "state": "unknown",
+        "detail": "声明值 system.model=sdk_gphone64_x86_64 / system.device=emu64xa 不是登记表里的 SoC 名，无法判定它指向哪颗芯片（覆盖缺口，不是矛盾）"
+      },
+      {
+        "pair": "system.socModel/system.board ↔ cpu.cpuParts",
+        "state": "unknown",
+        "detail": "声明值 system.socModel=ranchu / system.board=goldfish_x86_64 不是登记表里的 SoC 名，无法判定它指向哪颗芯片（覆盖缺口，不是矛盾）"
+      },
+      {
+        "pair": "declared.soc ↔ cpu.cpuCapacity",
+        "state": "unknown",
+        "detail": "cpu.cpuCapacity 未读到（采样时未取得读数），没有可比对的实测算力权重"
+      },
+      {
+        "pair": "declared.soc ↔ memory.cmaTotal",
+        "state": "unknown",
+        "detail": "memory.cmaTotal 未读到（采样时未取得读数），没有可比对的实测 CMA"
+      },
+      {
+        "pair": "declared.soc ↔ runtime.glesRenderer",
+        "state": "unknown",
+        "detail": "声明的 SoC（system.socModel=ranchu / cpu.hardware=ranchu / system.board=goldfish_x86_64）未登记，没有 GPU 族基准可对照"
+      },
+      {
+        "pair": "system.device ↔ environment.overlayDeviceCodename",
+        "state": "unknown",
+        "detail": "缺 environment.overlayDeviceCodename 一侧（采样时未取得读数），只有 device 一侧，缺一侧记 unknown 而不是 agree"
+      },
+      {
+        "pair": "system.model ↔ system.propertyModel",
+        "state": "agree",
+        "detail": "system.model=sdk_gphone64_x86_64 与 system.propertyModel=sdk_gphone64_x86_64 一致"
+      },
+      {
+        "pair": "system.device ↔ system.propertyDevice",
+        "state": "agree",
+        "detail": "system.device=emu64xa 与 system.propertyDevice=emu64xa 一致"
+      }
+    ],
+    "note": "2 对判据一致、6 对无法判定；这只能说明读到的那几条通道没有互相矛盾，不等于证明是真机。"
+  },
   "axes": [
     {
       "code": "declaration",

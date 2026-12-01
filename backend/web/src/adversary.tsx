@@ -1,4 +1,5 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useState} from 'react';
+import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request,RequestError} from './console';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 
@@ -27,6 +28,9 @@ type Report = {
 type Asset = {
   assetId:string;reports:number;identities:string[];coreSets:string[];lastCapturedAt?:string;
   latest:Report;blindSet:boolean;verdictText:string;
+  // 这三项是后端按历史折叠出来的：只看 latest 会被「换回清白身份」骗过去，
+  // 而那恰好是伪装实验台最常做的动作，所以导出时必须带上。
+  disguisedReports?:number;worstSurvivability?:number|null;meanSurvivability?:number|null;
 };
 type Fleet = {
   version:string;reports:number;assets:number;disguised:number;consistent:number;
@@ -54,40 +58,123 @@ function tone(state:string){
   return '';
 }
 
+const LEDGER='/api/admin/adversary';
+
+// 文件名与文件内日期都用本地时区：晚上八点以后 toISOString 已经是 UTC 的第二天，
+// 导出的名字会跟人当天看到的日期差一天，对不上就没人敢贴进群里。
+function dateStamp(){
+  const now=new Date();
+  const pad=(value:number)=>String(value).padStart(2,'0');
+  return now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
+}
+
+function saveText(text:string,filename:string,mime:string){
+  const blob=new Blob([text],{type:mime+';charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=filename;
+  // 先挂进文档再点：游离节点的 click 在部分浏览器里不触发下载。
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // 立刻 revoke 可能赶在浏览器读完流之前，留一段时间再回收。
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+
+// 表格单元格里的竖线会把 Markdown 表格拆列，而资产号这类文本来自数据，不受我们控制。
+function cell(value:string){
+  return value.replace(/\|/g,'\\|');
+}
+
+function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
+  const lines=[
+    '# SigMark · S 看板（'+dateStamp()+'）',
+    '',
+    // 口径写在文件最上面：这份表会被贴进群聊、贴进 issue，
+    // 一个没有口径的百分比，第二天就会被当成另一件事的论据。
+    '口径：S = 一致 /（一致 + 冲突）。未读与无参照的通道不进分母，单列为缺口；盲测集只打分，不计入平均。',
+    '',
+  ];
+  if(fleet){
+    lines.push('## 全库存活率','',
+      '- 数据版本：'+(fleet.version||'—'),
+      '- 报告 / 资产：'+fleet.reports+' / '+fleet.assets,
+      '- 伪装未守住 / 自洽 / 无法判定：'+fleet.disguised+' / '+fleet.consistent+' / '+fleet.insufficient,
+      '- 平均 S（已剔除盲测集）：'+percent(fleet.averageSurvivability),
+      '- 盲测集资产：'+fleet.blindSetAssets);
+    if(fleet.weakestChannel)lines.push('- 最弱通道：'+fleet.weakestChannel);
+    if(fleet.gaps.length)lines.push('- 通道缺口：'+fleet.gaps.join('、'));
+    if(fleet.note)lines.push('- 服务端口径说明：'+fleet.note);
+    lines.push('');
+  }
+  lines.push('## 按机器看存活率','',
+    '| 资产 | 报告 | 伪装报告数 | 身份数 | 核集数 | 最近S | 最差S | 均值S |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |');
+  // 最差 S / 均值 S 取后端折叠的历史值：只看最近一份，会被「换回清白身份」骗过去。
+  for(const asset of assets)lines.push('| '+[
+    cell(asset.assetId)+(asset.blindSet?'（盲测集）':''),
+    String(asset.reports),
+    String(asset.disguisedReports??0),
+    String(asset.identities.length),
+    String(asset.coreSets.length),
+    percent(asset.latest.survivability),
+    percent(asset.worstSurvivability),
+    percent(asset.meanSurvivability),
+  ].join(' | ')+' |');
+  if(!assets.length)lines.push('| （暂无） | — | — | — | — | — | — | — |');
+  return lines.join('\n')+'\n';
+}
+
+// 字段一律加引号、内部引号翻倍：台账里的「改了什么」常年带逗号、引号和换行，
+// 不转义的结果是 Excel 里整行错位，而错位的表通常没人发现，直到有人按列做统计。
+function csvCell(value:string|number|null|undefined){
+  if(value===null||value===undefined)return '""';
+  return '"'+String(value).replace(/"/g,'""')+'"';
+}
+
+function movesCsv(moves:Move[]){
+  // side 与两个 S 都导原值（red/blue、0–1 浮点），不做「红/60%」的界面化：
+  // 这份表是拿去排序、求均值、画曲线的，"60%" 在 Excel 里连大小都比不了。
+  // 未填写的 S 输出空单元格而不是 0，否则「没测」会被算成「一路归零」。
+  const rows=[['ref','side','change','channelSeen','survivabilityBefore','survivabilityAfter','nextMove','createdAt'].map(csvCell).join(',')];
+  for(const move of moves)rows.push([
+    move.ref,move.side,move.change,move.channelSeen??'',
+    move.survivabilityBefore??'',move.survivabilityAfter??'',
+    move.nextMove??'',move.createdAt,
+  ].map(csvCell).join(','));
+  // 带 BOM：Windows 上双击打开 UTF-8 CSV 会按本地代码页解码，中文台账直接变乱码。
+  return '\ufeff'+rows.join('\r\n')+'\r\n';
+}
+
 export function AdversaryPage(){
-  const [fleet,setFleet]=useState<Fleet|null>(null);
-  const [assets,setAssets]=useState<Asset[]>([]);
-  const [moves,setMoves]=useState<Move[]>([]);
-  const [blind,setBlind]=useState<BlindEntry[]>([]);
-  const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
+  // 三个接口分三个 useApi：缓存、失败态、并发合并都由共享层负责，
+  // 页面只管把三份数据拼成一个结论，不再自己写一遍 loading + error + 429 退避。
+  const survive=useApi<{fleet:Fleet;assets:Asset[]}>('/api/admin/adversary/survivability');
+  const ledger=useApi<{items:Move[]}>('/api/admin/adversary/moves?limit=30');
+  const blindSet=useApi<{items:BlindEntry[]}>('/api/admin/adversary/blind-set');
+  const fleet=survive.data?.fleet??null;
+  const assets=survive.data?.assets??[];
+  const moves=ledger.data?.items??[];
+  const blind=blindSet.data?.items??[];
+  // 三份数据在页面上是一个结论：任一份失败都要说出来，不能只报第一份的错。
+  const error=survive.error||ledger.error||blindSet.error;
+  const loading=survive.loading||ledger.loading||blindSet.loading;
 
-  const load=useCallback(async()=>{
-    setLoading(true);
-    try{
-      const [survive,moveList,blindList]=await Promise.all([
-        request<{fleet:Fleet;assets:Asset[]}>('/api/admin/adversary/survivability'),
-        request<{items:Move[]}>('/api/admin/adversary/moves?limit=30'),
-        request<{items:BlindEntry[]}>('/api/admin/adversary/blind-set'),
-      ]);
-      setFleet(survive.fleet);
-      setAssets(survive.assets||[]);
-      setMoves(moveList.items||[]);
-      setBlind(blindList.items||[]);
-      setError('');
-    }catch(cause){
-      setError(errorMessage(cause));
-    }finally{
-      setLoading(false);
-    }
-  },[]);
-
-  useEffect(()=>{void load();},[load]);
+  const refreshAll=()=>{survive.refresh();ledger.refresh();blindSet.refresh();};
+  // 先失效再刷新：失效让还在飞的旧响应失去写缓存的资格，
+  // 刷新让自己立刻看到新行。少任何一步，刚记的一笔要么看不见，要么过一会儿又被旧缓存盖回去。
+  const invalidateAndRefresh=async()=>{invalidateApi(LEDGER);refreshAll();};
 
   return <div className="adversary-workspace">
     <PageHead section="adversary"
       title="这一轮伪装，还剩几条通道在说同一个谎"
-      description="S = 一致通道 /（一致 + 冲突）。未读与无参照不进分母，单列为缺口；盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。"/>
+      description="S = 一致通道 /（一致 + 冲突）。未读与无参照不进分母，单列为缺口；盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。">
+      <button type="button" className="secondary" disabled={loading}
+        onClick={()=>saveText(survivabilityMarkdown(fleet,assets),'SigMark-S看板-'+dateStamp()+'.md','text/markdown')}>导出 S 看板（Markdown）</button>
+      <button type="button" className="secondary" disabled={loading}
+        onClick={()=>saveText(movesCsv(moves),'SigMark-对抗台账-'+dateStamp()+'.csv','text/csv')}>导出台账（CSV）</button>
+    </PageHead>
     <MetricCards label="全库存活率" items={[
       {label:'报告',value:fleet?.reports},
       {label:'资产',value:fleet?.assets},
@@ -104,7 +191,7 @@ export function AdversaryPage(){
     <section className="panel" aria-labelledby="survive-table">
       <div className="pane-title"><h2 id="survive-table">按机器看存活率</h2>
         <div className="actions">{loading&&<span className="tag">读取中…</span>}
-          <button className="secondary" onClick={()=>void load()} disabled={loading}>刷新</button></div></div>
+          <button className="secondary" onClick={()=>refreshAll()} disabled={loading}>刷新</button></div></div>
       {assets.length?<div className="table-wrap"><table>
         <thead><tr><th>资产</th><th>报告</th><th>身份</th><th>核集</th><th>S</th><th>结论</th><th>通道</th></tr></thead>
         <tbody>{assets.map(asset=><tr key={asset.assetId}>
@@ -123,8 +210,8 @@ export function AdversaryPage(){
         只有已关联资产的报告参与统计：S 是「同一台机器演了多少个角色」的指标，没关联的报告连「同一台」都谈不上。</EmptyState>}
     </section>
 
-    <MovePanel moves={moves} onAppended={load}/>
-    <BlindSetPanel entries={blind} onAppended={load}/>
+    <MovePanel moves={moves} onAppended={invalidateAndRefresh}/>
+    <BlindSetPanel entries={blind} onAppended={invalidateAndRefresh}/>
   </div>;
 }
 

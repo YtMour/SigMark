@@ -163,7 +163,7 @@
 }
 .rail-brand { padding: 0; flex: none; }
 .rail-brand img { box-shadow: 0 0 0 1px var(--border); }
-.rail-nav { @apply flex flex-row items-center gap-3; }
+.rail-nav { @apply flex flex-row flex-wrap items-center gap-3; }
 .rail-group p { display: none; }
 .rail-group ul { @apply flex flex-wrap items-center gap-1; }
 .rail-group a { gap: .5rem; min-block-size: 2.65rem; border-inline-start-width: 1px; }

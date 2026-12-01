@@ -105,6 +105,10 @@ var versionedParameters = []versionedParameter{
 	// 0000000000000000 on a Pixel 6 and on LDPlayer alike, and a threshold over a constant
 	// can only report "normal". See the comment at the end of behaviorAxis in score.go.
 	{"environment", "capBnd", 29},
+	// Field set 30: the SHA-256 of the ROM artifact under test, declared by whoever built it.
+	// The app cannot read a ROM zip, so this row is never an observation: source must name the
+	// declarer, and a value here is a *claim* that a conclusion can be bound to — not proof.
+	{"system", "romArtifactSha256", 30},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -184,6 +188,11 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 		}
 		if p.Group == "environment" && p.Key == "capturePlan" && p.Value != nil && *p.Value == "full" && fieldSet < 20 {
 			return false
+		}
+		if p.Group == "system" && p.Key == "romArtifactSha256" {
+			// 只认 64 位小写十六进制。大小写混用会让「同一份产物」在两份报告里是两种写法，
+			// 绑定的意义就没了；而放任任意字符串等于允许把一句备注当哈希。
+			return romArtifactPattern.MatchString(*p.Value)
 		}
 		if p.Value != nil && p.Group == "system" && p.Key == "gnssHardwareYear" && fieldSet >= 14 {
 			// A signed SDK int, including zero and semantically unusual values, remains raw evidence.
@@ -562,6 +571,9 @@ func decodeStrict(r io.Reader, dst any) error {
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 30 {
+		return 265 // 241 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 29 {
 		return 264 // 240 fixed keys and up to 24 dynamic partition rows.
 	}

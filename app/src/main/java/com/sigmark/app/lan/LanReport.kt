@@ -20,7 +20,12 @@ internal data class LanMetric(val key: String, val status: String, val reason: S
 // /proc/self/status. The number moves with the projection registry in test/resources, the Go
 // allowlist and the Go field ceiling — all four in one change, or the server rejects the whole
 // report.
-internal const val LanFieldSetVersion = 29
+//
+// Field set 30 adds system.romArtifactSha256: the SHA-256 of the ROM artifact under test,
+// declared at build time (-PSIGMARK_ROM_ARTIFACT_SHA256=...). The app cannot read a ROM zip, so
+// this row is a declaration, never an observation. The number moves with the projection
+// registry, the Go allowlist, the Go dictionary and the Go field ceiling — all four in one change.
+internal const val LanFieldSetVersion = 30
 
 internal data class LanReport(
     val model: String, val androidApi: Int, val network: String, val wifiBand: String, val radio: String,

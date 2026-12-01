@@ -43,6 +43,12 @@ type Move = {
   note?:string;createdAt:string;
 };
 type BlindEntry = {label:string;kind:string;note?:string;createdAt?:string};
+// 趋势点：一天一行。direction 与 delta 由后端算好——同一件事只该有一份实现，
+// 否则前端判一套、后端判一套，早晚出现「箭头朝上、delta 为负」这种没人敢贴进群里的表。
+type TrendPoint = {
+  day:string;reports:number;disguised:number;averageSurvivability:number|null;
+  weakestChannel?:string;direction:string;delta:number|null;
+};
 
 const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE'};
 const stateNames:Record<string,string>={agree:'一致',conflict:'冲突',unread:'未读到','no-reference':'无参照',missing:'还没做'};
@@ -56,6 +62,46 @@ function tone(state:string){
   if(state==='conflict')return 'error';
   if(state==='agree')return 'available';
   return '';
+}
+
+const trendArrows:Record<string,string>={up:'↑',down:'↓',flat:'→'};
+
+// 「比上一轮」的配色。变好不等于安全、变差也不等于失守，所以只用箭头和颜色提示方向，
+// 不在这列下结论——结论留给下面那句人话总结，那里才有上下文。
+function trendTone(direction:string){
+  if(direction==='down')return 'error';
+  if(direction==='up')return 'available';
+  return '';
+}
+
+function trendDeltaText(delta:number|null|undefined){
+  if(delta===null||delta===undefined)return '无从比较';
+  // S 本身就是百分比，所以报「个百分点」：说「提升了 0.35」没人能在脑子里换成条形的长度。
+  // 精确到 0.1 个百分点：资产的 S 是若干比值的平均，舍成整数会出现「↑ +0」。
+  const points=Math.round(delta*1000)/10;
+  if(points===0)return '变化小于 0.1 个百分点';
+  return (points>0?'+':'')+points+' 个百分点';
+}
+
+// 「这一轮比上一轮」的人话总结。只讲紧邻的两天：跨过没数据的空档去跟更早的日子比，
+// 会把三天前说成上一轮，而那句话会被当成本轮改动的效果读走。
+function trendSentence(points:TrendPoint[]){
+  const latest=points[points.length-1];
+  if(!latest)return '';
+  if(latest.averageSurvivability==null)
+    return '这一轮（'+latest.day+'）没有可判定的通道，算不出平均 S，既不算进步也不算退步。';
+  const to=percent(latest.averageSurvivability);
+  if(points.length===1)
+    return '这是第一个快照（'+latest.day+'），还没有「上一轮」可比：再攒一天，这句话才有内容。';
+  const previous=points[points.length-2];
+  const from=percent(previous.averageSurvivability);
+  if(latest.direction==='')
+    return '上一轮（'+previous.day+'）算不出平均 S，所以这一轮的 '+to+' 不能算变好还是变差。';
+  if(latest.direction==='up')
+    return '这一轮（'+latest.day+'）比上一轮（'+previous.day+'）好：平均 S 从 '+from+' 升到 '+to+'，'+trendDeltaText(latest.delta)+'。';
+  if(latest.direction==='down')
+    return '这一轮（'+latest.day+'）比上一轮（'+previous.day+'）差：平均 S 从 '+from+' 掉到 '+to+'，'+trendDeltaText(latest.delta)+'，有通道被打通了。';
+  return '这一轮（'+latest.day+'）和上一轮（'+previous.day+'）打平：平均 S 都是 '+to+'，红蓝两边这一轮谁也没推进一步。';
 }
 
 const LEDGER='/api/admin/adversary';
@@ -153,15 +199,18 @@ export function AdversaryPage(){
   const survive=useApi<{fleet:Fleet;assets:Asset[]}>('/api/admin/adversary/survivability');
   const ledger=useApi<{items:Move[]}>('/api/admin/adversary/moves?limit=30');
   const blindSet=useApi<{items:BlindEntry[]}>('/api/admin/adversary/blind-set');
+  // 趋势单独一个 useApi：历史是「顺手记下来的账」，它的失败不该把当前快照一起拖进空白。
+  const history=useApi<{items:TrendPoint[]}>('/api/admin/adversary/history?days=30');
   const fleet=survive.data?.fleet??null;
   const assets=survive.data?.assets??[];
   const moves=ledger.data?.items??[];
   const blind=blindSet.data?.items??[];
-  // 三份数据在页面上是一个结论：任一份失败都要说出来，不能只报第一份的错。
-  const error=survive.error||ledger.error||blindSet.error;
-  const loading=survive.loading||ledger.loading||blindSet.loading;
+  const trend=history.data?.items??[];
+  // 四份数据在页面上是一个结论：任一份失败都要说出来，不能只报第一份的错。
+  const error=survive.error||ledger.error||blindSet.error||history.error;
+  const loading=survive.loading||ledger.loading||blindSet.loading||history.loading;
 
-  const refreshAll=()=>{survive.refresh();ledger.refresh();blindSet.refresh();};
+  const refreshAll=()=>{survive.refresh();ledger.refresh();blindSet.refresh();history.refresh();};
   // 先失效再刷新：失效让还在飞的旧响应失去写缓存的资格，
   // 刷新让自己立刻看到新行。少任何一步，刚记的一笔要么看不见，要么过一会儿又被旧缓存盖回去。
   const invalidateAndRefresh=async()=>{invalidateApi(LEDGER);refreshAll();};
@@ -210,9 +259,47 @@ export function AdversaryPage(){
         只有已关联资产的报告参与统计：S 是「同一台机器演了多少个角色」的指标，没关联的报告连「同一台」都谈不上。</EmptyState>}
     </section>
 
+    <TrendPanel points={trend} loading={history.loading}/>
     <MovePanel moves={moves} onAppended={invalidateAndRefresh}/>
     <BlindSetPanel entries={blind} onAppended={invalidateAndRefresh}/>
   </div>;
+}
+
+// 趋势区块：每行一天，横条是当天的平均 S。
+//
+// 为什么要有这一块：上面的表只回答「现在是多少」，红蓝双方真正要决定的是
+// 「这一轮比上一轮好还是差」。没有这一块，一次「换回清白身份」就能把看板刷绿，
+// 而没人看得出它是从哪一天的什么位置爬上来的。
+function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean}){
+  const summary=trendSentence(points);
+  return <section className="panel" aria-labelledby="survive-trend">
+    <div className="pane-title"><h2 id="survive-trend">趋势</h2>
+      <p className="muted">一天一行：同一天谁来刷几次看板都只留一行——采样频率该由人定，不该由按 F5 的次数决定。</p></div>
+    {summary&&<p className="muted">{summary}</p>}
+    {points.length?<div className="table-wrap"><table>
+      <thead><tr><th>日期</th><th>平均 S</th><th>比上一轮</th><th>报告</th><th>最弱通道</th></tr></thead>
+      <tbody>{points.map(point=><tr key={point.day}>
+        <td>{point.day}</td>
+        {/* 横条用原生 meter：长度由 value/max 交给浏览器画，纯 CSS，不引图表库、不画 SVG。
+            不写成内联 style={{width:...}} 有两层理由：宽度规则会散进 JSX，跟全站 .coverage-meter
+            变成两套样式；而本站 CSP 是 default-src 'self'，样式一收紧到不允许内联，那些条会静默
+            变空——空条看起来和「S 掉到 0」一模一样，没人会去查 CSP。 */}
+        <td>{point.averageSurvivability==null
+          ? <span className="muted" title="这一天没有可判定的通道，不是 S=0">—</span>
+          : <div className="coverage-meter">
+            <meter min={0} max={1} value={point.averageSurvivability} aria-label={point.day+' 平均 S'}/>
+            <span>{percent(point.averageSurvivability)}</span>
+          </div>}</td>
+        <td>{point.direction
+          ? <span className={'tag '+trendTone(point.direction)}>{trendArrows[point.direction]??'→'} {trendDeltaText(point.delta)}</span>
+          : <span className="muted">没有可比的上一轮</span>}</td>
+        <td>{point.reports}{point.disguised?<small className="muted">（伪装未守住 {point.disguised}）</small>:null}</td>
+        <td>{point.weakestChannel?<code>{point.weakestChannel}</code>:<span className="muted">—</span>}</td>
+      </tr>)}</tbody>
+    </table></div>:<EmptyState title={loading?'正在读历史快照…':'还没有历史快照'} loading={loading}>
+      快照是看板被打开时顺手记下的，一天只留一行。多跑几天，这一块才会从「只有今天」变成一条能看出方向的线。
+    </EmptyState>}
+  </section>;
 }
 
 function MovePanel({moves,onAppended}:{moves:Move[];onAppended:()=>Promise<void>}){

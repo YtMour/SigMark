@@ -101,3 +101,30 @@ next   把改写层下沉到内核与构建产物：cpuinfo 供应商段、overl
 2. **红方内核层统一改写**：`R-001` 的 next move 还没实施，实施后 S 应该会动；不动就说明这条通道没用。
 3. **ROM 产物绑定进台账**：`system.romArtifactSha256` 已上线但声明数为 0，尚未把「产物」纳入同一张战绩表。
 4. **时序/物理旁证**：传感器标定、面板 ID、热区表、GNSS 硬件，都还没有通道。
+
+## 七、趋势：这一轮比上一轮好还是差
+
+看板只有当前快照时，红蓝双方没法回答「改对了吗」。所以每次拉看板会把 fleet 汇总
+**按天 upsert** 一行（`adversary_snapshots`），另给一个端点读最近 N 天：
+
+```
+GET /api/admin/adversary/history?days=30
+→ {schema:"sigmark-adversary-history/1", days, items:[{day, reports, disguised,
+   averageSurvivability, weakestChannel, direction, delta}], note}
+```
+
+三条刻意的「不说谎」：
+
+1. **没有上一轮就不给方向**。首行与单点的 `direction` 是空串，不是 `flat` ——
+   把「只有一天」写成「打平」等于替不存在的数据编结论。
+2. **不跨过空档比较**。中间某天 `average_s` 为空时，不拿它和更早的值比；否则会把三天前
+   说成「上一轮」。
+3. **S 归一化到 3 位小数再比**。`average_s` 是 real（float32），回读会带 -1e-8 尾巴，
+   不归一化就会出现「上升 0.0000001」这种假进步。
+
+落库失败**只记日志**，绝不影响看板返回：指标是给人看的，不该因为写历史失败而消失。
+日界由数据库的 UTC 时钟算（`(now() AT TIME ZONE 'utc')::date`），否则两个写入方时区不同
+会把同一天裂成两行。
+
+页面：对抗攻防 → 趋势区块，每行一天，横条用原生 `<meter>` 复用站点已有的 `.coverage-meter`，
+不用内联 style（CSP 一旦收紧，内联宽度会静默变空，而空条看起来和「S 掉到 0」一模一样）。

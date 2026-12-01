@@ -439,3 +439,93 @@
 }
 @keyframes sv-out { to { opacity: 0; } }
 @keyframes sv-in { from { opacity: 0; transform: translateY(3px); } }
+
+/* ---------------------------------------------------------------------------
+   纵向节奏（间距体检）
+
+   用户反馈「参数、功能贴得很紧」。查下来不是某一处漏了 margin，而是控制台里
+   两种容器并存：.workspace / .report-flow / .consistency-workspace 用 display:grid
+   自带 gap，子块天生有缝；而 .panel 这种「一个边框盒子 + 依次排开的子块」是普通
+   块流，块与块之间只剩各自的内边距在撑。于是出现三种贴法：
+     · .pane-title 的 1px 下边框后面直接跟文字（复测面板的对照汇总、
+       通道覆盖页的查询表单都是这样开始的）；
+     · 两个 .inset 盒子的边框边贴边，看起来像一整块；
+     · 完全没被样式覆盖的表单（.reference-filters）上下都顶着邻居。
+
+   这里只补纵向间隔，不动颜色、字号和栅格结构。节奏交给容器（display:grid + gap），
+   而不是给每个子元素各写一条 margin：后者总会漏掉一个，而且下次往面板里加块的
+   人不知道该不该再补一遍。取值全部复用 :root 里已有的 --space-1..5，分三层：
+     · 块与块之间 → --space-stack / --space-3，与页面级容器同一条节奏；
+     · 标题与其说明、同一张参数表的行 → --space-2（.5rem）；
+     · dt 与 dd 这种成对关系 → --space-1（.25rem），只把原先几乎看不见的
+       2–3px 抬到可辨，不把一对键值拆开。
+   --------------------------------------------------------------------------- */
+
+/* ① 标题块里的说明文字。.pane-title 是 flex 容器，但 h2 和说明 p 同处一个普通
+   div，两者都被 style.css 的「h1,h2,p{margin:0}」清零，只剩 workspace-ui.css 的
+   .22rem（约 3.5px）在撑。这么近的距离说明文字会被读成标题的一部分——标题里带
+   数字时尤其明显，「字段覆盖 128 份匹配报告」看起来像一个长标题。 */
+.console-shell :is(.pane-title,.capture-extension) :is(h1,h2,h3,h4) + :is(p,small) {
+  margin-block-start: var(--space-2);
+}
+
+/* ② 带标题的面板：由容器统一管块间距。这些面板原来是普通块流，.pane-title 的
+   下边框之后紧接下一个块：查询表单、.consistency-picker（只有左右内边距）、
+   .comparison-summary（完全没有样式）都直接贴着边框开始。改成单列栅格后所有
+   直接子块吃同一个 row-gap，以后加块不必再记得补间距。
+   minmax(0,1fr) 是护栏：.table-wrap 里的宽表不会被当成栅格列的固有宽度顶宽。
+   排除的几类都是「已经有自己的节奏」，再叠一层 gap 就变两倍：
+     · .workspace（页面级栅格，gap: --space-stack）、.verification（lab.css 给
+       子块 .8–.9rem 外边距）、.risk-panel / .profile-panel（子块自带
+       .65rem–.7rem 上外边距）；
+     · .report-index 里的 .archive-columns 是列表表头条，必须贴着下面的
+       .report-list 才读得懂。 */
+.console-shell .panel:has(> .pane-title):not(.workspace):not(.verification):not(.report-index):not(.risk-panel):not(.profile-panel) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-stack);
+}
+
+/* ③ 查询表单：通道覆盖、参考指纹、报告对比三页共用 .reference-filters，而这个类
+   此前一条样式都没有。label 本身是 display:grid，于是「标签 + 输入框」一组紧挨
+   一组往下排，表单首行顶着标题的下边框、末行按钮又压住下面的读数。
+   只加纵向节奏与上下留白，不改成横排——那属于版式改动，超出这次范围。 */
+.console-shell .reference-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+/* ④ 报告读取器「归档参数」那一层是个无类名的 div。它顺序装着 .reader-controls
+   （自带内边距）、.capture-extension（1rem 外缩进）、.workspace-empty、
+   .parameter-sections，块与块之间只有各自内边距在撑；筛到没有匹配参数时多出
+   一个空状态，间距就换一套样子。
+   必须排除 [hidden]：那一层靠 hidden 属性切换视图，作者样式一旦给出 display
+   就会盖过 UA 的 [hidden]{display:none}，切到别的页签时参数会留在页面上。 */
+.console-shell .reading-panel > div:not([class]):not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-2);
+}
+
+/* ⑤ 扩展采集块的行距原本是 .32rem（约 5px）：标题「扩展采集」和下面
+   「旧协议 · 已归档 N 项」这行统计几乎粘住，展开时容易被当成标题的后半句。
+   列距保持 .8rem 不动。 */
+.console-shell .capture-extension { row-gap: var(--space-2); }
+
+/* ⑥ 参数分组之间。每个 .parameter-group 的 header 自带上下 1px 边框，组与组不
+   加间距时，上一组最后一行和下一组表头共用一条线，读起来像一整张长表。 */
+.console-shell .parameter-sections > * + * { margin-block-start: var(--space-3); }
+
+/* ⑦ 参数表行距。.field-evidence dl 的 row-gap 只有 .3rem，「字段键 / 来源 /
+   原因码 / errno」四五行挤成一段，逐行核对时容易串行。 */
+.console-shell .field-evidence dl { row-gap: var(--space-2); }
+
+/* ⑧ dt 与 dd 是一对，不该被拉远；但原本只有 .125rem（约 2px），深色面板上
+   等于没有分行。抬到 --space-1，与 .dossier-meta 的 .25rem 对齐。 */
+.console-shell .observation-meta dd { margin-block-start: var(--space-1); }
+
+/* ⑨ 空状态：标题和说明原本只差 .4rem，两行字会被连读成一句话
+   （「没有匹配参数 / 清除参数筛选」读起来像标题的后半句）。 */
+.console-shell .workspace-empty { row-gap: var(--space-2); }

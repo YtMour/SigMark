@@ -193,7 +193,7 @@ export function ReportComparePage(){
     finally{setLoading(false);}
   }
 
-  return <section className="panel" aria-labelledby="report-compare">
+  return <section className="workspace panel" aria-labelledby="report-compare">
     <div className="pane-title">
       <div><h2 id="report-compare" tabIndex={-1}>报告对比</h2>
         <p className="muted">两份报告逐通道对比。先回答「能不能比」，再回答「差在哪」。</p></div>

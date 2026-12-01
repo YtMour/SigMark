@@ -116,6 +116,33 @@ WITH src AS MATERIALIZED (
 O(报告数) 并让更多端点共用）；它需要改写入路径，本轮的收益/风险比不划算，留作备份方案。
 
 
+### 第二轮：同一形状又出现两次
+
+修完 core-families 后把所有管理端端点过了一遍中位延迟，又抓到两条同形状的慢查询：
+
+| 端点 | 修前 | 修后 | 改法 | 输出一致性 |
+| --- | --- | --- | --- | --- |
+| /api/admin/repository-stats | **2271.9 ms** | **38.8 ms** | params AS MATERIALIZED 先物化 metrics/parameters 数组 | 结构完全一致（忽略 generatedAt） |
+| /api/admin/rom-artifacts | 165.0 ms | **9.2 ms** | WITH src AS MATERIALIZED 再 CROSS JOIN LATERAL jsonb_array_elements(src.docs) | 结构完全一致 |
+
+两次的根因和第一次一模一样：jsonb_array_elements 在 FROM 里是 ValuePerCall SRF。
+所以新增了 query_shape_test.go 守卫：这三条 SQL 必须含 MATERIALIZED，并且不许再直接
+在 ody->'parameters' 上开 SRF。**这类回归不会报错**，只会让页面重新慢回一两秒。
+
+同一轮还量到：/api/admin/reports?limit=20 36 ms、ield-coverage 54 ms、sset-identity/split-preview 57 ms、
+summary 58 ms、core-families 41 ms、dversary/survivability 43 ms、报告详情/画像/复测均 < 60 ms。
+当前最慢的就是 
+epository-stats 的 39 ms。
+
+### 静态资源缓存
+
+headers 中间件原来把所有响应（含静态资源）都设成 
+o-store，于是**每次刷新都重新下载**
+endor(222 KB) + index(190 KB) + 用到的页面 chunk —— 而 Vite 产物文件名本来就带内容哈希。
+现在 /assets/* 返回 Cache-Control: public, max-age=31536000, immutable，
+index.html 等未哈希资源返回 
+o-cache（升级后必须能立刻拿到新外壳）。实测响应头已生效。
+
 ## 三、安全（security_check.py）
 
 判定原则：**用错误的状态码正确拒绝才算通过**；返回 500 也算失败，因为它意味着输入把

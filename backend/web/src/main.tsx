@@ -1,7 +1,11 @@
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { diffParameters, type Parameter } from './compare';
-import { BuildPage, Downloads, SettingsPage, request, RequestError, errorMessage as message } from './console';
+import { request, RequestError, errorMessage as message } from './console-api';
+// 构建 / 下载 / 设置三页代码不小，且不是首屏必需的：懒加载后它们各自成 chunk。
+const BuildPage=lazy(()=>import('./console').then(m=>({default:m.BuildPage})));
+const Downloads=lazy(()=>import('./console').then(m=>({default:m.Downloads})));
+const SettingsPage=lazy(()=>import('./console').then(m=>({default:m.SettingsPage})));
 import { BaselineDialog } from './baselines';
 import { refreshSeconds, useVisiblePoll } from './live';
 import { reportWorkspaceLink, type ReportFilters } from './facets';

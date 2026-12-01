@@ -206,21 +206,30 @@ func sortedKeys(set map[string]bool) []string {
 // 否则一个人灌十份假报告就能把 verdict 推成 conflict，把真结论淹掉。
 func (s server) loadRomArtifactCaptures(ctx context.Context) ([]romArtifactCapture, []string, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT r.id::text, coalesce(r.asset_id::text,''), coalesce(r.body->>'model',''),
+		WITH src AS MATERIALIZED (
+			-- 数组先物化：jsonb_array_elements 在 FROM 里是 ValuePerCall SRF，每输出一个元素
+			-- 就重新求值实参，同一份 TOAST body 会被 detoast 约 200 次/报告。
+			SELECT r.id::text AS id, coalesce(r.asset_id::text,'') AS asset_id,
+			       coalesce(r.body->>'model','') AS model,
+			       coalesce(r.body->'parameters','[]'::jsonb) AS docs,
+			       r.received_at
+			  FROM reports r
+			 WHERE r.trashed_at IS NULL
+			   AND EXISTS (SELECT 1 FROM device_cluster_reports dcr
+			                WHERE dcr.report_id = r.id AND dcr.origin = 'real')
+		)
+		SELECT id, asset_id, model,
 		       coalesce(max(CASE WHEN p->>'group'='system' AND p->>'key'=$1 AND coalesce(p->>'status','')='AVAILABLE'
-		                THEN coalesce(p->>'value','') END),'') AS artifact,
+		                         THEN coalesce(p->>'value','') END),'') AS artifact,
 		       coalesce(max(CASE WHEN p->>'group'='system' AND p->>'key'='buildId' THEN p->>'value' END),''),
 		       coalesce(max(CASE WHEN p->>'group'='system' AND p->>'key'='incremental' THEN p->>'value' END),''),
 		       coalesce(max(CASE WHEN p->>'group'='system' AND p->>'key'='release' THEN p->>'value' END),''),
-		       r.received_at
-		  FROM reports r
-		  JOIN LATERAL jsonb_array_elements(coalesce(r.body->'parameters','[]'::jsonb)) p
-		    ON jsonb_typeof(p) = 'object'
-		 WHERE r.trashed_at IS NULL
-		   AND EXISTS (SELECT 1 FROM device_cluster_reports dcr
-		                WHERE dcr.report_id = r.id AND dcr.origin = 'real')
-		 GROUP BY r.id, r.asset_id, r.body->>'model', r.received_at
-		 ORDER BY r.received_at DESC`, strings.TrimPrefix(romArtifactFieldKey, "system."))
+		       received_at
+		  FROM src
+		 CROSS JOIN LATERAL jsonb_array_elements(src.docs) p
+		 WHERE jsonb_typeof(p) = 'object'
+		 GROUP BY id, asset_id, model, received_at
+		 ORDER BY received_at DESC`, strings.TrimPrefix(romArtifactFieldKey, "system."))
 	if err != nil {
 		return nil, nil, err
 	}

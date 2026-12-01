@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {errorMessage,request} from './console';
+import {useApi} from './api-cache';
 
 // 硬件一致性页：把「资产漂移」与「核集家族」放在一起看。
 //
@@ -15,6 +15,16 @@ import {errorMessage,request} from './console';
 //      把常态刷成红色，等于训练用户忽略红色。
 //   3. 漂移时间线按采样时间正序，最新的一份在最后。人读时间线是从上往下，
 //      而「哪里开始变的」需要上一份与当前份挨着看。
+//
+// 取数为什么改走 api-cache：
+//   这一页有三个独立接口（资产列表、单份资产的漂移、核集家族），以前各自 useEffect + fetch。
+//   每次从别的页切回来都是一次重新挂载，于是又原样打一遍——而漂移与家族都是分钟级的分析结果，
+//   15 秒内不可能已经不同，重打只是拿限流预算换一次「表格先闪成空白再长回来」。
+//   换到共享层之后：切回来先吃缓存，失败保留上一次算好的表，同一个 path 只飞一条请求。
+//   一处代价要说清：原来三个 GET 各自带 15/20 秒的前端超时，现在归共享层管
+//   （浏览器自己的连接超时）。换来的是同一个接口在所有页面只有一套取数语义；
+//   代价是网络真卡死时页面会停在「读取中…」，而不是 15 秒后自己报错——这一条记在这里，
+//   别把它当成迁移漏掉的分支。
 
 export type DriftCapture={
   reportId:string;capturedAtEpochMs:number;band?:string;value?:number;model?:string;
@@ -151,34 +161,30 @@ export function driftTimeline(payload:DriftPayload|undefined):DriftRow[]{
 }
 
 function DriftPanel(){
-  const [assets,setAssets]=useState<FamilyAsset[]>([]);
+  // 两个接口各一个 useApi：资产列表决定「能选谁」，漂移决定「选中的那份怎么变」。
+  // 合成一个 state 就得让它们共用错误位与 loading，
+  // 那样「列表读不到」和「漂移读不到」在界面上就分不开了。
+  const assetsApi=useApi<{items?:FamilyAsset[]}>(assetsEndpoint);
+  const assets=assetsApi.data?.items??[];
   const [selected,setSelected]=useState('');
-  const [payload,setPayload]=useState<DriftPayload>();
-  const [error,setError]=useState('');
-  const [loading,setLoading]=useState(false);
-  const [listError,setListError]=useState('');
 
+  // 默认选第一份资产，但只在读者还没选过的时候补：列表每刷新一次都会回来一次，
+  // 无条件覆盖的话，正在看第三台机器的人会被悄悄弹回第一台。
   useEffect(()=>{
-    const controller=new AbortController();
-    request<{items?:FamilyAsset[]}>(assetsEndpoint,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])})
-      .then(value=>{if(controller.signal.aborted)return;const items=value.items??[];setAssets(items);
-        setListError('');if(items.length&&!selected)setSelected(items[0].assetId);})
-      .catch(err=>{if(!controller.signal.aborted)setListError(errorMessage(err));});
-    return ()=>controller.abort();
-    // selected 只在首次选中时需要读，放进依赖会反复重取列表。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[]);
+    const items=assetsApi.data?.items;
+    if(!items||!items.length)return;
+    setSelected(current=>current||items[0].assetId);
+  },[assetsApi.data]);
 
-  useEffect(()=>{
-    if(!selected){setPayload(undefined);return;}
-    const controller=new AbortController();
-    setLoading(true);
-    request<DriftPayload>(driftEndpoint(selected),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])})
-      .then(value=>{if(!controller.signal.aborted){setPayload(value);setError('');}})
-      .catch(err=>{if(!controller.signal.aborted){setPayload(undefined);setError(errorMessage(err));}})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
-  },[selected]);
+  // enabled 让「还没选中资产」时不去打一条 /assets//drift 的空请求；
+  // 关掉之后 useApi 会把 loading 收成 false，页面才敢直接说「选一份资产」，而不是一直转。
+  const drift=useApi<DriftPayload>(driftEndpoint(selected),{enabled:Boolean(selected)});
+  // 三个本地别名把读法收敛回原来的名字：下面整段 JSX 一行不用动，
+  // 迁移只换数据来源，不顺手改任何一处界面语义。
+  const payload=drift.data;
+  const loading=drift.loading;
+  const error=drift.error;
+  const listError=assetsApi.error;
 
   const rows=useMemo(()=>driftTimeline(payload),[payload]);
 
@@ -221,19 +227,13 @@ function DriftPanel(){
 }
 
 function FamiliesPanel(){
-  const [payload,setPayload]=useState<FamiliesPayload>();
-  const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
-  const [retry,setRetry]=useState(0);
-  useEffect(()=>{
-    const controller=new AbortController();
-    setLoading(true);
-    request<FamiliesPayload>(familiesEndpoint,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])})
-      .then(value=>{if(!controller.signal.aborted){setPayload(value);setError('');}})
-      .catch(err=>{if(!controller.signal.aborted)setError(errorMessage(err));})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
-  },[retry]);
+  const familiesApi=useApi<FamiliesPayload>(familiesEndpoint);
+  // 「刷新」交给共享层：refresh() 本身就是绕缓存重取，等价于原来 setRetry(v=>v+1) 那一次，
+  // 但不用再养一个只为触发 effect 而存在的计数器。
+  const {refresh}=familiesApi;
+  const payload=familiesApi.data;
+  const error=familiesApi.error;
+  const loading=familiesApi.loading;
 
   const families=payload?.families??[];
   return <section className="panel" aria-labelledby="core-families">
@@ -241,7 +241,7 @@ function FamiliesPanel(){
       <div><h2 id="core-families" tabIndex={-1}>核集家族（资产轴）</h2>
         <p className="muted">一个实测核集被多少份资产编号、多少种芯片声明共用；只有「声明的芯片长不出这些 part」才算讲不通。</p></div>
       <div className="actions"><button type="button" className="secondary" disabled={loading}
-        onClick={()=>setRetry(value=>value+1)}>{loading?'读取中…':'刷新'}</button></div>
+        onClick={()=>refresh()}>{loading?'读取中…':'刷新'}</button></div>
     </div>
     {error&&<p className="panel inset error" role="alert">{error}</p>}
     {payload?<p className="consistency-headline" data-tone={families.some(family=>familyTone(family.verdict)==='error')?'error':'ok'}>

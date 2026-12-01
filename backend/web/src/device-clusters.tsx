@@ -1,4 +1,5 @@
-﻿import {useEffect,useState} from 'react';
+import {useState} from 'react';
+import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request} from './console';
 import {date} from './reports';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
@@ -271,40 +272,45 @@ export function ClusterTable({clusters}:{clusters:DeviceCluster[]}){
 }
 
 export function DeviceClustersPage(){
-  const [data,setData]=useState<ClustersPayload>();
-  const [error,setError]=useState('');
+  // 列表取数交给共享缓存：这一页从别的页切回来就是一次重新挂载，以前每次都要重打一遍，
+  // 而簇表只在「重算」之后才会变——15 秒内的重打除了抢限流预算，什么也没换来。
+  // 原来 GET 上那条 12 秒前端超时随迁移一起交给了共享层（浏览器自己的连接超时）：
+  // 同一个接口只能有一套超时语义，页面各带一套的话，两处迟早给出不同的判断。
+  const clustersApi=useApi<ClustersPayload>(clustersPath);
   const [notice,setNotice]=useState('');
-  const [loading,setLoading]=useState(true);
   const [rebuilding,setRebuilding]=useState(false);
-  const [retry,setRetry]=useState(0);
-  useEffect(()=>{
-    const controller=new AbortController();
-    setLoading(true);
-    request<ClustersPayload>(clustersPath,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
-      .then(value=>{if(!controller.signal.aborted){setData(value);setError('');}})
-      .catch(err=>{if(!controller.signal.aborted)setError(errorMessage(err));})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
-  },[retry]);
+  // 重算失败与读取失败分开存：读取失败来自缓存层（列表/簇表这一份数据），
+  // 重算失败是这一次点击的结果。共用一位的话，一次点失败的重算会把「列表读不到」的告警顶掉，
+  // 读者就再也看不到真正的原因了。
+  const [rebuildError,setRebuildError]=useState('');
   // 重算会写库，所以它不走 GET；request 对非 GET 自带 Content-Type 与 X-SigMark-Admin 头。
   // 服务端给到 120 秒，前端超时按同一个量级设，免得先把自己掐断。
   async function rebuild(){
-    setRebuilding(true);setError('');setNotice('');
+    setRebuilding(true);setRebuildError('');setNotice('');
     try{
       const result=await request<RebuildSummary>(clustersPath+'/rebuild',
         {method:'POST',signal:AbortSignal.timeout(120000)});
       setNotice(rebuildSentence(result));
-      setRetry(value=>value+1);
-    }catch(err){setError(errorMessage(err));}
+      // 先失效再刷新，两步都不能省：失效让还在飞的旧响应失去写缓存资格，
+      // 也让别的页面下一次挂载拿到的是重算后的簇；刷新让自己这一次绕开缓存。
+      // 少了失效，刚算出的结果会在 15 秒后被一份更早发出的回答盖回去。
+      invalidateApi(clustersPath);
+      clustersApi.refresh();
+    }catch(err){setRebuildError(errorMessage(err));}
     finally{setRebuilding(false);}
   }
+  const data=clustersApi.data;
+  const loading=clustersApi.loading;
+  // 两种失败合成一个提示位，与迁移前只有一处错误段落的样子保持一致。
+  const error=clustersApi.error||rebuildError;
+  const refresh=clustersApi.refresh;
   const clusters=data?.clusters??[];
   const groups=groupGaps(clusters);
   const totals=data?clusterTotals(clusters):undefined;
   return <main className="workspace">
     <PageHead section="clusters" description="设备库按 SoC 与核集分组。先看还差什么（缺口能决定下一步采哪台），再看已经有什么（簇表只是目录）。">
       <small className="muted">最近重算 · {data?.rebuiltAt?date(data.rebuiltAt):'还没有重算记录'}</small>
-      <button type="button" className="secondary" disabled={loading} onClick={()=>setRetry(value=>value+1)}>
+      <button type="button" className="secondary" disabled={loading} onClick={()=>refresh()}>
         {loading?'读取中…':'刷新'}</button>
       <button type="button" disabled={rebuilding||loading} onClick={()=>void rebuild()}>
         {rebuilding?'正在重算…':'重算'}</button>

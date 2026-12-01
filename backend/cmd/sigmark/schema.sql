@@ -214,3 +214,22 @@ CREATE TABLE IF NOT EXISTS adversary_blind_set (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (label, kind)
 );
+
+-- 存活率的按天快照：只有当前值时，红蓝双方回答不了「这一轮比上一轮好还是差」。
+--
+-- 为什么是「按天一行」而不是「每次 GET 一行」：看板会被几个人反复刷新，一次浏览不是
+-- 一次实验。按请求落行的话，采样频率就由谁按了几次 F5 决定，趋势图会退化成访问量图。
+-- `day` 用 UTC 日界由数据库时钟给出（`(now() AT TIME ZONE 'utc')::date`）：本地日期会让
+-- 时区不同的两个写入方把同一天裂成两行。`captured_at` 与 `day` 分开存，是因为
+-- 「这一行覆盖哪一天」和「这一行什么时候写的」是两件事，排查时后者才是证据。
+CREATE TABLE IF NOT EXISTS adversary_snapshots (
+  day             date PRIMARY KEY,
+  reports         int,
+  assets          int,
+  disguised       int,
+  consistent      int,
+  insufficient    int,
+  average_s       real,
+  weakest_channel text,
+  captured_at     timestamptz
+);

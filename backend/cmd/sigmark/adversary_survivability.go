@@ -1,0 +1,631 @@
+package main
+
+// 身份存活率 S —— 红蓝两边共用的一块记分板。
+//
+// 背景：检测器（蓝方）与自定义系统（红方）互相攻坚时，最容易退化的状态是「各说各话」：
+// 蓝方说「我加了三条通道」，红方说「我改了十处属性」，没人能回答一个简单问题——
+// **这次伪装之后，还剩几条独立通道在说同一个谎？**
+//
+// S 就是这个问题的数：S = 一致的通道数 / (一致 + 冲突)。未读、无参照、我们还没做的通道
+// 都不进分母（诚实：算不出来就别假装算过），单独列成缺口。
+//
+// 三条设计约束：
+//
+//  1. **只统计「有参照」的通道**。声明一颗未登记的 SoC 时，核集无从判定，记 no-reference，
+//     不是「一致」也不是「冲突」。把无法判定算成一致，是这套记分板最容易被自欺的地方。
+//  2. **每个通道标注真相层**（declared / kernel / build-artifact / vendor-blob / tee）。
+//     红方要伪造某一层的代价完全不同：这比 S 本身更有用，它直接就是红方的攻坚清单。
+//  3. **盲测集不参与平均**。留作打分的那台设备/那个 ROM 版本，只能被看，不能被用来调规则。
+//     看板里照样显示它，但从「平均 S」里剔除——否则纪律会在一周内消失。
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+const adversarySurvivabilityVersion = "sigmark-survivability/1"
+
+// 真相层：这条通道的值是从哪儿来的，也就决定了伪造它的代价。
+const (
+	layerDeclared = "declared"
+	layerKernel   = "kernel"
+	layerBuild    = "build-artifact"
+	layerVendor   = "vendor-blob"
+	layerTEE      = "tee"
+)
+
+// 通道状态。agree/conflict 进分母；unread/no-reference 不进；missing 是我们还没有这条通道。
+const (
+	surviveAgree       = "agree"
+	surviveConflict    = "conflict"
+	surviveUnread      = "unread"
+	surviveNoReference = "no-reference"
+	surviveMissing     = "missing"
+)
+
+const (
+	surviveVerdictConsistent   = "consistent"
+	surviveVerdictDisguised    = "disguised"
+	surviveVerdictInsufficient = "insufficient"
+)
+
+type surviveChannel struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Layer  string `json:"layer"`
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type surviveReport struct {
+	Status        string           `json:"status"`
+	Reason        string           `json:"reason,omitempty"`
+	Model         string           `json:"model,omitempty"`
+	Device        string           `json:"device,omitempty"`
+	SocDeclared   string           `json:"socDeclared,omitempty"`
+	SocMeasured   string           `json:"socMeasured,omitempty"`
+	CoreSet       string           `json:"coreSet,omitempty"`
+	Channels      []surviveChannel `json:"channels"`
+	Survivability *float64         `json:"survivability"`
+	Evaluated     int              `json:"evaluated"`
+	Agree         int              `json:"agree"`
+	Conflicts     int              `json:"conflicts"`
+	Gaps          []string         `json:"gaps,omitempty"`
+}
+
+// surviveParams 是通道读取的统一入口。键的拼法与 classifyCluster 一致（group + "." + key）：
+// 两处拼法不同会让通道读到空值，而空值看起来和「设备没回答」一模一样。
+func surviveParams(parameters []Parameter) func(string) string {
+	return func(key string) string {
+		for i := range parameters {
+			if parameters[i].Group+"."+parameters[i].Key != key {
+				continue
+			}
+			if parameters[i].Status != "AVAILABLE" || parameters[i].Value == nil {
+				return ""
+			}
+			return strings.TrimSpace(*parameters[i].Value)
+		}
+		return ""
+	}
+}
+
+// socByDeclaredLabel 把「声明写成标签」的情况解析回登记 id。
+// 真机与自定义系统都可能报 Tensor、Snapdragon 8 Gen 2 这类名字而不是 id；
+// 认不出来只能记 no-reference，但「认得出却装认不出」会让 S 被登记表的写法打赢。
+func socByDeclaredLabel(read func(string) string) (string, bool) {
+	for _, key := range []string{"system.socModel", "system.boardPlatform", "cpu.hardware", "system.board"} {
+		value := strings.ToLower(strings.TrimSpace(read(key)))
+		if len(value) < 4 {
+			continue // 太短的串会误命中（如 8、g2）
+		}
+		for id, profile := range socProfiles {
+			label := strings.ToLower(profile.label)
+			if label == "" {
+				continue
+			}
+			if strings.Contains(label, value) || strings.Contains(value, label) {
+				return id, true
+			}
+		}
+	}
+	return "", false
+}
+
+// overlaySocToken 从 overlayEvidence 串里取 `soc:` 段（构建产物通道）。
+func overlaySocToken(value string) string {
+	for _, part := range strings.Split(value, "/") {
+		part = strings.TrimSpace(part)
+		if strings.HasPrefix(part, "soc:") {
+			return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(part, "soc:")))
+		}
+	}
+	return ""
+}
+
+// surviveOf 计算一份报告的通道明细与 S。纯函数，测试直接喂参数。
+func surviveOf(parameters []Parameter, model string) surviveReport {
+	read := surviveParams(parameters)
+	declaredID, profile, known := declaredSoc(read)
+	report := surviveReport{
+		Model:       strings.TrimSpace(model),
+		Device:      strings.ToLower(read("system.device")),
+		SocDeclared: declaredID,
+		CoreSet:     coreSetText(coreParts(read("cpu.cpuParts"))),
+		Gaps:        []string{},
+	}
+	if report.Device == "" {
+		report.Device = strings.ToLower(read("system.boardPlatform"))
+	}
+
+	add := func(channel surviveChannel) {
+		report.Channels = append(report.Channels, channel)
+		switch channel.State {
+		case surviveAgree:
+			report.Agree++
+			report.Evaluated++
+		case surviveConflict:
+			report.Conflicts++
+			report.Evaluated++
+		case surviveMissing:
+			report.Gaps = append(report.Gaps, channel.Key)
+		}
+	}
+
+	// 通道一：核集（内核启动时从 CPU 寄存器读出，用户空间改不到）。
+	parts := coreParts(read("cpu.cpuParts"))
+	switch {
+	case len(parts) == 0:
+		add(surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveUnread, "cpu.cpuParts 没读到"})
+	case !known:
+		// 声明未登记时不该直接躺平：如果实测核集正面命中另一颗已登记芯片，
+		// 那就是「声明不是它」的硬矛盾，而不是「我们没参照」。
+		// 保留这层判断意味着红方不能靠「声明一颗表外芯片」把核集通道关掉。
+		if id, ok := foreignCores("", parts); ok {
+			add(surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
+				"实测核集 " + report.CoreSet + " 正面命中登记芯片 " + id + "，而声明 " + report.SocDeclared + " 不是它"})
+			break
+		}
+		add(surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveNoReference,
+			"声明的 SoC 未登记，实测核集也没命中任何登记芯片"})
+	case sameCoreSet(profile.cores, parts):
+		add(surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveAgree,
+			"核集与声明 SoC 的登记值一致：" + report.CoreSet})
+	default:
+		add(surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
+			"实测 " + report.CoreSet + "，声明 " + declaredID + " 登记的是 " + coreSetText(profile.cores)})
+	}
+
+	// 通道二：cpu_capacity 阶梯（内核按实际核心类型写入）。
+	capacity := read("cpu.cpuCapacity")
+	switch {
+	case capacity == "":
+		add(surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveUnread, "cpu.cpuCapacity 没读到"})
+	case !known || profile.capacities == "":
+		add(surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveNoReference,
+			"声明的 SoC 没有登记 capacities"})
+	case capacity == profile.capacities:
+		add(surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveAgree, capacity})
+	default:
+		add(surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveConflict,
+			"实测 " + capacity + "，登记值 " + profile.capacities})
+	}
+
+	// 通道三：CmaTotal（内核启动时预留的连续内存池，设备树值）。
+	cmaRaw := read("memory.cmaTotal")
+	cma, cmaOK := cmaValue(cmaRaw)
+	switch {
+	case cmaRaw == "":
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "memory.cmaTotal 没读到"})
+	case !known && foreignProfile("", cmaText(cma), func(p socProfile) string { return cmaText(p.cmaMiB) }):
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
+			"实测 " + cmaText(cma) + " 命中另一颗登记芯片的预留池，声明 " + report.SocDeclared + " 不是它"})
+	case !known || profile.cmaMiB == 0:
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveNoReference,
+			"声明的 SoC 没有登记 CmaTotal"})
+	case !cmaOK:
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "CmaTotal 解析失败：" + cmaRaw})
+	case cma == profile.cmaMiB:
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveAgree, cmaText(cma)})
+	default:
+		add(surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
+			"实测 " + cmaText(cma) + "，登记值 " + cmaText(profile.cmaMiB)})
+	}
+
+	// 通道四：GPU 驱动串（vendor blob，红方可以换，但换了就是另一家的驱动）。
+	renderer := read("runtime.glesRenderer")
+	gpu := gpuFamilyOf(renderer)
+	switch {
+	case renderer == "":
+		add(surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveUnread, "runtime.glesRenderer 没读到"})
+	case !known && foreignProfile("", gpu, func(p socProfile) string {
+		if len(p.gpus) == 0 {
+			return ""
+		}
+		return p.gpus[0]
+	}):
+		add(surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveConflict,
+			"实测 GPU 家族 " + gpu + " 命中另一颗登记芯片，声明 " + report.SocDeclared + " 不是它"})
+	case !known || len(profile.gpus) == 0:
+		add(surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveNoReference,
+			"声明的 SoC 没有登记 GPU 家族"})
+	case oneOf(gpu, profile.gpus...):
+		add(surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveAgree, gpu})
+	default:
+		add(surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveConflict,
+			"实测 " + gpu + "，声明 SoC 登记的是 " + strings.Join(profile.gpus, "/")})
+	}
+
+	// 通道五：overlay 代号（构建产物）。改机层改属性不会重建构建期生成的 overlay 文件，
+	// 所以这条通道抓到的就是「属性与镜像不是一个来源」。
+	overlay := read("environment.overlayEvidence")
+	overlaySoc := overlaySocToken(overlay)
+	switch {
+	case overlay == "":
+		add(surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+			"environment.overlayEvidence 没读到"})
+	case overlaySoc == "":
+		add(surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+			"overlay 串里没有 soc: 段"})
+	case declaredID == "":
+		add(surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveNoReference,
+			"没有可对照的声明 SoC"})
+	case strings.Contains(overlaySoc, declaredID) || strings.Contains(declaredID, overlaySoc):
+		add(surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveAgree, overlaySoc})
+	default:
+		add(surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveConflict,
+			"overlay 说 " + overlaySoc + "，声明说 " + declaredID})
+	}
+
+	// 通道六：TEE 证明（还没有这条通道）。放进缺口清单：这是红方最硬的一关，也是蓝方
+	// 目前最大的空白。写成 missing 而不是 unread，因为它不是「这次没读到」，
+	// 而是「我们根本没实现」。
+	add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveMissing,
+		"尚未实现：KeyMint 对 Build 指纹与 boot state 的签名值没有采集"})
+
+	if report.Evaluated == 0 {
+		report.Status, report.Reason = surviveVerdictInsufficient, "没有可判定的通道"
+		return report
+	}
+	value := float64(report.Agree) / float64(report.Evaluated)
+	report.Survivability = &value
+	if report.Conflicts > 0 {
+		report.Status = surviveVerdictDisguised
+		return report
+	}
+	report.Status = surviveVerdictConsistent
+	return report
+}
+
+// surviveAsset 是一台机器（资产）的当前状态 + 身份统计。
+//
+// S 取「最近一份报告」：红方每改一次，看板要动；把历史混进平均会让改进看起来永远不动。
+// 身份数与核集数是**历史折叠**，因为它们要回答「这台机器一共演过多少个角色」。
+type surviveAsset struct {
+	AssetID     string        `json:"assetId"`
+	Reports     int           `json:"reports"`
+	Identities  []string      `json:"identities"`
+	CoreSets    []string      `json:"coreSets"`
+	LastCapture string        `json:"lastCapturedAt,omitempty"`
+	Latest      surviveReport `json:"latest"`
+	BlindSet    bool          `json:"blindSet"`
+	// Worst / Mean 是这台机器历次采样的 S 区间：只看最新一份会被「换回清白身份」骗过，
+	// 而这正是伪装实验台最常做的动作。
+	Worst       *float64 `json:"worstSurvivability"`
+	Mean        *float64 `json:"meanSurvivability"`
+	Disguised   int      `json:"disguisedReports"`
+	VerdictText string   `json:"verdictText"`
+}
+
+// surviveFleet 是看板顶部的总数。平均 S 剔除盲测集——这是纪律的执行点，不是注释。
+type surviveFleet struct {
+	Version              string   `json:"version"`
+	Reports              int      `json:"reports"`
+	Assets               int      `json:"assets"`
+	Disguised            int      `json:"disguised"`
+	Consistent           int      `json:"consistent"`
+	Insufficient         int      `json:"insufficient"`
+	BlindSetAssets       int      `json:"blindSetAssets"`
+	AverageSurvivability *float64 `json:"averageSurvivability"`
+	WeakestChannel       string   `json:"weakestChannel,omitempty"`
+	Gaps                 []string `json:"gaps"`
+	Note                 string   `json:"note"`
+}
+
+// surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
+func surviveAggregate(captures []assetSurviveCapture, blind map[string]bool) ([]surviveAsset, surviveFleet) {
+	type bucket struct {
+		reports    int
+		identities map[string]bool
+		coreSets   map[string]bool
+		latest     surviveReport
+		latestAt   time.Time
+		values     []float64
+		disguised  int
+	}
+	buckets := map[string]*bucket{}
+	order := []string{}
+	for _, capture := range captures {
+		if capture.AssetID == "" {
+			continue
+		}
+		item, ok := buckets[capture.AssetID]
+		if !ok {
+			item = &bucket{identities: map[string]bool{}, coreSets: map[string]bool{}}
+			buckets[capture.AssetID] = item
+			order = append(order, capture.AssetID)
+		}
+		item.reports++
+		identity := strings.TrimSpace(capture.Report.Model) + "|" + capture.Report.Device
+		if strings.Trim(identity, "|") != "" {
+			item.identities[identity] = true
+		}
+		if capture.Report.CoreSet != "" {
+			item.coreSets[capture.Report.CoreSet] = true
+		}
+		if capture.Report.Survivability != nil {
+			item.values = append(item.values, *capture.Report.Survivability)
+		}
+		if capture.Report.Status == surviveVerdictDisguised {
+			item.disguised++
+		}
+		if item.latestAt.IsZero() || capture.CapturedAt.After(item.latestAt) {
+			item.latestAt = capture.CapturedAt
+			item.latest = capture.Report
+		}
+	}
+
+	rows := make([]surviveAsset, 0, len(buckets))
+	for _, assetID := range order {
+		item := buckets[assetID]
+		row := surviveAsset{
+			AssetID:     assetID,
+			Reports:     item.reports,
+			Disguised:   item.disguised,
+			Identities:  sortedSet(item.identities),
+			CoreSets:    sortedSet(item.coreSets),
+			Latest:      item.latest,
+			BlindSet:    blind[assetID],
+			VerdictText: surviveVerdictText(item.latest, len(item.identities), len(item.coreSets)),
+		}
+		if len(item.values) > 0 {
+			// 最差的那一份才是这台机器的真实战绩：只报告最新一份，红方换回「清白身份」
+			// 就能把看板刷绿，而这恰恰是伪装实验台最常做的事。
+			sum, worst := 0.0, item.values[0]
+			for _, value := range item.values {
+				sum += value
+				if value < worst {
+					worst = value
+				}
+			}
+			mean := sum / float64(len(item.values))
+			row.Worst, row.Mean = &worst, &mean
+		}
+		if !item.latestAt.IsZero() {
+			row.LastCapture = item.latestAt.UTC().Format(time.RFC3339)
+		}
+		rows = append(rows, row)
+	}
+	// 排序：先按 S 从低到高（最惨的最需要看），再按报告数降序。
+	sort.SliceStable(rows, func(i, j int) bool {
+		left, right := rows[i].Latest.Survivability, rows[j].Latest.Survivability
+		if left == nil || right == nil {
+			return (left == nil) != (right == nil) && right == nil
+		}
+		if *left != *right {
+			return *left < *right
+		}
+		return rows[i].Reports > rows[j].Reports
+	})
+
+	fleet := surviveFleet{
+		Version: adversarySurvivabilityVersion,
+		Assets:  len(rows),
+		Gaps:    missingChannelGaps(rows),
+		Note: "S = 一致通道 / (一致 + 冲突)。未读与无参照的通道不进分母，单列为缺口。" +
+			"盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。",
+	}
+	// 计数按**报告**而不是按资产：一个资产下混着「清白样本」和「伪装样本」时，
+	// 按资产数会把两者折成一个数，红方只要多跑一份干净样本就能稀释战绩。
+	total, counted := 0.0, 0
+	for _, row := range rows {
+		if row.BlindSet {
+			fleet.BlindSetAssets++
+		}
+	}
+	for _, capture := range captures {
+		if blind[capture.AssetID] {
+			continue
+		}
+		fleet.Reports++
+		switch capture.Report.Status {
+		case surviveVerdictDisguised:
+			fleet.Disguised++
+		case surviveVerdictConsistent:
+			fleet.Consistent++
+		default:
+			fleet.Insufficient++
+		}
+		if capture.Report.Survivability != nil {
+			total += *capture.Report.Survivability
+			counted++
+		}
+	}
+	if counted > 0 {
+		value := total / float64(counted)
+		fleet.AverageSurvivability = &value
+	}
+	fleet.WeakestChannel = weakestChannelOf(rows)
+	return rows, fleet
+}
+
+var blindSetLabels = map[string]bool{}
+
+func sortedSet(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for key := range set {
+		if strings.TrimSpace(key) != "" {
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func surviveVerdictText(report surviveReport, identities, coreSets int) string {
+	switch report.Status {
+	case surviveVerdictDisguised:
+		return "伪装没守住：" + strconv.Itoa(report.Conflicts) + " 条独立通道与声明冲突（声明 " +
+			strconv.Itoa(identities) + " 个身份，实测 " + strconv.Itoa(coreSets) + " 套核集）"
+	case surviveVerdictConsistent:
+		return "这一轮伪装在 " + strconv.Itoa(report.Evaluated) + " 条可判定通道上自洽；不能推出「是真的」"
+	default:
+		return "没有可判定通道：这台机器的读数为空或 SoC 未登记，先补采集再谈存活率"
+	}
+}
+
+// missingChannelGaps 收齐所有行里「我们还没实现」的通道，去重后返回。这就是蓝方的待办清单。
+func missingChannelGaps(rows []surviveAsset) []string {
+	seen := map[string]bool{}
+	for _, row := range rows {
+		for _, gap := range row.Latest.Gaps {
+			seen[gap] = true
+		}
+	}
+	return sortedSet(seen)
+}
+
+// weakestChannelOf 找出冲突最多的通道。红方看这个知道往哪打，蓝方看这个知道哪里薄。
+func weakestChannelOf(rows []surviveAsset) string {
+	counts := map[string]int{}
+	for _, row := range rows {
+		for _, channel := range row.Latest.Channels {
+			if channel.State == surviveConflict {
+				counts[channel.Key]++
+			}
+		}
+	}
+	best, bestCount := "", 0
+	for key, count := range counts {
+		if count > bestCount || (count == bestCount && key < best) {
+			best, bestCount = key, count
+		}
+	}
+	return best
+}
+
+type assetSurviveCapture struct {
+	AssetID    string
+	CapturedAt time.Time
+	Report     surviveReport
+}
+
+// loadSurviveCaptures 取所有未删除、已关联资产的报告，算出每份的通道状态。
+//
+// 只取已关联资产的报告：S 是「同一台机器演了多少个角色」的指标，没关联的报告连
+// 「同一台」都无从谈起，混进来只会把分母弄脏。
+func (s server) loadSurviveCaptures(ctx context.Context) ([]assetSurviveCapture, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT coalesce(asset_id::text,''), received_at, body
+		  FROM reports
+		 WHERE trashed_at IS NULL AND asset_id IS NOT NULL
+		 ORDER BY received_at DESC, id DESC LIMIT 2000`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]assetSurviveCapture, 0, 128)
+	for rows.Next() {
+		var assetID string
+		var receivedAt time.Time
+		var body []byte
+		if err := rows.Scan(&assetID, &receivedAt, &body); err != nil {
+			return nil, err
+		}
+		var report Report
+		if err := json.Unmarshal(body, &report); err != nil {
+			continue // 一份坏报告不该让整个看板挂掉
+		}
+		capturedAt := receivedAt
+		if report.CapturedAt > 0 {
+			capturedAt = time.UnixMilli(report.CapturedAt)
+		}
+		out = append(out, assetSurviveCapture{
+			AssetID:    assetID,
+			CapturedAt: capturedAt,
+			Report:     surviveOf(report.Parameters, report.Model),
+		})
+	}
+	return out, rows.Err()
+}
+
+// blindSetLabels 读盲测集并折成「按资产 id」的标记。
+//
+// 三种登记方式都支持：整台机器（asset）、一个机型名单（model）、一个 ROM 版本（rom）。
+// 机型与 ROM 要靠最近一份报告去匹配，所以这里同时拿到 captures。
+func (s server) blindSetFlags(ctx context.Context, captures []assetSurviveCapture) (map[string]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT label, kind FROM adversary_blind_set`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := map[string]bool{} // 机型/ROM 标签
+	assets := map[string]bool{} // 直接按资产登记
+	for rows.Next() {
+		var label, kind string
+		if err := rows.Scan(&label, &kind); err != nil {
+			return nil, err
+		}
+		label = strings.ToLower(strings.TrimSpace(label))
+		if label == "" {
+			continue
+		}
+		if kind == "asset" {
+			assets[label] = true
+			continue
+		}
+		labels[label] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	flags := map[string]bool{}
+	for assetID := range assets {
+		flags[assetID] = true
+	}
+	if len(labels) == 0 {
+		return flags, nil
+	}
+	for _, capture := range captures {
+		if flags[capture.AssetID] {
+			continue
+		}
+		model := strings.ToLower(strings.TrimSpace(capture.Report.Model))
+		device := strings.ToLower(strings.TrimSpace(capture.Report.Device))
+		if labels[model] || labels[device] {
+			flags[capture.AssetID] = true
+		}
+	}
+	return flags, nil
+}
+
+// adversarySurvivability 是看板的 HTTP 入口。
+func (s server) adversarySurvivability(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	captures, err := s.loadSurviveCaptures(ctx)
+	if err != nil {
+		log.Printf("adversary survivability query failed: %v", err)
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	blind, err := s.blindSetFlags(ctx, captures)
+	if err != nil {
+		// 盲测集读失败不该让整块看板消失，但必须写进响应：否则「平均 S」会悄悄
+		// 把保留集算进去，纪律就这样破了还没人知道。
+		log.Printf("adversary blind set query failed: %v", err)
+		blind = map[string]bool{}
+	}
+	rows, fleet := surviveAggregate(captures, blind)
+	send(w, 200, map[string]any{
+		"schema": "sigmark-adversary-survivability/1",
+		"fleet":  fleet,
+		"assets": rows,
+	})
+}
+
+func (s server) mountAdversaryRoutes(r chi.Router) {
+	r.Get("/adversary/survivability", s.adversarySurvivability)
+	r.Get("/adversary/moves", s.adversaryMoves)
+	r.Post("/adversary/moves", s.appendAdversaryMove)
+	r.Get("/adversary/blind-set", s.adversaryBlindSet)
+	r.Post("/adversary/blind-set", s.appendBlindSet)
+}

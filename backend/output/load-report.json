@@ -1,0 +1,54 @@
+{
+  "base": "http://192.168.1.114:48272",
+  "startedAt": "2026-12-01T12:16:54",
+  "warmup": {
+    "status": 200,
+    "latencyMs": 39.9
+  },
+  "steady": {
+    "requests": 120,
+    "wallSeconds": 30.076,
+    "throughput": 3.99,
+    "statusCounts": {
+      "200": 120
+    },
+    "success": 120,
+    "successRatio": 1.0,
+    "throttled": 0,
+    "serverErrors": 0,
+    "transportErrors": 0,
+    "latencyMs": {
+      "p50": 39.0,
+      "p95": 814.4,
+      "p99": 824.9,
+      "max": 831.0,
+      "mean": 227.4
+    }
+  },
+  "burst": {
+    "requests": 300,
+    "wallSeconds": 0.984,
+    "throughput": 304.81,
+    "statusCounts": {
+      "200": 21,
+      "429": 279
+    },
+    "success": 21,
+    "successRatio": 0.07,
+    "throttled": 279,
+    "serverErrors": 0,
+    "transportErrors": 0,
+    "latencyMs": {
+      "p50": 14.5,
+      "p95": 98.4,
+      "p99": 931.9,
+      "max": 977.0,
+      "mean": 34.4
+    }
+  },
+  "recovery": {
+    "status": 200,
+    "latencyMs": 4.0
+  },
+  "failures": []
+}

@@ -10,6 +10,21 @@ android {
     namespace = "com.sigmark.app"
     compileSdk = 36
 
+    // ROM artifact stamping lives in one place because it must exist for both build types and
+    // must never be guessed: an unset property means "not declared", and the app then reports
+    // UNAVAILABLE + OPTIONAL_UNSET instead of inventing a value.
+    //
+    // It is an extension on the build type rather than a plain local function because
+    // buildConfigField only exists on a variant builder — calling it from the android{} scope
+    // fails to compile with "Unresolved reference".
+    fun com.android.build.api.dsl.ApplicationBuildType.stampRomArtifact() {
+        val artifact = providers.gradleProperty("SIGMARK_ROM_ARTIFACT_SHA256").orElse("").get()
+        require(artifact.isEmpty() || Regex("""[0-9a-f]{64}""").matches(artifact)) {
+            "SIGMARK_ROM_ARTIFACT_SHA256 must be 64 lowercase hex characters or empty"
+        }
+        buildConfigField("String", "ROM_ARTIFACT_SHA256", "\"$artifact\"")
+    }
+
     defaultConfig {
         applicationId = "com.sigmark.app"
         minSdk = 26
@@ -37,6 +52,7 @@ android {
                 "SIGMARK_LAN_URL must be an HTTP numeric IPv4 origin with a port"
             }
             buildConfigField("String", "LAN_ORIGIN", "\"$origin\"")
+            stampRomArtifact()
         }
         release {
             isMinifyEnabled = false
@@ -48,6 +64,7 @@ android {
                 "SIGMARK_LAN_URL must be an HTTP numeric IPv4 origin with a port"
             }
             buildConfigField("String", "LAN_ORIGIN", "\"$origin\"")
+            stampRomArtifact()
         }
     }
 

@@ -151,13 +151,16 @@ func TestCapBndDictionaryEntryDescribesTheBitmap(t *testing.T) {
 // the ceiling, keeps both registries in agreement and rejects the upload.
 func TestCapBndFieldCeilingCoversTheRegistry(t *testing.T) {
 	registry := dictionary()
-	if got, want := maxFieldsFor(29), len(registry)+partitionFieldCeiling; got != want {
+	// 29 的上限是它自己的数：字典随字段集 30 长到 241 个键以后，这里仍然要钉 240 + 24。
+	// 拿 len(registry) 去比会把「字段集 29 允许带多少」这件事变成「现在字典有多大」，
+	// 于是每次加新字段，这条测试都会以「上限没跟着改」的形式误报。
+	if got, want := maxFieldsFor(29), 240+partitionFieldCeiling; got != want {
 		t.Fatalf("maxFields(29) = %d, want %d fixed keys + %d partition rows = %d. One of the "+
 			"two was bumped without the other, and a report carrying every fixed key would be "+
-			"rejected with a 400", got, len(registry), partitionFieldCeiling, want)
+			"rejected with a 400", got, 240, partitionFieldCeiling, want)
 	}
-	if len(registry) != 240 {
-		t.Errorf("registry holds %d keys, want 240", len(registry))
+	if len(registry) < 240 {
+		t.Errorf("registry holds %d keys, want at least the 240 of field set 29", len(registry))
 	}
 	// Field set 28 keeps its own number: adding a 29 field must not retroactively widen what a
 	// 28 report may carry.

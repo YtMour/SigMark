@@ -178,6 +178,8 @@ func (s server) routes() http.Handler {
 				// 透明日志：只追加、seq 不复用、叶子加盐；checkpoint 用同一把 Ed25519 签。
 				// local 档不对外发布任何东西，公开只需把 checkpoint 打到只读端点。
 				s.mountEvidenceLogRoutes(read)
+				// ROM 产物哈希绑定：按声明的产物聚合报告，抓「同一产物不同 build 身份」的矛盾。
+				s.mountRomArtifactRoutes(read)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

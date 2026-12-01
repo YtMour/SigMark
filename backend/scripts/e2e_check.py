@@ -313,6 +313,40 @@ def check_asset_drift(client: Client, checker: Checker) -> None:
     checker.check("资产漂移可查询", status == 200 and isinstance(body, dict),
                   f"verdict={body.get('verdict') if isinstance(body, dict) else status}")
 
+def check_rom_artifacts(client: Client, checker: Checker) -> None:
+    """ROM 产物绑定：字段进了字典，端点能按产物聚合。
+
+    这里断言的是「空通道能被看见」而不是「没有冲突就好」：reportsWithArtifact=0 时
+    conflicts 必然为 0，如果只查 conflicts，一个永远没被启用的通道会看起来完全健康。
+    """
+    status, dictionary = client.get("/api/admin/field-dictionary")
+    items = (dictionary or {}).get("items") or [] if isinstance(dictionary, dict) else []
+    entry = next((item for item in items if item.get("key") == "system.romArtifactSha256"), None)
+    if not entry:
+        checker.check("字典里有 romArtifactSha256", False, f"status={status}")
+        return
+    checker.check("字典里有 romArtifactSha256", True,
+                  f"sinceFieldSet={entry.get('sinceFieldSet')} observer={entry.get('observer')} kind={entry.get('valueKind')}")
+    checker.check("该字段声明为 DECLARED 而不是某种读取",
+                  entry.get("observer") == "DECLARED",
+                  f"observer={entry.get('observer')}")
+    checker.check("服务端字段集已到 30", (dictionary or {}).get("latestFieldSet") == 30,
+                  f"latestFieldSet={(dictionary or {}).get('latestFieldSet')}")
+
+    status, body = client.get("/api/admin/rom-artifacts")
+    if status != 200 or not isinstance(body, dict):
+        checker.check("rom-artifacts 可查询", False, f"status={status}")
+        return
+    with_artifact = body.get("reportsWithArtifact", 0)
+    without = body.get("reportsWithout", 0)
+    total = body.get("reportsTotal", 0)
+    checker.check("rom-artifacts 可查询", body.get("schema") == "sigmark-rom-artifacts/1",
+                  f"reports={total} withArtifact={with_artifact} without={without}")
+    checker.check("声明数与未声明数之和等于总数", with_artifact + without == total,
+                  f"{with_artifact}+{without}={with_artifact + without} total={total}")
+    if with_artifact == 0:
+        checker.check("空通道被显式标出（而不是看起来一切正常）", without == total,
+                      "还没有报告声明过产物哈希：这是『通道未启用』，不是『零异常』")
 
 CHECKS = {
     "basics": check_basics,
@@ -321,6 +355,7 @@ CHECKS = {
     "evidence": check_evidence,
     "evidence-log": check_evidence_log,
     "asset-drift": check_asset_drift,
+    "rom-artifacts": check_rom_artifacts,
 }
 
 

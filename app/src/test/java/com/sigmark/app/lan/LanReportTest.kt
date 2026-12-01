@@ -69,10 +69,11 @@ class LanReportTest {
             DeviceInfoItem(key,key,value,"public Android API")
         })))
         assertEquals(setOf("keyguardSecure","storageEncryption"),lanParameters(snapshot).map { it.key }.toSet())
-        // The one place the field-set number is written down. Field set 29 adds
-        // environment.capBnd; the resource file, the Go allowlist and the Go ceiling move with
-        // it, and a stale literal here is the cheapest possible warning that one of them did not.
-        assertEquals(29,LanFieldSetVersion)
+        // The one place the field-set number is written down. Field set 30 adds
+        // system.romArtifactSha256; the resource file, the Go allowlist, the Go dictionary and the
+        // Go ceiling move with it, and a stale literal here is the cheapest possible warning that
+        // one of them did not.
+        assertEquals(30,LanFieldSetVersion)
     }
 
     // The QEMU boot flag is an ordinary app-visible property: it is projected with its

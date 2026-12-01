@@ -180,6 +180,8 @@ func (s server) routes() http.Handler {
 				s.mountEvidenceLogRoutes(read)
 				// ROM 产物哈希绑定：按声明的产物聚合报告，抓「同一产物不同 build 身份」的矛盾。
 				s.mountRomArtifactRoutes(read)
+				// 对抗看板 + 台账 + 盲测集：红蓝双向攻坚共用的一块记分板。
+				s.mountAdversaryRoutes(read)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

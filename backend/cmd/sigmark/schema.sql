@@ -189,3 +189,28 @@ CREATE TABLE IF NOT EXISTS evidence_checkpoints (
   key_id text NOT NULL,
   signed_at timestamptz NOT NULL
 );
+
+-- 对抗台账（红蓝双向攻坚）。只追加：没有代码会 UPDATE/DELETE 这两张表里的行，
+-- 改错了就再记一条更正——错也留痕，否则「上一轮 S 是多少」这件事没法定论。
+CREATE TABLE IF NOT EXISTS adversary_moves (
+  seq                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  side                 text NOT NULL CHECK (side IN ('red','blue')),
+  change_text          text NOT NULL,
+  channel_seen         text,
+  survivability_before double precision,
+  survivability_after  double precision,
+  next_move            text,
+  note                 text,
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS adversary_moves_side_seq ON adversary_moves (side, seq DESC);
+
+-- 盲测集：留作打分、不参与规则设计的设备/机型/ROM 版本。
+-- 看板照常显示它，但平均 S 会剔除它——纪律要能被机器执行，否则只是一句口号。
+CREATE TABLE IF NOT EXISTS adversary_blind_set (
+  label      text NOT NULL,
+  kind       text NOT NULL CHECK (kind IN ('asset','model','rom')),
+  note       text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (label, kind)
+);

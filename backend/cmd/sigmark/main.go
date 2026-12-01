@@ -43,6 +43,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "evidence-verify" {
 		os.Exit(runEvidenceVerify(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `sigmark evidence-log-verify` 离线校验收录证明 + 树头签名：同样不连库、不需要令牌。
+	if len(os.Args) > 1 && os.Args[1] == "evidence-log-verify" {
+		os.Exit(runEvidenceLogVerify(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "romcheck" {
 		os.Exit(runROMCheck(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -168,6 +172,12 @@ func (s server) routes() http.Handler {
 				read.Get("/reports/{id}/rom-review", s.reportROMReview)
 				read.Post("/rom-review", s.postROMReview)
 				read.Get("/evidence-key", s.evidenceKey)
+				// 资产身份：一把安装键底下到底是一台机器还是几台。
+				// 只读、不改归属——换主板同样会让核集变，自动强拆会把「同一台机器的漂移」误判成「两台机器」。
+				s.mountAssetIdentityRoutes(read)
+				// 透明日志：只追加、seq 不复用、叶子加盐；checkpoint 用同一把 Ed25519 签。
+				// local 档不对外发布任何东西，公开只需把 checkpoint 打到只读端点。
+				s.mountEvidenceLogRoutes(read)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

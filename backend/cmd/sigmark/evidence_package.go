@@ -253,6 +253,10 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "evidence_package_unavailable")
 		return
 	}
+	// 封签之后把它收进透明日志。放在封签之后而不是之前，是因为日志记的是
+	// 「已签发出去的那份包」的 digest：先记后签会记下一个可能与实际签名不一致的摘要。
+	// 失败不影响签发：包本身的可复核性不依赖日志，日志库抖动不该变成可用性风险。
+	evidenceLogAppendBestEffort(ctx, s.db, signer, id, pkg)
 	send(w, 200, pkg)
 }
 

@@ -161,3 +161,31 @@ CREATE TABLE IF NOT EXISTS device_expectations (
   measured_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (cluster_id, model_key)
 );
+
+
+-- ---------------------------------------------------------------- 透明日志（local 档）
+-- 只追加：没有 UPDATE、没有 DELETE。删报告不删日志行；要「遗忘」就删 nonce，
+-- 叶哈希从此不可验证，但树结构完好、其他条目的证明不受影响。
+-- seq 用 IDENTITY 且不复用：一次失败事务留下的空洞不该让「第几片叶子」跟着漂移。
+CREATE TABLE IF NOT EXISTS evidence_log (
+  seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  leaf bytea NOT NULL,
+  nonce bytea NOT NULL,
+  tree_size bigint NOT NULL,
+  root bytea NOT NULL,
+  report_id uuid,
+  package_digest text,
+  inserted_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (report_id, package_digest)
+);
+CREATE INDEX IF NOT EXISTS evidence_log_seq_desc ON evidence_log (seq DESC);
+
+-- checkpoint = (tree_size, root) + Ed25519 签名。tree_size 是主键：
+-- 同一棵树大小只该有一个结论，出现第二个就说明日志被分叉过。
+CREATE TABLE IF NOT EXISTS evidence_checkpoints (
+  tree_size bigint PRIMARY KEY,
+  root bytea NOT NULL,
+  signature text NOT NULL,
+  key_id text NOT NULL,
+  signed_at timestamptz NOT NULL
+);

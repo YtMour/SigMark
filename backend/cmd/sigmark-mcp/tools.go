@@ -267,6 +267,18 @@ func trimReviewPayload(payload map[string]any, verbose bool) map[string]any {
 	if payload == nil {
 		return nil
 	}
+	// 两个入口的信封不一样：GET /api/admin/reports/{id}/rom-review 返回扁平结论，
+	// 而 POST /api/admin/rom-review 返回 {inputShape, review:{...}}。
+	// 之前只按扁平结构取键，于是 report_json 这条路把整份结论丢在 review 里，
+	// 调用方拿到的是一个只剩信封头的空结果——最糟的一种失败：看起来成功了，但没有答案。
+	if nested, ok := payload["review"].(map[string]any); ok {
+		if _, has := nested["inputShape"]; !has {
+			if shape, has := payload["inputShape"]; has {
+				nested["inputShape"] = shape
+			}
+		}
+		payload = nested
+	}
 	out := map[string]any{}
 	for _, key := range []string{"schema", "generatedAt", "verdict", "verdictText", "inputShape"} {
 		if value, ok := payload[key]; ok {
@@ -277,7 +289,9 @@ func trimReviewPayload(payload map[string]any, verbose bool) map[string]any {
 		out["summary"] = truncateText(summary, 400)
 	}
 	if target, ok := payload["target"]; ok {
-		out["target"] = trimGenericMap(target, []string{"model", "socModel", "declaredSoc", "fieldSet", "capturedAt", "assetId", "reportId", "source", "band"})
+		// authenticity 是「声明与实测对不对得上」这条轴的唯一出口：不含它，
+		// band 为什么是 D 就无从解释，模型只能看到一个分数。
+		out["target"] = trimGenericMap(target, []string{"model", "socModel", "declaredSoc", "fieldSet", "capturedAt", "assetId", "reportId", "source", "band", "value", "coreSet", "authenticity"})
 	}
 	if baseline, ok := payload["baseline"]; ok {
 		out["baseline"] = trimGenericMap(baseline, []string{"segment", "reports", "models", "note"})

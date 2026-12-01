@@ -37,6 +37,10 @@ const (
 	channelSettings sysfsExemptChannel = "Settings"
 	// channelFramework is a framework API call (LocationManager, PackageManager, ...).
 	channelFramework sysfsExemptChannel = "framework API"
+	// channelDeclaration is a value the operator declares at build time. It is the only channel
+	// that is not a read at all: nothing on the device can observe it, and calling it a read
+	// would be the cheapest kind of lie in an evidence pipeline.
+	channelDeclaration sysfsExemptChannel = "operator declaration"
 	// channelProbe is a value derived by the collector itself from a probe it already ran.
 	channelProbe sysfsExemptChannel = "derived probe"
 	// channelErrnoAllow is a field protocol.go:154 already permits to carry an errno by
@@ -57,6 +61,9 @@ type sysfsExemption struct {
 // TestSysfsEverySystemVersionedFieldIsRegistered. That failure is the point: decide, in the
 // same commit, whether the new field is a node read or not.
 var sysfsExemptSystemFields = map[string]sysfsExemption{
+	"system.romArtifactSha256": {channelDeclaration,
+		"构建期注入的声明值（-PSIGMARK_ROM_ARTIFACT_SHA256），不是节点读取：App 读不到 ROM 包。" +
+			"写成 sysfs 会向字典发布一条 APP_SYSFS 的假通道。"},
 	"system.partitionCount": {channelFramework,
 		"Build.getFingerprintedPartitions()（API 29+），低版本回退只读属性；计数由框架或 getprop " +
 			"给出，两条通道都没有可被拒绝的节点。"},

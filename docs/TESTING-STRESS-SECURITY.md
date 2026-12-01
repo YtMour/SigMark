@@ -5,7 +5,7 @@
 
 | 脚本 | 回答什么 | 当前结果 |
 | --- | --- | --- |
-| `e2e_check.py` | 部署后的服务是否按文档在干活 | 20 PASS / 0 FAIL |
+| `e2e_check.py` | 部署后的服务是否按文档在干活 | 26 PASS / 0 FAIL |
 | `load_test.py` | 延迟分布、限流是否真在拦、压力下会不会坏 | 全部判定通过 |
 | `security_check.py` | 我们以为关着的门，是不是真的关着 | 32 PASS / 0 FAIL |
 
@@ -25,7 +25,9 @@ python -B scripts/security_check.py
 
 覆盖：健康检查、管理端鉴权、分页、rom-review（GET 与已知反例）、
 安装键冲突与拆分预演（必须 `dryRun=true`）、证据公钥与包签发、透明日志
-（列表 / checkpoint / 收录证明 / 一致性证明）、资产漂移。
+（列表 / checkpoint / 收录证明 / 一致性证明）、资产漂移、ROM 产物绑定
+（字段在字典里且 observer=DECLARED、`reportsWithArtifact + reportsWithout == reportsTotal`、
+空通道必须被显式标出）。
 
 其中一条值得单独说：**收录证明用 Python 独立重写的树算法验一遍**。
 Go 生成路径、Python 重算根，两种语言两份实现给出同一个根，才算证明了「路径是对的」；

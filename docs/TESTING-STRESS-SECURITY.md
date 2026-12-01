@@ -1,0 +1,131 @@
+# 测试、压力与安全：三支脚本与它们测出来的东西
+
+三支脚本都在 `backend/scripts/`，都只用标准库（环境里不保证有 requests），
+都从 `backend/.env` 读地址与令牌，末尾退出码可直接进 CI。
+
+| 脚本 | 回答什么 | 当前结果 |
+| --- | --- | --- |
+| `e2e_check.py` | 部署后的服务是否按文档在干活 | 20 PASS / 0 FAIL |
+| `load_test.py` | 延迟分布、限流是否真在拦、压力下会不会坏 | 全部判定通过 |
+| `security_check.py` | 我们以为关着的门，是不是真的关着 | 32 PASS / 0 FAIL |
+
+跑法：
+
+```powershell
+cd D:\SigMark\backend
+python -B scripts/e2e_check.py
+python -B scripts/load_test.py --out output/load-report.json
+python -B scripts/security_check.py
+```
+
+## 一、端到端（e2e_check.py）
+
+它与 Go 单元测试分工明确：Go 测试证明**函数**对（进程内、假库、假 HTTP）；
+这支脚本证明**部署后**对（真库、真令牌、真限流、真 JSON 形状）。
+
+覆盖：健康检查、管理端鉴权、分页、rom-review（GET 与已知反例）、
+安装键冲突与拆分预演（必须 `dryRun=true`）、证据公钥与包签发、透明日志
+（列表 / checkpoint / 收录证明 / 一致性证明）、资产漂移。
+
+其中一条值得单独说：**收录证明用 Python 独立重写的树算法验一遍**。
+Go 生成路径、Python 重算根，两种语言两份实现给出同一个根，才算证明了「路径是对的」；
+只用同一段代码自证等于什么也没证明。反过来，这也验证了 `canonicalEvidenceJSON`
+的规范化规则（尤其是「不转义非 ASCII」这一条）没有被我理解错。
+
+## 二、压力（load_test.py）
+
+### 一个必须纠正的测法
+
+第一版用「6 并发、不加控速」当稳态档，测出成功率 21.7%。那不是服务能力，
+而是在复述限流器工作正常：每个请求 10ms，6 并发等于要求 600 rps，是 6 rps 额度的 100 倍。
+
+改成**按目标速率发**（`--steady-rps 4`，并发只用于补位）之后：
+
+```
+稳态：120 请求 / 4 rps / 4 并发补位
+  成功 120/120（100%）  429=0  5xx=0  传输错误=0
+  p50 39ms  p95 814ms  p99 825ms
+
+冲击：300 请求 / 40 并发（刻意超限）
+  成功 21  429=279  5xx=0
+  p50 14.5ms  p95 98ms  p99 932ms
+
+压后 /readyz：200，4.0ms
+```
+
+判定：5xx 必须为 0；无传输错误；稳态成功率 ≥95% 且 p95 <3s；
+**冲击档必须出现 429**（挡不住才是问题）；压后服务必须恢复。
+
+### 测出来的真问题：`core-families` 慢 26 倍
+
+稳态档 p95 814ms 说明有端点是长尾。逐端点量了一遍：
+
+| 端点 | 三次耗时（ms） |
+| --- | --- |
+| `/api/admin/reports?limit=20` | 47.7, 32.3, 31.1 |
+| `/api/admin/core-families` | **805.7, 773.8, 793.5** |
+| `/api/admin/field-coverage` | 61.6, 40.1, 34.3 |
+| `/api/admin/asset-identity/conflicts` | 47.2, 38.5, 37.1 |
+| `/api/admin/asset-identity/split-preview` | 48.7, 54.0, 57.2 |
+| `/api/admin/evidence-log?limit=50` | 3.5, 26.0, 3.0 |
+
+`EXPLAIN (ANALYZE, BUFFERS)` 定位到根因：
+
+```
+Nested Loop (actual time=0.509..818.799 rows=11510 loops=1)
+  Buffers: shared hit=58471
+  ->  Seq Scan on reports r (actual time=0.009..0.149 rows=53)
+  ->  Function Scan on jsonb_array_elements p (actual time=0.193..0.218 rows=217 loops=53)
+```
+
+53 份报告里每份 217 个参数，`LATERAL jsonb_array_elements` 展开成 11,510 行，
+而聚合键 `p->>'group'||'.'||(p->>'key')` 对每个元素都要重新 detoast 那个被压到 TOAST 的数组
+（58471 次 buffer hit）。**成本与参数个数成正比，而不是与报告数成正比**——所以报告库再小也慢。
+
+这不是「优化一下」的事，而是这个查询的形状问题。修法（尚未做）：
+
+1. 写入时把 `cpu.cpuParts / system.socModel / system.boardPlatform / cpu.hardware / system.board`
+   投影到一张小表或生成列，查询只走这五列。这是唯一能把成本压回 O(报告数) 的做法。
+2. 退一步：`jsonb_to_recordset` 一次展开后立刻只取需要的两个键，减少每元素的 `->>` 次数。
+3. 再退一步：给这个只读端点加短 TTL 缓存（它面向人看，不面向实时判定）。
+
+现在**没有改**：它不影响正确性，而改判定数据路径的风险高于这 780ms 的收益。
+先记录、先量化，等真需要时按上面第 1 条做。
+
+## 三、安全（security_check.py）
+
+判定原则：**用错误的状态码正确拒绝才算通过**；返回 500 也算失败，因为它意味着输入把
+服务推到了未处理状态，可能连栈一起泄漏。
+
+实测（32 项全通过）中的关键几条：
+
+- 无令牌 / 错令牌 / **令牌放查询串** → 全部 401（令牌只认 Authorization 头，不会进访问日志）
+- 只读令牌打管理端 → 401/403（未配置该变量时跳过并明说跳过）
+- 报告 id 注入：`1 OR 1=1`、`1' UNION SELECT NULL--`、`../../etc/passwd`、5000 字符 id → 全 400
+- 非法 JSON / 顶层不是对象 → 400；超 512KB → 413
+- 只读端点 POST / DELETE → 405
+- 响应头：`Server` 不暴露版本、管理端无通配 CORS、证据公钥响应不含任何 private/seed 字段
+- 40 次密集调用 → 37 次 429、**0 次 5xx**，退避 2 秒后恢复 200
+- 证据篡改：改动 `reportId` 一位后 signedDigest 必然不同；并用**真实二进制**跑 `evidence-verify`，
+  未改动的包 exit=0、被改动的包 exit=1
+
+最后一条是整套取证叙事的地基，所以它被单独再验一次（不只依赖 e2e 里的 Python 哈希比较）。
+
+## 四、这套测试自己踩的两个坑（写下来免得下次再踩）
+
+1. **测试自己的令牌**。`check_auth` 第一版忘了传 `token=None`，于是「无令牌被拒」这项
+   实际带着令牌请求，拿到 200 后报了一个假 FAIL。
+2. **测试自己撞限流**。安全脚本连发几十个请求，前面几组把突发额度用光，
+   后面的「证据篡改」拿到 429 却读成「报告库为空」。修法是在请求层统一对 429 退避，
+   而限流那一组显式关掉退避——它要的正是数 429。
+
+## 五、还没覆盖的
+
+- **Android 侧真机**：`assembleDebug` + 单元测试通过不等于真机结论。设备盐绑定
+  （`AssetIdentityBindingTest`，4 用例）目前只有 JVM 测试，没有在真机上验证
+  「换机后 key 轮换、旧 key 进 retired」。
+- **并发写入**：压力测试只压了只读端点。报告写入路径有 advisory lock，
+  但「同一资产并发入库」这个场景还没有专门的并发测试。
+- **MCP 客户端的兼容性**：只在自写探针 + 进程内 JSON-RPC 往返上验证过，
+  没有接第三方 MCP 客户端实测。
+- **透明日志的删除语义**：「删 nonce = 遗忘」设计好了，但没有做端到端演练。

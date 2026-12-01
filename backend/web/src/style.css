@@ -57,7 +57,8 @@ td:first-child,th:first-child{width:24%}
 .state.available{color:var(--mint)}
 .state.error{color:var(--amber)}
 .comparison-head{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:10px 12px 0}
-.comparison-head div{display:grid;padding:9px;border:1px solid var(--border);border-radius:8px}
+/* 对比卡里三行（标签/机型/批次）原先零间距，挤成一团；4px 只够把三行分开，不把卡片撑高 */
+.comparison-head div{display:grid;gap:var(--space-1);padding:9px;border:1px solid var(--border);border-radius:8px}
 .comparison-head b{color:var(--mint);font-size:11px}
 .comparison-head code,.report-id{color:var(--muted)}
 .compare-tools>label:first-child,.compare-tools>label{flex:initial;display:flex;align-items:center}
@@ -78,7 +79,8 @@ a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .console-form label:first-child{flex:0 1 32ch}
 .console-form label.inline-check{display:flex;min-height:38px;align-items:center;font-size:14px;color:inherit}
 .console-form input[type=checkbox]{accent-color:var(--mint)}
-.release-data{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0;min-width:0}
+/* 参数表（采样时间/批次/App 版本等 dt+dd）行距原为 6px，五行读数糊成一段；只抬行距，列距 14px 不动 */
+.release-data{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2) 14px;margin:0;min-width:0}
 .release-data dt{color:var(--muted)}
 .release-data dd{margin:0;overflow-wrap:anywhere}
 .build-items{width:100%}

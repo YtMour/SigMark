@@ -279,3 +279,49 @@ Vite 报的 `gzip: 68 kB` 只是「压缩后会多大」，服务端**从来没�
 （含「200 必须删 Content-Length」「304 不许标 gzip」「`identity` 客户端不许给压缩体」）。
 
 **未验证**：仍没有真实浏览器下的主观体感核对（切换动画、骨架屏高度是否贴合各页）。
+
+---
+
+## 间距体检：纵向节奏统一
+
+反馈是「有些界面里参数、功能贴得很紧，没有上下间距」。修法是**把节奏交给容器**，
+而不是给每个子元素各写一条 margin（那种写法总会漏掉一个）。三层间距：
+
+- 块与块：`--space-stack`（约 12–20 px）
+- 标题与说明、同一张参数表的行：`--space-2`（7 px）
+- `dt`/`dd` 这种成对关系：`--space-1`
+
+| 位置 | 之前 | 现在 |
+| --- | --- | --- |
+| `.pane-title` 内标题→说明 | 3.08 px | 7 px |
+| 带 `.pane-title` 的面板（标题与下方表单/列表） | **0**（只有一条 1px 下边框） | 13.8 px row-gap |
+| `.reference-filters`（通道覆盖 / 参考指纹 / 报告对比共用） | **完全没有样式** | 组间 10.5 px，上下 10.5 px |
+| 相邻 `.inset` 块 | **0**（盒子边贴边） | 13.8 px |
+| 报告读取器内无类名 div（controls / extension / 参数组） | **0** | 7–18 px |
+| `.field-evidence dl` 行距 | 4.2 px | 7 px |
+| `.release-data`（采样时间/批次/App 版本） | 6 px | 7 px |
+| `.workspace-empty` 标题与说明 | 5.6 px | 7 px |
+
+两个必须记住的坑：
+
+1. `.reading-panel > div` 上加 `display: grid` 会覆盖 UA 的 `[hidden]{display:none}`，
+   切页签时参数会**留在页面上**。规则里必须排除 `[hidden]`（已用 Playwright 专项验证
+   `shown/hidden/restored` 三态）。
+2. `.panel:has(> .pane-title)` 统一加 row-gap 时要排除 `.workspace` / `.verification` /
+   `.risk-panel` / `.profile-panel`（它们已有自己的 gap，会变两倍）与 `.report-index`
+   （表头必须贴着列表）。
+
+验证：`npx tsc --noEmit` 零错误、207 项单测全过、`vite build` 成功且规则确实进包；
+并用 Playwright + 编译后的 dist CSS 在 1024 / 390 / 320 三个宽度量了实际像素，
+三档均无横向溢出。**未做**：真实部署上的目视复核。
+
+---
+
+## 数据层迁移：硬件一致性与硬件簇两页
+
+`consistency.tsx`（资产列表 / 单资产漂移 / 核集家族）与 `device-clusters.tsx` 迁到
+`api-cache.ts` 的 `useApi`。原来这两页每切回来一次就重打一次接口，而数据 15 秒内不会变。
+迁移后 `loading / error / 空态` 语义不变，错误不再把已有表格擦成空白；漂移那条用
+`enabled: Boolean(selected)` 避免空 path 请求；重算这类写操作成功后 `invalidateApi` 再 refresh。
+
+已知边界：GET 的前端超时随迁移归共享层（原 15/12/20 秒），`api-cache` 目前没有 timeout 选项。

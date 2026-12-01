@@ -220,3 +220,46 @@ go run keygen.go
 ## 服务器部署前
 
 服务器部署需配置 HTTPS、强令牌和 `COOKIE_SECURE=true`。当前 App 连接器仍为私有 IPv4 的 HTTP Debug 试验通道，远程部署还需补上 APP 的 HTTPS 地址配置和独立上报鉴权。扩大部署范围前验证构建隔离、签名、跨设备兼容性、备份恢复、审计和监控。
+
+---
+
+## v2.0 新增只读接口
+
+四个端点，全部 `GET`，鉴权与设备画像相同（`Authorization: Bearer $SIGMARK_ADMIN_TOKEN` + `X-SigMark-Admin: 1`，401/400/404/503）。管理端限流 6 rps / 突发 20，脚本必须对 429 退避。
+
+| 端点 | 回答什么 | 关键字段 |
+| --- | --- | --- |
+| `/api/admin/reports/{id}/rom-review` | 这版 ROM 有没有把硬件面改坏 | `verdict` ∈ plausible / suspicious / insufficient-baseline、`checks`、`nextSteps` |
+| `/api/admin/rom-artifacts` | 结论绑在哪份 ROM 产物上、有没有自相矛盾 | `reportsWithArtifact`、`reportsWithout`、`items[].verdict` ∈ consistent / build-conflict |
+| `/api/admin/asset-identity/conflicts` | 一把安装键底下是一台机器还是几台 | `keys[].verdict` ∈ single / reused-across-hardware / already-split |
+| `/api/admin/evidence-log` | 我们有没有改动过已签发的历史 | `items[].seq` / `leaf` / `packageDigest` |
+
+配套：
+
+- `GET /api/admin/evidence-log/checkpoint`：当前树头 + Ed25519 签名（`treeSize` 与 `root` 都被签）。
+- `GET /api/admin/evidence-log/{seq}/proof`：单条收录证明（`leafIndex`、`auditPath`、`nonce`）。
+- `GET /api/admin/evidence-log/proof?first=&second=`：一致性证明（第二棵树是第一棵的扩展）。
+- `GET /api/admin/field-dictionary`：字段字典；`latestFieldSet=30`、`dictionaryVersion=sigmark-lan-fields/21`、241 键。
+
+离线校验（三条命令都不联网、不读库、不需要令牌）：
+
+```
+sigmark.exe evidence-verify     evidence-package.json --key <publicKey>
+sigmark.exe evidence-log-verify proof.json --package <包.json> --key <publicKey> --checkpoint <cp.json>
+sigmark.exe romcheck            report.json
+```
+
+设计边界（读接口前先读这一段）：
+
+- `system.romArtifactSha256` 是**声明值**，`observer=DECLARED`。App 读不到 ROM 包；这个值由构建期注入（`-PSIGMARK_ROM_ARTIFACT_SHA256=...`）。它能绑住「结论属于哪份产物」，也能抓「同一份产物报出不同 buildId」，但证明不了采集者真的用了那份产物。
+- 透明日志目前是 `local` 档：能证明「按当前结构我们没改过」，**不能**证明「我们没有能力改」。详见 [透明日志](TRANSPARENCY-LOG.md)。
+- 安装键冲突只**检测并展示**，不自动拆分：换主板同样会改变核集指纹，自动拆会把一个正确的人工判断替换成一个错误的自动判断。
+- `rom-artifacts` 只统计已聚簇为真机的报告；刚入库、尚未分类的报告不计入，所以 `withArtifact=0 且 without=11` 的正确解读是「还没有人声明」，不是「通道失效」。
+
+相关文档：
+
+- [ROM 产物哈希绑定](ROM-ARTIFACT-BINDING.md)
+- [透明日志](TRANSPARENCY-LOG.md)
+- [ROM 复核接口](ROM-REVIEW-API.md)
+- [测试·压力·安全](TESTING-STRESS-SECURITY.md)
+- [MCP server](../backend/cmd/sigmark-mcp/README.md)：把上述只读接口暴露给智能体（stdio + JSON-RPC）

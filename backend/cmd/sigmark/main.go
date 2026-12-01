@@ -1,10 +1,12 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -130,6 +133,58 @@ func staticCache(next http.Handler) http.Handler {
 	})
 }
 
+// compressStatic 给静态文本资源加 gzip。
+//
+// 之前所有产物都是裸传：vendor 222 KB、index 190 KB，加起来 412 KB 一个字节不减。
+// Vite 报的 gzip 数字（69 KB + 68 KB）只是「压缩后会多大」，服务端根本没那么做。
+// LAN 上 412 KB 也就几十毫秒，但在手机上、弱网、或远程接入时，它就是「切页慢」的主因之一。
+//
+// 只压 JS / CSS / HTML：图片已经是压缩格式，再压是白烧 CPU。
+// 不压 304 / 非 200：空响应体套一层 gzip 会变成 20 字节的垃圾，反而让浏览器困惑。
+var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
+type gzipResponse struct {
+	http.ResponseWriter
+	writer *gzip.Writer
+}
+
+func (g *gzipResponse) WriteHeader(code int) {
+	if code == http.StatusOK {
+		header := g.Header()
+		// Content-Length 是**未压缩**长度，留着会让浏览器截断或挂起。
+		header.Del("Content-Length")
+		header.Set("Content-Encoding", "gzip")
+		header.Add("Vary", "Accept-Encoding")
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponse) Write(p []byte) (int, error) { return g.writer.Write(p) }
+
+func compressStatic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		path := r.URL.Path
+		asset := strings.HasPrefix(path, "/assets/") &&
+			(strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".css"))
+		if !asset && path != "/" && !strings.HasSuffix(path, ".html") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		writer := gzipWriters.Get().(*gzip.Writer)
+		writer.Reset(w)
+		defer func() {
+			_ = writer.Close()
+			writer.Reset(io.Discard)
+			gzipWriters.Put(writer)
+		}()
+		next.ServeHTTP(&gzipResponse{ResponseWriter: w, writer: writer}, r)
+	})
+}
+
 func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -231,7 +286,7 @@ func (s server) routes() http.Handler {
 		})
 	})
 	web, _ := fs.Sub(assets, "web")
-	r.Handle("/*", staticCache(http.FileServer(http.FS(web))))
+	r.Handle("/*", staticCache(compressStatic(http.FileServer(http.FS(web)))))
 	return r
 }
 

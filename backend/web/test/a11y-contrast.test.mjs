@@ -104,3 +104,32 @@ for (const page of ['consistency.tsx', 'adversary.tsx', 'report-compare.tsx']) {
     );
   });
 }
+
+// 切页体验的守卫：骨架屏、预取、视图过渡三件事都在「能跑到就行」的边缘，
+// 任何一件被删掉，页面都还能用，只是重新变回「点一下等一秒、内容到了跳一下」。
+test('骨架屏与动画样式存在，且减少动效时关掉动画', () => {
+  assert.match(css, /\.page-skeleton/, '骨架屏样式丢了：切页会退化成一行文字，内容到达时整页会跳');
+  assert.match(css, /@keyframes skeleton-sweep/, '骨架屏缺少扫光动画定义');
+  const reduce = /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.skeleton-line[\s\S]*?\}/.exec(css);
+  assert.ok(reduce, '骨架屏动画没有在 prefers-reduced-motion: reduce 下关闭');
+});
+
+test('视图过渡只在允许动效时启用', () => {
+  const block = /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?::view-transition-new\(root\)[\s\S]*?\}/.exec(css);
+  assert.ok(block, '视图过渡缺少 no-preference 守卫，会让关闭动效的用户也看到淡入');
+});
+
+test('main.tsx 用骨架屏做 Suspense 占位并接上预取', () => {
+  const source = readFileSync(fileURLToPath(new URL('../src/main.tsx', import.meta.url)), 'utf8');
+  assert.match(source, /<Suspense fallback=\{<PageSkeleton/, 'Suspense 又退回文字占位了');
+  assert.match(source, /onIntent=\{preloadPage\}/, '导航没有接预取：hover/focus 不再提前拉 chunk');
+  assert.match(source, /preloadIdle\(/, '空闲预取没了：首屏后不会再为常见页面预热');
+  assert.match(source, /startViewTransition/, 'section 切换不再走视图过渡');
+});
+
+test('page-loader 覆盖全部按需加载的页面', () => {
+  const source = readFileSync(fileURLToPath(new URL('../src/page-loader.ts', import.meta.url)), 'utf8');
+  for (const page of ['assets', 'security', 'lab', 'device-clusters', 'report-compare', 'consistency', 'adversary']) {
+    assert.match(source, new RegExp("import\\('\\./" + page + "'\\)"), 'page-loader 缺少 ' + page + ' 的预取入口');
+  }
+});

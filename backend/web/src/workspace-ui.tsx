@@ -35,7 +35,7 @@ export function Icon({name}:{name:IconName}){
   return <Glyph aria-hidden="true" size={19} strokeWidth={1.8}/>;
 }
 
-export function WorkspaceNav({section,active,busy,lock}:{section:Section;active:boolean;busy:boolean;lock:()=>void}){
+export function WorkspaceNav({section,active,busy,lock,onIntent}:{section:Section;active:boolean;busy:boolean;lock:()=>void;onIntent?:(section:Section)=>void}){
   const primary=section==='identity'?'assets':section==='security'||section==='lab'?'reports':section;
   const [expanded,expand]=useState(false);
   const navigationId=useId();
@@ -60,7 +60,8 @@ export function WorkspaceNav({section,active,busy,lock}:{section:Section;active:
         {/* 分组标题在紧凑导航里被 CSS 隐藏（display:none），读屏也跟着读不到分组。
             这里给 ul 一个 aria-label，让「看证据 / 判真伪 / 做工具」这层结构对 AT 仍然存在。 */}
         <ul aria-label={navigationGroups[group]}>{workspaces.filter(item=>item.group===group).map(item=><li key={item.id}>
-          <a href={'#'+item.id} aria-current={primary===item.id?'page':undefined} onClick={()=>expand(false)}>
+          <a href={'#'+item.id} aria-current={primary===item.id?'page':undefined} onClick={()=>expand(false)}
+            onPointerEnter={()=>onIntent?.(item.id)} onFocus={()=>onIntent?.(item.id)}>
             <Icon name={item.icon}/><span>{item.label}</span>
           </a>
         </li>)}</ul>
@@ -70,6 +71,36 @@ export function WorkspaceNav({section,active,busy,lock}:{section:Section;active:
       </div>}
     </nav>
   </header>;
+}
+
+
+/**
+ * 页面骨架屏：切页时先占住版式，再填内容。
+ *
+ * 为什么不是再写一句「正在加载页面…」：一行文字的高度和真实页面差很多，内容一到会把整页往下推，
+ * 观感就是「跳一下」。骨架屏按真实版式（标题条 + 指标卡 + 数据面板）占位，
+ * 内容替换时不产生位移——用户感觉到的「快」很大程度上来自「没有跳动」。
+ *
+ * aria：整块 role=status 让读屏播报一次；内部装饰块 aria-hidden，避免读屏念一堆空盒子。
+ */
+export function PageSkeleton({label='正在加载页面…'}:{label?:string}){
+  return <div className="workspace page-skeleton" role="status" aria-live="polite">
+    <div className="skeleton-heading" aria-hidden="true">
+      <span className="skeleton-line skeleton-line-sm"/>
+      <span className="skeleton-line skeleton-line-lg"/>
+    </div>
+    <ul className="skeleton-metrics" aria-hidden="true">
+      {[0,1,2,3].map(index=><li key={index}>
+        <span className="skeleton-line skeleton-line-sm"/>
+        <span className="skeleton-line skeleton-line-lg"/>
+      </li>)}
+    </ul>
+    <div className="skeleton-panel" aria-hidden="true">
+      <span className="skeleton-line skeleton-line-sm"/>
+      {[0,1,2,3,4].map(index=><span key={index} className="skeleton-line"/>)}
+    </div>
+    <p className="muted page-skeleton-label">{label}</p>
+  </div>;
 }
 
 export function PageHead({section,title,description,children,className=''}:{

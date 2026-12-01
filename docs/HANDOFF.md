@@ -12,7 +12,12 @@
 > `local` 档、App 安装键绑定设备盐、ROM 产物哈希绑定），细节见
 > [ROM 产物哈希绑定](ROM-ARTIFACT-BINDING.md)、[透明日志](TRANSPARENCY-LOG.md)、
 > [测试·压力·安全](TESTING-STRESS-SECURITY.md)、[接口契约](LAN-PILOT.md#v20-新增只读接口)。
-> 三支脚本当前实测：`e2e_check.py` 26/26、`security_check.py` 32/32、`load_test.py` 全部判定通过。
+> 三支脚本当前实测：`e2e_check.py` 35/35、`security_check.py` 32/32、`load_test.py` 全部判定通过。
+>
+> 红蓝双向攻坚的基础设施已落地：`GET /api/admin/adversary/survivability`（身份存活率 S）、
+> 只追加台账 `adversary_moves`、盲测集 `adversary_blind_set`，控制台新增「对抗攻防」页。
+> 实测：51 份报告里 40 份伪装，平均 S 0.346，最弱通道 `memory.cmaTotal`，缺口 `tee.attestation`。
+> 详见 [双向攻坚循环](ADVERSARY-LOOP.md)。
 >
 > **仍未验证的部分（不要当成已做）**：字段集 30 的 APK 没在真机上跑过（只有 JVM 用例）；
 > 安装键盐绑定与 ROM 产物注入都还没上过手机；透明日志的「删除 nonce」演练没做；

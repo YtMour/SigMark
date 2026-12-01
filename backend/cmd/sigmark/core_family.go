@@ -267,16 +267,29 @@ func foreignCount(socs map[string]bool, parts map[string]bool,
 
 // coreFamilySQL 一条查询拿到每份报告的核集与五个声明通道。
 //
-// 用 jsonb_object_agg 先在库里把参数折成 key→value，再取五个键：
+// 先把参数对象单独物化、再对它展开一次，是因为 jsonb_array_elements 在 FROM 里是按行返回的
+// SRF：每输出一个元素都会重新求值一次实参表达式。直接写 coalesce(r.body->'parameters', ...)
+// 时，那句表达式每份报告要被求值约 217 次，而 body 早已压进 TOAST——于是同一份 body 被反复
+// detoast（实测 53 份 × 217 个参数 = 11 510 次，约 5.8 万次 buffer hits，918 ms）。
+// 挪进 CTE 之后 body->'parameters' 每份报告只算一次，展开落在内存里的那份数组上（28.9 ms）。
+//
+// MATERIALIZED 是这件事的关键而不是修饰：PostgreSQL 12 起非递归 CTE 默认被内联，
+// 一内联，函数实参又会变回 r.body->'parameters'，计划立刻退回旧形状。
+//
+// 后面仍用 jsonb_object_agg 在库里把参数折成 key→value，再取五个键：
 // 这样 Go 侧不必读整份 body，也不必在 SQL 里写五个重复的子查询。
 // jsonb_object_agg 遇到重复键保留最后一个，与判定链「后写覆盖」的读法一致。
-const coreFamilySQL = `WITH folded AS (
+const coreFamilySQL = `WITH src AS MATERIALIZED (
     SELECT r.asset_id, r.id, r.received_at, r.body->>'model' AS model,
+           coalesce(r.body->'parameters','[]'::jsonb) AS params
+      FROM reports r
+     WHERE r.trashed_at IS NULL AND r.asset_id IS NOT NULL
+), folded AS (
+    SELECT src.asset_id, src.id, src.received_at, src.model,
            jsonb_object_agg(p->>'group'||'.'||(p->>'key'), p->>'value')
              FILTER (WHERE p->>'group' IN ('system','cpu')) AS params
-      FROM reports r, LATERAL jsonb_array_elements(coalesce(r.body->'parameters','[]'::jsonb)) p
-     WHERE r.trashed_at IS NULL AND r.asset_id IS NOT NULL
-     GROUP BY r.asset_id, r.id, r.received_at, r.body->>'model'
+      FROM src, LATERAL jsonb_array_elements(src.params) p
+     GROUP BY src.asset_id, src.id, src.received_at, src.model
   )
   SELECT asset_id, id, coalesce(model,''),
          coalesce(params->>'cpu.cpuParts',''),

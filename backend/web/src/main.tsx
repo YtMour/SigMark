@@ -1,9 +1,7 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { diffParameters, type Parameter } from './compare';
 import { BuildPage, Downloads, SettingsPage, request, RequestError, errorMessage as message } from './console';
-import { AssetsWorkspace } from './assets';
-import { SecurityPage } from './security';
 import { BaselineDialog } from './baselines';
 import { refreshSeconds, useVisiblePoll } from './live';
 import { reportWorkspaceLink, type ReportFilters } from './facets';
@@ -14,11 +12,6 @@ import { identityConflictsOf } from './security-rules';
 import {ObservationPanel} from './observation-panel';
 import {ReportRecoveredPanel} from './report-recovered-panel';
 import {AcceptancePanel} from './acceptance-panel';
-import {LabPage} from './lab';
-import {DeviceClustersPage} from './device-clusters';
-import {ReportComparePage} from './report-compare';
-import {ConsistencyPage} from './consistency';
-import {AdversaryPage} from './adversary';
 import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
 import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, pageRangeText, type Report, type Page, type CoverageGroup } from './reports';
@@ -27,6 +20,19 @@ import './style.css';
 import './workspace-ui.css';
 import './report-reader.css';
 import './console-design.css';
+
+// 首屏只可能是报告档案，可静态引入却让 7 个分析页的代码在解析阶段就得全部就位；
+// 改成按 section 拆包后，只有 hash 指到哪一页才去请求那一页的代码。
+// ./console 不在此列：本文件在模块层就要用它的 request / RequestError / errorMessage，
+// 静态引入已经把整个 console 模块（含构建、下载、设置三页）拉进首屏，
+// 对同一模块再写一遍 lazy 只会多一次没有收益的请求，所以那三页保持静态。
+const AssetsWorkspace=lazy(()=>import('./assets').then(m=>({default:m.AssetsWorkspace})));
+const SecurityPage=lazy(()=>import('./security').then(m=>({default:m.SecurityPage})));
+const LabPage=lazy(()=>import('./lab').then(m=>({default:m.LabPage})));
+const DeviceClustersPage=lazy(()=>import('./device-clusters').then(m=>({default:m.DeviceClustersPage})));
+const ReportComparePage=lazy(()=>import('./report-compare').then(m=>({default:m.ReportComparePage})));
+const ConsistencyPage=lazy(()=>import('./consistency').then(m=>({default:m.ConsistencyPage})));
+const AdversaryPage=lazy(()=>import('./adversary').then(m=>({default:m.AdversaryPage})));
 
 function readSection(): Section {
   if(['#stats','#identity'].includes(location.hash.split('?')[0]))return 'assets';
@@ -84,6 +90,9 @@ function App(){
     <WorkspaceNav section={section} active={session==='active'} busy={busy} lock={()=>void lock()}/>
     <div className="workspace-content" id="workspace-content" ref={content} tabIndex={-1}>
     {session==='active'&&error&&<p className="workspace error" role="alert">{error}</p>}
+    {/* 第一次进某个 section 要等那一段代码下载完；占位写成「正在加载页面…」而不是留白，
+        因为空白会被读成「这页本来就没内容」，比慢半拍更误导。 */}
+    <Suspense fallback={<div className="empty" role="status">正在加载页面…</div>}>
     {section==='downloads'?<Downloads/>:session==='active'?
       section==='settings'?<SettingsPage/>:section==='builds'?<BuildPage/>:
         section==='assets'?<AssetsWorkspace/>:section==='security'?<SecurityPage/>:section==='lab'?<LabPage/>:
@@ -113,6 +122,7 @@ function App(){
           </form>
         </>}
       </section></main>}
+    </Suspense>
     </div>
   </div>;
 }

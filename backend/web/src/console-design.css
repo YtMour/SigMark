@@ -292,3 +292,72 @@
 @container verification (max-width: 19rem) {
   .verification-workspace .verification-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+/* ---------------------------------------------------------------------------
+   现代 Web 基线（本轮补）
+
+   这一段的每一条都对应一个可测量的问题，不是「现代感」装饰：
+     · color-scheme: dark —— 原生滚动条、下拉箭头、日期选择器此前是亮色，深色面板上会闪白；
+     · .skip-workspace 此前**完全没有样式**，于是「跳到工作区内容」这条链接一直常驻页面顶部，
+       键盘用户看得见、鼠标用户也看得见，既碍眼又像 bug。现在它只在键盘聚焦时出现；
+     · accent-color —— 复选框/单选按钮跟随强调色，而不是浏览器默认蓝；
+     · scrollbar-gutter: stable —— 表格撑长时不再让整页横向抖一下；
+     · text-wrap: pretty —— 中文长句在窄栏里少一个孤字；
+     · forced-colors —— 高对比模式（Windows 高对比主题）下描边跟随系统色，否则标签会糊成一片。
+   --------------------------------------------------------------------------- */
+
+:root {
+  color-scheme: dark;
+  accent-color: var(--mint);
+  scrollbar-gutter: stable;
+}
+
+/* 跳到内容：默认视觉隐藏，键盘聚焦时出现在左上角。 */
+.skip-workspace {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: .5rem;
+  z-index: 40;
+  padding: .55rem .9rem;
+  border: 1px solid var(--mint);
+  border-start-start-radius: 0;
+  border-end-start-radius: .5rem;
+  border-end-end-radius: .5rem;
+  background: var(--panel);
+  color: var(--mint);
+  font-weight: 620;
+  text-decoration: none;
+  transform: translateY(-120%);
+  transition: transform .12s ease-out;
+}
+.skip-workspace:focus,
+.skip-workspace:focus-visible {
+  transform: translateY(0);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@supports (text-wrap: pretty) {
+  .console-shell p,
+  .console-shell .pane-title p,
+  .console-shell td {
+    text-wrap: pretty;
+  }
+}
+
+@media (forced-colors: active) {
+  /* 系统高对比模式下自定义颜色会被忽略，只剩形状；描边跟随系统色才能保住边界。 */
+  .console-shell .tag,
+  .console-shell .chip,
+  .console-shell .state,
+  .console-shell button,
+  .console-shell .panel,
+  .console-shell .table-wrap th {
+    border-color: currentColor;
+    forced-color-adjust: none;
+  }
+  .console-shell .tag[data-tone=error],
+  .console-shell .state.error {
+    border-width: 2px;
+  }
+}

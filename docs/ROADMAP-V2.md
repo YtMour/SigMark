@@ -125,5 +125,8 @@ ROM 团队最常问的两句：「这条通道我采不到要紧吗」「我该�
 - `docs/ROADMAP.md`：v1 的九项定稿与批次 A/B/C 的原始计划。
 - `docs/DEVICE-LIBRARY.md`：设备库、簇、缺口、期望值的现状与实测结论。
 - `docs/ROM-TESTING.md`：给自定义 ROM 团队的自测手册（含 SM-S911B 真实案例）。
-- `docs/LAN-PILOT.md`：接口契约（含可复核证据包与签名校验步骤）。
+- `docs/LAN-PILOT.md`：接口契约（含可复核证据包与签名校验步骤、v2.0 新增只读接口）。
 - 本文档：**只讲「下一步投什么、不投什么、为什么」**，不重复接口细节。
+- `docs/ROM-ARTIFACT-BINDING.md`：字段集 30，把结论绑到 ROM 产物（声明通道 + 自相矛盾判定）。
+- `docs/TRANSPARENCY-LOG.md`：只追加日志、checkpoint 与收录/一致性证明；现在只承诺 self-audit。
+- `docs/TESTING-STRESS-SECURITY.md`：三支脚本与实测结果，含 `core-families` 慢 26 倍的定位。

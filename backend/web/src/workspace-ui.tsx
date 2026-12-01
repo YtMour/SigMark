@@ -56,8 +56,10 @@ export function WorkspaceNav({section,active,busy,lock}:{section:Section;active:
     </button>
     <nav id={navigationId} aria-label="工作区导航" className="rail-nav" data-expanded={expanded}>
       {(Object.keys(navigationGroups) as (keyof typeof navigationGroups)[]).map(group=><div className="rail-group" key={group}>
-        <p>{navigationGroups[group]}</p>
-        <ul>{workspaces.filter(item=>item.group===group).map(item=><li key={item.id}>
+        <p aria-hidden="true">{navigationGroups[group]}</p>
+        {/* 分组标题在紧凑导航里被 CSS 隐藏（display:none），读屏也跟着读不到分组。
+            这里给 ul 一个 aria-label，让「看证据 / 判真伪 / 做工具」这层结构对 AT 仍然存在。 */}
+        <ul aria-label={navigationGroups[group]}>{workspaces.filter(item=>item.group===group).map(item=><li key={item.id}>
           <a href={'#'+item.id} aria-current={primary===item.id?'page':undefined} onClick={()=>expand(false)}>
             <Icon name={item.icon}/><span>{item.label}</span>
           </a>

@@ -153,3 +153,53 @@ invalidateApi(prefix?: string);
 
 **未验证**：没有用真实浏览器点过这些页面。tsc、单测、构建产物、接口都验过，
 但「点开对抗攻防页、按导出、看文件落盘」这一步需要人打开控制台确认。
+
+---
+
+## 现代 Web 基线（可测量的那一版）
+
+`modern-web-guidance` 这类技能在本会话与 DSH 插件目录里都不存在（`list_bundles` / `list_plugins` 里没有），
+所以这一段不引用任何「最佳实践清单」，而是把能测的东西钉成测试。新增
+`test/a11y-contrast.test.mjs`（11 个用例，随 `npm test` 跑），它直接读 `console-design.css` 的 token 算 WCAG 对比度。
+
+### 一、补上的四条（都是真实缺陷）
+
+| 问题 | 之前 | 现在 |
+| --- | --- | --- |
+| `color-scheme` 未声明 | 原生滚动条、下拉箭头、日期选择器在深色面板上闪白 | `:root { color-scheme: dark }` |
+| `.skip-workspace` **完全没有样式** | 「跳到工作区内容」这条链接常驻页面顶部，鼠标用户也看得见，像 bug | 视觉隐藏 + `:focus-visible` 时滑入，带焦点环 |
+| 导航分组标题 `display:none` | 紧凑导航里分组标题对读屏也不存在 | `<ul aria-label="看证据">`，结构对 AT 保留；`<p aria-hidden="true">` 只作视觉装饰 |
+| 高对比模式 | 标签与描边被系统色替换后糊成一片 | `@media (forced-colors: active)` 下描边跟随 `currentColor`，错误态加粗描边 |
+
+顺带补的三条低成本改动：`accent-color`（复选框跟随强调色）、`scrollbar-gutter: stable`（表格撑长时页面不再横向抖）、
+`text-wrap: pretty`（中文长句在窄栏里少一个孤字）。
+
+### 二、对比度实测（AA 门槛 4.5:1）
+
+| 前景 / 背景 | 结果 |
+| --- | --- |
+| `--muted` / `--panel` | PASS |
+| `--muted` / `--canvas` | PASS |
+| `--mint` / `--panel` | PASS |
+| `--tone-ok-fg` / `--tone-ok-bg` | PASS |
+| `--tone-warn-fg` / `--tone-warn-bg` | PASS |
+| `--tone-error-fg` / `--tone-error-bg` | PASS |
+| `--tone-muted-fg` / `--tone-muted-bg` | PASS |
+| `--border` / `--panel`（≥1.3，描边只需可见） | PASS |
+
+这些都曾经是「人肉看着还行」的取值，现在改成「改坏了就红」。深色界面上最典型的退化就是
+次要文字被调淡——它不报错，只让人眯眼。
+
+### 三、验收
+
+| 项 | 结果 |
+| --- | --- |
+| `node --test test/a11y-contrast.test.mjs` | 11/11 |
+| `npm test` | **199 通过 / 0 失败**（188 旧 + 11 新） |
+| `npx tsc --noEmit` | 零错误 |
+| `npm run build` | ✓ 3.80s，`index` 190.66 kB / gzip 67.89 kB，`vendor` 222.24 kB / gzip 69.18 kB |
+| 产物检查 | 主 CSS 里含 `skip-workspace`、`color-scheme:dark`、`forced-colors` |
+| `e2e_check.py` | 35 PASS / 0 FAIL |
+
+**仍未验证**：没有真实浏览器里的视觉与键盘走查（Tab 顺序、跳转链接出现时机、高对比模式观感）。
+测试能证明 token 比例与规则存在，证明不了「看起来对不对」——这一步要人打开页面。

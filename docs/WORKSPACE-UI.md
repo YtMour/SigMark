@@ -69,3 +69,87 @@ node backend/web/qa/report-reader.cjs
 脚本拦截 API，仅使用本地响应夹具：65 份报告、跨页游标、126 项参数、旧协议及错误状态。检查浏览器前台真实布局、分类搜索、键盘展开、返回焦点与滚动偏差，不验证数据库写入。
 
 如需核对某份**现有归档**，在同一环境另设本地会话变量 `SIGMARK_QA_TOKEN`，执行 `node backend/web/qa/check-archived-fields.cjs <报告UUID> [更多UUID]`。第二个脚本仅 GET 指定后台，对每个归档字段校验页面的键、值、状态和来源；只打印数量，不保存或打印参数值。它不验证手机本地快照，也不重新上传。
+
+---
+
+## 本轮改动：任务分组、数据层与分包
+
+### 一、导航按任务分组
+
+原来 `workspaces` 分成 `collection / analysis / tools` 三组，但 `navigationGroups` 里**漏了 `analysis`**，
+于是那六页在导航里根本不渲染——不是样式问题，是数据问题。现在按「人打开控制台要干什么」重排：
+
+| 组 | 页面 |
+| --- | --- |
+| 看证据 | 报告档案、资产管理、硬件簇、硬件一致性 |
+| 判真伪 | 身份分布、指纹安全、对抗攻防、报告对比 |
+| 做工具 | 验收工作台、构建中心、应用下载、设置 |
+
+约束：**所有 `id` 一字未改**，因为 id 是 `#section` 路由契约；只改 label 与归属。
+`.rail-nav` 补了 `flex-wrap`：12 项三组在窄屏上会溢出，之前只有两位数时是碰巧没露出来。
+
+### 二、共享数据层 `api-cache.ts`
+
+```ts
+const {data, error, loading, refresh} = useApi<T>(path, {pollSeconds?: number; enabled?: boolean});
+invalidateApi(prefix?: string);
+```
+
+要这一层的原因不是「代码好看」，而是**每个页面各抄一遍 fetch + loading + error + 429 退避**：
+加一页就抄一遍，抄错了不会有任何报错，只会让两个页面在同一个接口上给出不一致的状态。具体做法：
+
+- 复用 `console.tsx` 的 `request` / `requestResponse`（GET 的 429 退避已经在那里），不另写一套退避。
+- 同 path 的并发请求合并（in-flight 去重），一页多组件拉同一接口只发一次。
+- 模块级缓存 TTL 15 秒；`refresh()` 绕过缓存；`invalidateApi(prefix)` 按前缀失效。
+- 轮询：卸载清定时器；`document.hidden` 时跳过这一轮（但**首次加载不跳**，否则后台标签页会永久空白）。
+- 错误不清已有数据：断网不该把算好的表擦成空白。
+- 代次计数：失效之后晚归的旧响应没有写缓存资格。
+
+目前只把「对抗攻防」页迁到这一层。其余页面按同一份配方逐页迁移，迁移一页删一页的旧样板。
+
+### 三、对抗攻防页的导出
+
+这一页的用途是「给人看、给下一轮当基线」，所以导出比再加新页面值钱：
+
+- **导出 S 看板（Markdown）**：八列 = 资产 / 报告 / 伪装报告数 / 身份数 / 核集数 / 最近S / 最差S / 均值S，
+  顶部带 fleet 汇总与口径（S = 一致/(一致+冲突)；未读与无参照不进分母；盲测集不计入平均）。
+- **导出台账（CSV）**：`ref,side,change,channelSeen,survivabilityBefore,survivabilityAfter,nextMove,createdAt`。
+  字段全部双引号包裹、内部双引号翻倍、CRLF 记录分隔、带 BOM 防 Excel 乱码 —— 台账里的 `change`
+  经常含逗号和换行，不做这层处理导出的表会错列。
+
+### 四、路由级分包
+
+`main.tsx` 里 7 个分析页改成 `React.lazy` + 按需 `import()`，渲染处统一 `Suspense`（占位是
+`role="status"` 的「正在加载页面…」，不是空白）；`vite.config.ts` 把 react / react-dom / scheduler 归到 `vendor`。
+`console.tsx`（构建 / 下载 / 设置）保持静态：本文件在模块层就要用它的 `request` 与错误文案，
+对同一模块再写 lazy 只多一次请求。
+
+实测（`npm run build`）：
+
+| 产物 | 体积 | gzip |
+| --- | --- | --- |
+| `vendor-*.js` | 222.24 kB | 69.18 kB |
+| `index-*.js`（外壳 + 静态页） | 190.62 kB | 67.90 kB |
+| `assets-*.js` | 58.38 kB | 17.95 kB |
+| `security-*.js` | 39.01 kB | 13.85 kB |
+| `lab-*.js` | 28.64 kB | 10.74 kB |
+| `device-clusters-*.js` | 22.68 kB | 7.25 kB |
+| `adversary-*.js` | 12.95 kB | 5.07 kB |
+| `consistency-*.js` | 9.86 kB | 3.52 kB |
+| `report-compare-*.js` | 6.67 kB | 2.92 kB |
+
+改之前是**单包 597 kB / gzip 192 kB**；现在首屏只拉 `index + vendor + 主 CSS`（约 413 kB / gzip 137 kB），
+没点过的页面不再付下载和解析成本。
+
+### 五、验收
+
+| 项 | 结果 |
+| --- | --- |
+| `npx tsc --noEmit` | 零错误 |
+| `npm test` | 188 通过 / 0 失败 |
+| `npm run build` | ✓ 2.31s，产物如上表 |
+| 首页 HTML | 490 字节，预载 `vendor`，**不预载** `adversary`（证明 lazy 生效） |
+| e2e / 安全 | `e2e_check.py` 35/35、`security_check.py` 32/32 |
+
+**未验证**：没有用真实浏览器点过这些页面。tsc、单测、构建产物、接口都验过，
+但「点开对抗攻防页、按导出、看文件落盘」这一步需要人打开控制台确认。

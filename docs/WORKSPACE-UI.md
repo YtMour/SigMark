@@ -222,7 +222,60 @@ invalidateApi(prefix?: string);
 修法：三个页面根元素补 workspace 类；.table-wrap 加
 overflow-x:auto; overscroll-behavior-inline:contain; max-inline-size:100%。
 
-守卫（	est/a11y-contrast.test.mjs，现在 15 个用例）：断言 .table-wrap 有 overflow-x: auto，
-并逐页断言三个页面根元素含 workspace 类——这两条坏掉时页面不会报错，只会难看。
+守卫（`test/a11y-contrast.test.mjs`，现在 15 个用例）：断言 `.table-wrap` 有 `overflow-x: auto`，
+并逐页断言三个页面根元素含 `workspace` 类——这两条坏掉时页面不会报错，只会难看。
 
 **未验证**：仍没有真实浏览器截图复核（本轮修复依据是 CSS 规则与类名，不是目视）。
+
+---
+
+## 切页体验：压缩、预取、骨架屏、视图过渡
+
+反馈是「切换页面时加载有点慢，或者不够丝滑」。把它拆成四个可独立验证的原因，逐个修：
+
+### 一、字节数：静态资源此前根本没压缩
+
+`headers` 中间件把包括静态资源在内的所有响应设成 `no-store`，且没有任何压缩层 ——
+Vite 报的 `gzip: 68 kB` 只是「压缩后会多大」，服务端**从来没压过**。
+
+现在 `compressStatic` 对 `/assets/*.js|.css`、`*.html` 与 `/` 做 gzip（图片不压，压了白烧 CPU），
+并在 200 时删掉未压缩的 `Content-Length`（留着会被浏览器按旧长度截断）、补 `Vary: Accept-Encoding`；
+304 与其它状态码不标 `Content-Encoding`。实测：
+
+| 资源 | 裸传 | gzip |
+| --- | --- | --- |
+| `index-*.js` | 192 541 B | **68 647 B** |
+| `vendor-*.js` | 222 244 B | **69 372 B** |
+| `index-*.css` | 58 673 B | **12 269 B** |
+| 首屏合计 | **473 458 B** | **150 288 B（省 68%）** |
+
+配合上一轮的 `immutable` 缓存：第一次 150 KB，之后 0。
+
+### 二、点击时才开始下载：`page-loader.ts` 预取
+
+新增 `preloadPage(section)` / `preloadIdle([...])`：导航链接 `onPointerEnter` / `onFocus` 时提前拉那一页的 chunk，
+首屏空闲后再预热「看过的概率最高」的几页（assets / security / clusters / consistency / adversary）。
+每页 chunk 6–58 KB（gzip 后 3–18 KB），LAN 上几乎无感，但把「点下去再等」变成「点下去就有」。
+
+只预热五页而不是全部：全预取等于取消分包，回到首屏 597 KB 的老路。
+
+### 三、内容到达时整页跳一下：骨架屏
+
+原来的 Suspense 占位是一行「正在加载页面…」，高度和真实页面差很多，内容一到整页下推 ——
+**跳动比慢更容易被感知成卡**。现在 `PageSkeleton` 按真实版式占位（标题条 + 四张指标卡 + 数据面板），
+内容替换时不产生位移；扫光动画在 `prefers-reduced-motion: reduce` 下关掉。
+
+### 四、硬切：视图过渡
+
+`section` 切换统一走 `applySection()`：支持 `document.startViewTransition` 且用户没关动效时，
+给一个 100–160 ms 的淡入 + 3px 上移；否则直接切。CSS 里 `::view-transition-*` 也包在
+`@media (prefers-reduced-motion: no-preference)` 内 —— 动效是装饰，不是功能。
+
+### 五、守卫
+
+`test/a11y-contrast.test.mjs` 扩到 **19 项**，新增：骨架屏样式与扫光关键帧存在、减少动效下关动画、
+视图过渡有 `no-preference` 守卫、`main.tsx` 仍用 `<PageSkeleton/>` 且接了 `preloadPage`/`preloadIdle`、
+`page-loader` 覆盖全部 7 个按需页面。Go 侧 `static_cache_test.go` 守卫缓存头与压缩分支
+（含「200 必须删 Content-Length」「304 不许标 gzip」「`identity` 客户端不许给压缩体」）。
+
+**未验证**：仍没有真实浏览器下的主观体感核对（切换动画、骨架屏高度是否贴合各页）。

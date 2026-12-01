@@ -84,15 +84,37 @@ Nested Loop (actual time=0.509..818.799 rows=11510 loops=1)
 而聚合键 `p->>'group'||'.'||(p->>'key')` 对每个元素都要重新 detoast 那个被压到 TOAST 的数组
 （58471 次 buffer hit）。**成本与参数个数成正比，而不是与报告数成正比**——所以报告库再小也慢。
 
-这不是「优化一下」的事，而是这个查询的形状问题。修法（尚未做）：
+这不是「优化一下」的事，而是这个查询的形状问题。**已修（见下），改法是三案里的第三种形态**：
+不改 schema，只把数组先物化。核心在于 `jsonb_array_elements` 在 `FROM` 里是 ValuePerCall SRF，
+每输出一个元素就重新求值实参表达式，所以同一份 TOAST body 被 detoast 了约 217 次；把
+`body->'parameters'` 放进必须显式 `MATERIALIZED` 的 CTE 之后，每份报告只 detoast 一次。
 
-1. 写入时把 `cpu.cpuParts / system.socModel / system.boardPlatform / cpu.hardware / system.board`
-   投影到一张小表或生成列，查询只走这五列。这是唯一能把成本压回 O(报告数) 的做法。
-2. 退一步：`jsonb_to_recordset` 一次展开后立刻只取需要的两个键，减少每元素的 `->>` 次数。
-3. 再退一步：给这个只读端点加短 TTL 缓存（它面向人看，不面向实时判定）。
+```sql
+WITH src AS MATERIALIZED (
+  SELECT id, asset_id, received_at, coalesce(body->'parameters','[]'::jsonb) AS params
+    FROM reports WHERE trashed_at IS NULL AND asset_id IS NOT NULL
+), folded AS (
+  SELECT id, ..., jsonb_object_agg(p->>'group'||'.'||(p->>'key'), p->>'value')
+         FILTER (WHERE p->>'group' IN ('system','cpu')) AS params
+    FROM src, LATERAL jsonb_array_elements(src.params) p GROUP BY ...
+)
+```
 
-现在**没有改**：它不影响正确性，而改判定数据路径的风险高于这 780ms 的收益。
-先记录、先量化，等真需要时按上面第 1 条做。
+实测（容器内 `EXPLAIN (ANALYZE, BUFFERS)`，交错 5 轮取中位）：
+
+| | Execution Time | shared hit | Function Scan |
+| --- | --- | --- | --- |
+| 旧 SQL | 851.0 ms | 58 315 | 17 ms/loop，11 510 行 |
+| 新 SQL | **25.8 ms** | **571** | 0.026 ms/loop |
+
+接口实测从 **793 ms → 23.1 ms**（中位，同一实例）。结果一致性用双向 `EXCEPT` 差集确认：
+两侧各 53 行、差集为空、md5 相同（`b25de307…`）。
+
+`MATERIALIZED` 不能省：PG12+ 默认会内联 CTE，一旦内联计划就退回旧形状，性能又掉回去（代码注释里写了这一条）。
+
+原本列的三条候选，现在只剩第一条仍有价值（把五个键在写入时投影到小表，能把成本压到真正的
+O(报告数) 并让更多端点共用）；它需要改写入路径，本轮的收益/风险比不划算，留作备份方案。
+
 
 ## 三、安全（security_check.py）
 

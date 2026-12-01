@@ -1,24 +1,31 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Archive, ArrowLeft, ArrowRight, Cpu, Download, Fingerprint, FlaskConical, GitCompareArrows, LockKeyhole, Menu, Settings2, ShieldCheck, Smartphone, SquareTerminal, Waves} from 'lucide-react';
 
+// 导航按「现在要干什么」排，不按「数据从哪来」排：
+//   看证据（收到的原始材料）→ 判真伪（对材料下结论）→ 做工具（维护采集与发布链路）。
+//   一个人的动作顺序本来就是这样，导航顺序跟他一致，就不用先背下 12 个页签各属于哪类。
+// 只动 label 与 group：id 是路由契约，改一个就会让旧书签和导出链接全部落到别的页。
 export const workspaces=[
-  {id:'reports',label:'报告档案',icon:'archive',group:'collection'},
-  {id:'assets',label:'资产管理',icon:'devices',group:'collection'},
-  {id:'clusters',label:'硬件簇',icon:'cpu',group:'collection'},
-  {id:'identity',label:'身份分布',icon:'identity',group:'analysis'},
-  {id:'security',label:'指纹安全',icon:'shield',group:'analysis'},
-  {id:'lab',label:'验收工作台',icon:'lab',group:'analysis'},
-  {id:'compare',label:'报告对比',icon:'compare',group:'analysis'},
-  {id:'consistency',label:'硬件一致性',icon:'consistency',group:'analysis'},
-  {id:'adversary',label:'对抗攻防',icon:'consistency',group:'analysis'},
-  {id:'builds',label:'构建中心',icon:'build',group:'tools'},
-  {id:'downloads',label:'应用下载',icon:'download',group:'tools'},
-  {id:'settings',label:'设置',icon:'settings',group:'tools'},
+  {id:'reports',label:'报告档案',icon:'archive',group:'evidence'},
+  {id:'assets',label:'资产管理',icon:'devices',group:'evidence'},
+  {id:'clusters',label:'硬件簇',icon:'cpu',group:'evidence'},
+  {id:'consistency',label:'硬件一致性',icon:'consistency',group:'evidence'},
+  {id:'identity',label:'身份分布',icon:'identity',group:'judge'},
+  {id:'security',label:'指纹安全',icon:'shield',group:'judge'},
+  {id:'adversary',label:'对抗攻防',icon:'consistency',group:'judge'},
+  {id:'compare',label:'报告对比',icon:'compare',group:'judge'},
+  {id:'lab',label:'验收工作台',icon:'lab',group:'tool'},
+  {id:'builds',label:'构建中心',icon:'build',group:'tool'},
+  {id:'downloads',label:'应用下载',icon:'download',group:'tool'},
+  {id:'settings',label:'设置',icon:'settings',group:'tool'},
 ] as const;
 export type Section=typeof workspaces[number]['id'];
+// 三组标题就是三个动词。键名保持短英文，因为它同时是导航渲染的分组键；
+// 以前这里只有 collection / tools 两个键，analysis 里的六页因此根本渲染不出来。
 const navigationGroups={
-  collection:'设备仓库',
-  tools:'发布与设置',
+  evidence:'看证据',
+  judge:'判真伪',
+  tool:'做工具',
 } as const;
 type IconName=typeof workspaces[number]['icon']|'lock'|'menu'|'arrow'|'back';
 const icons={archive:Archive,devices:Smartphone,cpu:Cpu,shield:ShieldCheck,identity:Fingerprint,lab:FlaskConical,compare:GitCompareArrows,consistency:Waves,

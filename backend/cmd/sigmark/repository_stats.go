@@ -48,13 +48,20 @@ const repositoryStatsSQL = `WITH scoped AS MATERIALIZED (
 	SELECT id FROM scoped WHERE ($8='' OR field_set=$8)
 ), field_sets AS (
 	SELECT DISTINCT field_set FROM scoped
+), params AS MATERIALIZED (
+	-- 先把数组取出来物化：jsonb_array_elements 在 FROM 里是 ValuePerCall SRF，每输出一个
+	-- 元素都会重新求值实参表达式，于是同一份被压进 TOAST 的 body 被 detoast 约 200 次/报告。
+	-- 这也是这个端点曾经 2.2 秒的原因（构建页面时才发现，仅次于当年 core-families 的形状问题）。
+	SELECT id,
+	       coalesce(CASE WHEN body->>'schemaVersion'='1' THEN body->'metrics' ELSE body->'parameters' END,'[]'::jsonb) AS docs,
+	       coalesce(body->>'schemaVersion','') AS schema
+	FROM samples JOIN reports USING(id)
 ), observed AS (
-	SELECT CASE WHEN r.body->>'schemaVersion'='1' THEN p->>'key' ELSE (p->>'group')||'.'||(p->>'key') END AS field,
-	       CASE WHEN r.body->>'schemaVersion'='1' THEN 'LEGACY' ELSE p->>'status' END AS state,
-	       CASE WHEN r.body->>'schemaVersion'='1' THEN NULL ELSE p->>'reason' END AS reason,
+	SELECT CASE WHEN params.schema='1' THEN p->>'key' ELSE (p->>'group')||'.'||(p->>'key') END AS field,
+	       CASE WHEN params.schema='1' THEN 'LEGACY' ELSE p->>'status' END AS state,
+	       CASE WHEN params.schema='1' THEN NULL ELSE p->>'reason' END AS reason,
 	       p->>'label' AS label
-	FROM samples JOIN reports r USING(id)
-	CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN r.body->>'schemaVersion'='1' THEN r.body->'metrics' ELSE r.body->'parameters' END) p
+	FROM params CROSS JOIN LATERAL jsonb_array_elements(params.docs) p
 ), tall AS (
 	SELECT field,state,reason,max(label) AS label,count(*) AS n FROM observed GROUP BY field,state,reason
 ), by_field AS (

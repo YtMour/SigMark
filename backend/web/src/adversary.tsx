@@ -166,7 +166,7 @@ export function AdversaryPage(){
   // 刷新让自己立刻看到新行。少任何一步，刚记的一笔要么看不见，要么过一会儿又被旧缓存盖回去。
   const invalidateAndRefresh=async()=>{invalidateApi(LEDGER);refreshAll();};
 
-  return <div className="adversary-workspace">
+  return <div className="workspace adversary-workspace">
     <PageHead section="adversary"
       title="这一轮伪装，还剩几条通道在说同一个谎"
       description="S = 一致通道 /（一致 + 冲突）。未读与无参照不进分母，单列为缺口；盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。">

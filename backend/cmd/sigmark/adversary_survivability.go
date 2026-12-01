@@ -615,6 +615,10 @@ func (s server) adversarySurvivability(w http.ResponseWriter, r *http.Request) {
 		blind = map[string]bool{}
 	}
 	rows, fleet := surviveAggregate(captures, blind)
+	// 顺手记一笔当天的快照（adversary_history.go）：没有历史，这块看板只能回答「现在是多少」，
+	// 回答不了红蓝双方真正要决定的那个问题——这一轮比上一轮好还是差。
+	// 写失败只记日志、绝不改动下面这行：指标是给人看的，不该因为写历史失败而消失。
+	s.recordAdversarySnapshot(ctx, fleet)
 	send(w, 200, map[string]any{
 		"schema": "sigmark-adversary-survivability/1",
 		"fleet":  fleet,
@@ -624,6 +628,7 @@ func (s server) adversarySurvivability(w http.ResponseWriter, r *http.Request) {
 
 func (s server) mountAdversaryRoutes(r chi.Router) {
 	r.Get("/adversary/survivability", s.adversarySurvivability)
+	r.Get("/adversary/history", s.adversaryHistory)
 	r.Get("/adversary/moves", s.adversaryMoves)
 	r.Post("/adversary/moves", s.appendAdversaryMove)
 	r.Get("/adversary/blind-set", s.adversaryBlindSet)

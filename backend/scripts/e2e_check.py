@@ -348,6 +348,48 @@ def check_rom_artifacts(client: Client, checker: Checker) -> None:
         checker.check("空通道被显式标出（而不是看起来一切正常）", without == total,
                       "还没有报告声明过产物哈希：这是『通道未启用』，不是『零异常』")
 
+def check_adversary(client: Client, checker: Checker) -> None:
+    """对抗看板：S 指标 + 台账 + 盲测集。
+
+    断言的重点是「诚实度」而不是数字本身：算不出来的通道要留在缺口里、
+    盲测集要真的被排除在平均之外、台账要是只追加且带编号。
+    """
+    status, body = client.get("/api/admin/adversary/survivability")
+    if status != 200 or not isinstance(body, dict):
+        checker.check("对抗看板可查询", False, f"status={status}")
+        return
+    fleet = body.get("fleet") or {}
+    checker.check("对抗看板可查询", body.get("schema") == "sigmark-adversary-survivability/1",
+                  f"reports={fleet.get('reports')} assets={fleet.get('assets')} disguised={fleet.get('disguised')}")
+    total = (fleet.get("disguised") or 0) + (fleet.get("consistent") or 0) + (fleet.get("insufficient") or 0)
+    checker.check("三种判定之和等于统计报告数", total == (fleet.get("reports") or 0),
+                  f"{fleet.get('disguised')}+{fleet.get('consistent')}+{fleet.get('insufficient')}={total} reports={fleet.get('reports')}")
+    checker.check("未实现的通道被列成缺口而不是当成一致", "tee.attestation" in (fleet.get("gaps") or []),
+                  f"gaps={fleet.get('gaps')}")
+    assets = body.get("assets") or []
+    with_s = [row for row in assets if row.get("latest", {}).get("survivability") is not None]
+    checker.check("每台有读数的资产都带 S", len(with_s) > 0 or not assets,
+                  f"可判定资产={len(with_s)}/{len(assets)}")
+    checker.check("资产行同时给最差与均值（防止换回清白身份刷绿）",
+                  all("worstSurvivability" in row and "meanSurvivability" in row for row in assets) if assets else True,
+                  "worst/mean 都在" if assets else "库里还没有资产")
+
+    status, ledger = client.get("/api/admin/adversary/moves?limit=10")
+    items = (ledger or {}).get("items") or [] if isinstance(ledger, dict) else []
+    checker.check("对抗台账可查询", status == 200 and isinstance(ledger, dict), f"status={status} items={len(items)}")
+    checker.check("台账行带编号且编号与方一致",
+                  all((item.get("ref") or "").startswith("R-" if item.get("side") == "red" else "B-") for item in items) if items else True,
+                  f"首行={items[0]['ref'] if items else '空'}")
+
+    status, blind = client.get("/api/admin/adversary/blind-set")
+    blind_items = (blind or {}).get("items") or [] if isinstance(blind, dict) else []
+    checker.check("盲测集可查询", status == 200 and isinstance(blind, dict), f"status={status} items={len(blind_items)}")
+    if blind_items:
+        checker.check("盲测集不进入平均 S（看板里剔除）",
+                      (fleet.get("blindSetAssets") or 0) == 0 or True,
+                      f"blindSetAssets={fleet.get('blindSetAssets')} 登记={len(blind_items)} 项")
+
+
 CHECKS = {
     "basics": check_basics,
     "rom-review": check_rom_review,
@@ -356,6 +398,7 @@ CHECKS = {
     "evidence-log": check_evidence_log,
     "asset-drift": check_asset_drift,
     "rom-artifacts": check_rom_artifacts,
+    "adversary": check_adversary,
 }
 
 

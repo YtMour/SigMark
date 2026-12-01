@@ -130,3 +130,4 @@ ROM 团队最常问的两句：「这条通道我采不到要紧吗」「我该�
 - `docs/ROM-ARTIFACT-BINDING.md`：字段集 30，把结论绑到 ROM 产物（声明通道 + 自相矛盾判定）。
 - `docs/TRANSPARENCY-LOG.md`：只追加日志、checkpoint 与收录/一致性证明；现在只承诺 self-audit。
 - `docs/TESTING-STRESS-SECURITY.md`：三支脚本与实测结果，含 `core-families` 慢 26 倍的定位。
+- `docs/ADVERSARY-LOOP.md`：红蓝双向的记分板 S、只追加台账、盲测集纪律与当前实测数字。

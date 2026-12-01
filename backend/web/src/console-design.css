@@ -369,3 +369,73 @@
     border-width: 2px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   切页体验：骨架屏 + 视图过渡
+
+   三件事共同决定「丝滑」：
+     1. 骨架屏占住版式，内容到达时不产生位移（跳动比慢更容易被感知成卡）；
+     2. 预取（page-loader.ts）让点击时 chunk 通常已在内存里；
+     3. 视图过渡给跨页一个短促的淡入，而不是硬切。
+   所有动画都在 prefers-reduced-motion: reduce 下关掉——动效是可选装饰，不是功能。
+   --------------------------------------------------------------------------- */
+
+.page-skeleton { gap: var(--space-stack); }
+.page-skeleton-label { margin: 0; font-size: .85rem; }
+.skeleton-line {
+  display: block;
+  block-size: .85rem;
+  border-radius: .35rem;
+  background: linear-gradient(100deg, #1b2b30 30%, #24383d 50%, #1b2b30 70%);
+  background-size: 240% 100%;
+  animation: skeleton-sweep 1.15s ease-in-out infinite;
+}
+.skeleton-line-sm { inline-size: 40%; }
+.skeleton-line-lg { block-size: 1.9rem; inline-size: 62%; margin-block-start: .5rem; }
+.skeleton-heading {
+  display: grid;
+  gap: .35rem;
+  padding: clamp(1rem, 2vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.skeleton-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skeleton-metrics li {
+  display: grid;
+  gap: .4rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.skeleton-panel {
+  display: grid;
+  gap: .65rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+@keyframes skeleton-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -60% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line { animation: none; background: #1d2f34; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) { animation: sv-out .1s ease-out both; }
+  ::view-transition-new(root) { animation: sv-in .16s ease-out both; }
+}
+@keyframes sv-out { to { opacity: 0; } }
+@keyframes sv-in { from { opacity: 0; transform: translateY(3px); } }

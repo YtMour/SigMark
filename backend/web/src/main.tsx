@@ -16,6 +16,8 @@ import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
 import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, pageRangeText, type Report, type Page, type CoverageGroup } from './reports';
 import {EmptyState,PageHead,WorkspaceNav,workspaces,type Section} from './workspace-ui';
+import {PageSkeleton} from './workspace-ui';
+import {preloadIdle,preloadPage} from './page-loader';
 import './style.css';
 import './workspace-ui.css';
 import './report-reader.css';
@@ -41,6 +43,9 @@ function readSection(): Section {
 
 function App(){
   const [section,setSection]=useState(readSection);
+  // 空闲时预取「看过的概率最高」的几页：这些 chunk 各 6–58 KB（gzip 后 3–18 KB），
+  // 在 LAN 上几乎无感，但能把「点下去再等」换成「点下去就有」。
+  useEffect(()=>{ preloadIdle(['assets','security','clusters','consistency','adversary']); },[]);
   const [session,setSession]=useState<'checking'|'guest'|'active'|'unavailable'>('checking');
   const [attempt,recheck]=useState(0);
   const [input,setInput]=useState('');
@@ -56,7 +61,15 @@ function App(){
     content.current?.focus({preventScroll:true});
   },[section]);
   useEffect(()=>{
-    const route=()=>setSection(readSection());
+    // 切页统一走这里：支持的浏览器给它一个 100–160ms 的淡入，而不是硬切；
+  // 关闭减少动效的用户直接切（动效是装饰，不是功能）。
+  const applySection=(next:Section)=>{
+    const view=document as Document & {startViewTransition?:(cb:()=>void)=>{finished:Promise<void>}};
+    const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if(view.startViewTransition&&!reduce) view.startViewTransition(()=>setSection(next));
+    else setSection(next);
+  };
+  const route=()=>applySection(readSection());
     const expired=()=>{setSession('guest');setError('会话已过期，请重新输入管理员令牌。');};
     window.addEventListener('hashchange',route);
     window.addEventListener('sigmark:session-expired',expired);
@@ -87,12 +100,12 @@ function App(){
   }
   return <div className="console-shell">
     <a className="skip-workspace" href="#workspace-content" onClick={event=>{event.preventDefault();content.current?.focus();}}>跳到工作区内容</a>
-    <WorkspaceNav section={section} active={session==='active'} busy={busy} lock={()=>void lock()}/>
+    <WorkspaceNav section={section} active={session==='active'} busy={busy} lock={()=>void lock()} onIntent={preloadPage}/>
     <div className="workspace-content" id="workspace-content" ref={content} tabIndex={-1}>
     {session==='active'&&error&&<p className="workspace error" role="alert">{error}</p>}
     {/* 第一次进某个 section 要等那一段代码下载完；占位写成「正在加载页面…」而不是留白，
         因为空白会被读成「这页本来就没内容」，比慢半拍更误导。 */}
-    <Suspense fallback={<div className="empty" role="status">正在加载页面…</div>}>
+    <Suspense fallback={<PageSkeleton/>}>
     {section==='downloads'?<Downloads/>:session==='active'?
       section==='settings'?<SettingsPage/>:section==='builds'?<BuildPage/>:
         section==='assets'?<AssetsWorkspace/>:section==='security'?<SecurityPage/>:section==='lab'?<LabPage/>:

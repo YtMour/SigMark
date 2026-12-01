@@ -2,6 +2,22 @@
 
 更新于 **2026-11-25（Asia/Shanghai）**。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
+> **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
+> **字段集 30**（`latestFieldSet=30`、词典 `sigmark-lan-fields/21`、**241 个静态键**、
+> `maxFieldsFor(30)=265`、`/readyz` 报 `fieldSet=30`），App 源码侧 `LanFieldSetVersion=30`。
+> 差五轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
+> 30（`system.romArtifactSha256`）。**下文所有 25 / 235 / 259 的数字都已过期**，别照抄。
+>
+> v2.0 五条路线已全部落地（服务端安装键冲突检测与资产拆分预演、MCP server、透明日志
+> `local` 档、App 安装键绑定设备盐、ROM 产物哈希绑定），细节见
+> [ROM 产物哈希绑定](ROM-ARTIFACT-BINDING.md)、[透明日志](TRANSPARENCY-LOG.md)、
+> [测试·压力·安全](TESTING-STRESS-SECURITY.md)、[接口契约](LAN-PILOT.md#v20-新增只读接口)。
+> 三支脚本当前实测：`e2e_check.py` 26/26、`security_check.py` 32/32、`load_test.py` 全部判定通过。
+>
+> **仍未验证的部分（不要当成已做）**：字段集 30 的 APK 没在真机上跑过（只有 JVM 用例）；
+> 安装键盐绑定与 ROM 产物注入都还没上过手机；透明日志的「删除 nonce」演练没做；
+> `/api/admin/core-families` 约 780 ms（同类接口 30–60 ms），根因已定位未修。
+
 ## 现在交付到哪里
 
 | 层 | 当前状态 | 以什么为准 |

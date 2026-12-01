@@ -72,15 +72,22 @@ class Client:
         if headers:
             merged.update(headers)
         request = urllib.request.Request(self.base + path, data=data, headers=merged, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read()
-                return response.status, decode(raw, response.headers.get("Content-Type", ""))
-        except urllib.error.HTTPError as error:
-            raw = error.read()
-            return error.code, decode(raw, error.headers.get("Content-Type", "") if error.headers else "")
-        except urllib.error.URLError as error:
-            return 0, {"error": "unreachable", "detail": str(error.reason)}
+        # 管理端限流是 6 rps / 突发 20。这一支脚本一次要打几十个请求，不做退避就会把
+        # 「盲测集可查询」这类检查打成 429 —— 而那看起来像功能坏了，其实是脚本自己打自己。
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    raw = response.read()
+                    return response.status, decode(raw, response.headers.get("Content-Type", ""))
+            except urllib.error.HTTPError as error:
+                raw = error.read()
+                if error.code == 429 and attempt < 3:
+                    time.sleep(0.35 * (attempt + 1))
+                    continue
+                return error.code, decode(raw, error.headers.get("Content-Type", "") if error.headers else "")
+            except urllib.error.URLError as error:
+                return 0, {"error": "unreachable", "detail": str(error.reason)}
+        return 0, {"error": "unreachable", "detail": "retries exhausted"}
 
     def get(self, path: str, **kwargs: Any) -> tuple[int, Any]:
         return self.request("GET", path, **kwargs)

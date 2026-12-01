@@ -21,7 +21,11 @@
 >
 > **仍未验证的部分（不要当成已做）**：字段集 30 的 APK 没在真机上跑过（只有 JVM 用例）；
 > 安装键盐绑定与 ROM 产物注入都还没上过手机；透明日志的「删除 nonce」演练没做；
-> `/api/admin/core-families` 约 780 ms（同类接口 30–60 ms），根因已定位未修。
+> 控制台新页面与导出按钮没有在真实浏览器里点过（只有 tsc、单测、构建产物与接口验证）。
+>
+> 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
+> 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、
+> 共享数据层 `api-cache.ts`。详见 [控制台页面](WORKSPACE-UI.md)、[测试·压力·安全](TESTING-STRESS-SECURITY.md)。
 
 ## 现在交付到哪里
 

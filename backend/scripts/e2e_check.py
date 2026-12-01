@@ -388,6 +388,16 @@ def check_adversary(client: Client, checker: Checker) -> None:
                   all((item.get("ref") or "").startswith("R-" if item.get("side") == "red" else "B-") for item in items) if items else True,
                   f"首行={items[0]['ref'] if items else '空'}")
 
+    status, history = client.get("/api/admin/adversary/history?days=30")
+    items = (history or {}).get("items") if isinstance(history, dict) else None
+    checker.check("对抗趋势可查询", status == 200 and isinstance(items, list),
+                  f"status={status} items={len(items or [])}")
+    if items:
+        days = [row.get("day") for row in items]
+        checker.check("趋势按天升序，且首行没有方向（没有上一轮就不编结论）",
+                      days == sorted(days) and (items[0].get("direction") or "") == "",
+                      f"首行 {items[0].get('day')} direction={items[0].get('direction')!r}")
+
     status, blind = client.get("/api/admin/adversary/blind-set")
     blind_items = (blind or {}).get("items") or [] if isinstance(blind, dict) else []
     checker.check("盲测集可查询", status == 200 and isinstance(blind, dict), f"status={status} items={len(blind_items)}")

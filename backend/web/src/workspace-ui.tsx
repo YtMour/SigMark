@@ -1,4 +1,4 @@
-﻿import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Archive, ArrowLeft, ArrowRight, Cpu, Download, Fingerprint, FlaskConical, GitCompareArrows, LockKeyhole, Menu, Settings2, ShieldCheck, Smartphone, SquareTerminal, Waves} from 'lucide-react';
 
 export const workspaces=[
@@ -10,6 +10,7 @@ export const workspaces=[
   {id:'lab',label:'验收工作台',icon:'lab',group:'analysis'},
   {id:'compare',label:'报告对比',icon:'compare',group:'analysis'},
   {id:'consistency',label:'硬件一致性',icon:'consistency',group:'analysis'},
+  {id:'adversary',label:'对抗攻防',icon:'consistency',group:'analysis'},
   {id:'builds',label:'构建中心',icon:'build',group:'tools'},
   {id:'downloads',label:'应用下载',icon:'download',group:'tools'},
   {id:'settings',label:'设置',icon:'settings',group:'tools'},

@@ -84,3 +84,23 @@ test('跳到内容链接有样式，且不是在页面顶部常驻可见', () =>
   assert.match(css, /\.skip-workspace/, '跳转链接缺少样式，会以普通链接形式常驻页面顶部');
   assert.match(css, /\.skip-workspace:focus/, '跳转链接缺少聚焦样式，键盘用户看不到它');
 });
+
+// 布局回归：这三个页面曾经紧贴视口边缘、宽表把整页顶出横向滚动条。
+// 根因是页面根元素没带 .workspace（padding + grid 间隙都由它提供），
+// 以及 .table-wrap 没有 overflow 容器。两条一起坏，观感就是「卡片被切掉一截」。
+test('宽表有横向滚动容器，不会把整页顶宽', () => {
+  const block = /\.console-shell \.table-wrap \{[^}]*\}/.exec(css);
+  assert.ok(block, '.table-wrap 规则丢失');
+  assert.match(block[0], /overflow-x:\s*auto/, '.table-wrap 缺少 overflow-x: auto，宽表会把整页顶出视口');
+});
+
+for (const page of ['consistency.tsx', 'adversary.tsx', 'report-compare.tsx']) {
+  test(`${page} 的根元素带上 workspace（否则页面内容会紧贴边缘）`, () => {
+    const source = readFileSync(fileURLToPath(new URL('../src/' + page, import.meta.url)), 'utf8');
+    assert.match(
+      source,
+      /className="workspace[ "]/,
+      page + ' 的根元素没有 workspace 类：内边距会丢，页面内容紧贴视口边缘',
+    );
+  });
+}

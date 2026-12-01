@@ -107,7 +107,15 @@
 .chip.active { background: #1c3734; border-color: #3a615b; box-shadow: var(--elev-1); }
 
 /* 表格密度与可读性：宽表必须能横向滚动且表头跟随，否则「读法」一列会被挤到屏幕外。 */
-.console-shell .table-wrap { border-block-start: 1px solid var(--border); }
+/* 宽表不该把页面顶宽：没有 overflow 容器时，8 列的通道表会把整页推出视口右缘，
+   表现为「卡片被切掉一截、页面能横向拖动」——这是 three 个新页面最初紧贴边缘的直接原因之一。
+   overscroll-behavior-inline 防止滚到尽头继续带动页面横向滑动。 */
+.console-shell .table-wrap {
+  border-block-start: 1px solid var(--border);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  max-inline-size: 100%;
+}
 .console-shell .table-wrap table { inline-size: 100%; border-collapse: collapse; }
 .console-shell .table-wrap th {
   position: sticky;

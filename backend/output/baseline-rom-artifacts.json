@@ -1,0 +1,1 @@
+{"artifacts":0,"conflicts":0,"field":"system.romArtifactSha256","items":[],"note":"romArtifactSha256 是声明值，不是 App 读到的。它能绑住「结论属于哪份产物」，也能抓「同一份产物报出不同 buildId」这种自相矛盾，但它证明不了采集者真的用了那份产物。","reportsTotal":11,"reportsWithArtifact":0,"reportsWithout":11,"schema":"sigmark-rom-artifacts/1"}

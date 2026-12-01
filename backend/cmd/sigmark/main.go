@@ -111,6 +111,25 @@ func fail(w http.ResponseWriter, code int, key string) {
 	send(w, code, map[string]string{"error": key})
 }
 
+// staticCache 给前端产物加缓存策略。
+//
+// 之前所有响应（包括静态资源）都被 headers 中间件设成 no-store：于是每次刷新页面都要
+// 重新下载 vendor(222 KB) + index(190 KB) + 各页 chunk，这些文件名里本来就带内容哈希，
+// 却一次都不许缓存。这是首屏最贵的一笔开销，而且和第二轮分包的目标正好相反。
+//
+//   - /assets/* ：文件名带哈希，可以 immutable 缓存一年；
+//   - 其它（index.html、图标等）：每次校验（no-cache），否则升级后用户拿不到新外壳。
+func staticCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -212,7 +231,7 @@ func (s server) routes() http.Handler {
 		})
 	})
 	web, _ := fs.Sub(assets, "web")
-	r.Handle("/*", http.FileServer(http.FS(web)))
+	r.Handle("/*", staticCache(http.FileServer(http.FS(web))))
 	return r
 }
 

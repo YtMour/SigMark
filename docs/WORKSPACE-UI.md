@@ -203,3 +203,26 @@ invalidateApi(prefix?: string);
 
 **仍未验证**：没有真实浏览器里的视觉与键盘走查（Tab 顺序、跳转链接出现时机、高对比模式观感）。
 测试能证明 token 比例与规则存在，证明不了「看起来对不对」——这一步要人打开页面。
+
+---
+
+## 布局修复：三个新页面紧贴视口
+
+用户截图反馈：硬件一致性 / 对抗攻防 / 报告对比三页内容紧贴视口边缘、右侧被切掉一截。
+
+根因有两条，都是「新页面没继承老页面的容器约定」：
+
+1. **页面根元素缺 .workspace**。内边距与栅格间隙全部来自 style.css 的
+   .workspace{padding:clamp(10px,1.5vw,26px);display:grid;gap:12px}，而这几个页面
+   直接把根元素写成 .consistency-workspace / .adversary-workspace / <section class=panel>，
+   于是 padding 为 0。
+2. **.table-wrap 没有 overflow 容器**。通道表有 6–8 列，宽度超过视口后把整页顶宽，
+   表现为「卡片伸到屏幕外 + 页面能横向拖动」。
+
+修法：三个页面根元素补 workspace 类；.table-wrap 加
+overflow-x:auto; overscroll-behavior-inline:contain; max-inline-size:100%。
+
+守卫（	est/a11y-contrast.test.mjs，现在 15 个用例）：断言 .table-wrap 有 overflow-x: auto，
+并逐页断言三个页面根元素含 workspace 类——这两条坏掉时页面不会报错，只会难看。
+
+**未验证**：仍没有真实浏览器截图复核（本轮修复依据是 CSS 规则与类名，不是目视）。

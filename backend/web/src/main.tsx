@@ -1,4 +1,4 @@
-﻿import { StrictMode, useEffect, useRef, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { diffParameters, type Parameter } from './compare';
 import { BuildPage, Downloads, SettingsPage, request, RequestError, errorMessage as message } from './console';
@@ -18,6 +18,7 @@ import {LabPage} from './lab';
 import {DeviceClustersPage} from './device-clusters';
 import {ReportComparePage} from './report-compare';
 import {ConsistencyPage} from './consistency';
+import {AdversaryPage} from './adversary';
 import {ReportFlow} from './report-flow';
 import {listPages,openFromList,navigateReader,returnFromReader,returnLabel,useRestoreList} from './reader-history';
 import { caption, date, shortDate, groups, saveJson, hiddenReportsNotice, pageRangeText, type Report, type Page, type CoverageGroup } from './reports';
@@ -86,7 +87,7 @@ function App(){
     {section==='downloads'?<Downloads/>:session==='active'?
       section==='settings'?<SettingsPage/>:section==='builds'?<BuildPage/>:
         section==='assets'?<AssetsWorkspace/>:section==='security'?<SecurityPage/>:section==='lab'?<LabPage/>:
-        section==='clusters'?<DeviceClustersPage/>:section==='compare'?<ReportComparePage/>:section==='consistency'?<ConsistencyPage/>:<Archive/>:
+        section==='clusters'?<DeviceClustersPage/>:section==='compare'?<ReportComparePage/>:section==='consistency'?<ConsistencyPage/>:section==='adversary'?<AdversaryPage/>:<Archive/>:
       <main className="workspace"><PageHead section={section} description="通过管理员令牌访问内网工作台。"/><section className="login"><h2>管理员登录</h2>
       {session==='checking'?<p className="muted" role="status">正在检查登录状态…</p>:
         session==='unavailable'?<>

@@ -18,6 +18,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.sigmark.app.model.DeviceInfoItem
 import com.sigmark.app.model.DeviceSection
+import com.sigmark.app.lan.RomArtifact
 import com.sigmark.app.model.DeviceSnapshot
 import com.sigmark.app.model.ReadReason
 import com.sigmark.app.model.ValueStatus
@@ -189,6 +190,22 @@ private object SystemCollector : DeviceCollector {
             .map { property -> { SafeReader.property(property) } }.toTypedArray())
         observation("romHint", "ROM 版本线索", if (hint.value != null)
             hint.copy(detail = "厂商属性，仅反映当前应用读取结果。") else hint)
+        // ROM 产物哈希：声明值，不是读取值。source 里直接写「declared」，因为这一行最容易
+        // 被后来的人误读成「App 读到了 ROM 包的哈希」——那在 Android 上根本不可能。
+        val artifact = RomArtifact.declare(RomArtifact.injection())
+        observation("romArtifactSha256", "ROM 产物 SHA-256", ReadResult(
+            artifact.value,
+            if (artifact.value != null) ValueStatus.AVAILABLE else ValueStatus.UNAVAILABLE,
+            "declared:build-pipeline",
+            detail = when (artifact.reason) {
+                "INVALID_VALUE" -> "构建期注入的 SIGMARK_ROM_ARTIFACT_SHA256 不是 64 位小写十六进制，已按无效值上报。"
+                else -> "构建时未注入 SIGMARK_ROM_ARTIFACT_SHA256；App 不读取 ROM 包本身，所以这里没有可报的值。"
+            },
+            reason = when (artifact.reason) {
+                "INVALID_VALUE" -> ReadReason.INVALID_VALUE
+                else -> ReadReason.OPTIONAL_UNSET
+            },
+        ))
     }
 }
 

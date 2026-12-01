@@ -267,7 +267,7 @@ function FamiliesPanel(){
 }
 
 export function ConsistencyPage(){
-  return <div className="consistency-workspace">
+  return <div className="workspace consistency-workspace">
     <header className="workspace-heading">
       <div className="heading-copy">
         <p className="eyebrow">分析 · 硬件一致性</p>

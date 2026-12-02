@@ -11,3 +11,12 @@
 7. 最终汇报区分已验证与未验证，给出 APK 路径、测试结果和剩余限制；Git 推送留给用户手动执行。
 8. 修改 LAN 采集字段同时检查 Android 投影和 Go 白名单，按 `group + key` 定位。不要推断旧版报告未保存的值。查询使用 [内网试验手册](docs/LAN-PILOT.md) 的分页和详情接口；验证用独立合成批次，不混入真实报告。
 9. 报告库默认长期保留。保留原 PostgreSQL 卷；在合成批次验证分页、搜索和对比后只清理该批次。勿把 JSON 下载当成完整数据库备份。
+10. **改了 App 就必须发布到构建中心**，否则其他设备永远收不到更新。App 内「检查更新」只读 `GET /api/downloads/current`，那是构建中心的已发布产物，不是本地 `app/build/` 里的 APK。发布命令：
+
+    ```
+    cd backend
+    python -B scripts/build_worker.py import-apk <apk 绝对路径> --origin http://<LAN_BIND>:<LAN_PORT> --name "<版本> <一句话>" --publish
+    ```
+
+    发布后用 `GET /api/downloads/current` 核对 `version` / `versionCode` / `sha256` 三项；只核对前两项不够，sha256 对不上说明发布的不是刚构建的那个包。覆盖安装要求签名一致（debug keystore 的证书 SHA-256 应与 `signerSha256` 相同），不一致时不能 `adb install -r`，只能卸载重装——那会清掉本机样本，先问用户。
+11. **投影层与协议层的上限必须对齐**。Go 侧放宽了某个字段的长度（例如 `attestationChain` 12288），Android 的 `lanFieldValue` 仍会按统一上限截断；截断后的半截二进制会被上游判成「伪造」，比字段空着更糟。加长字段时两边一起改，并用单元测试钉住（`LanFieldLimitTest`）。

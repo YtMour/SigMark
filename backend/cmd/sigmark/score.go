@@ -698,6 +698,9 @@ func attestationEvidence(parameters []Parameter) AttestationEvidence {
 				chain, haveChain = *p.Value, true
 			}
 		case p.Group+"."+p.Key == attestationChallengeParameter:
+			// 挑战值只做「记录」，真正的消费校验在 submit 里做（那里有 db 与 ctx）。
+			// 这里保留读取，是因为离线校验（evidence-verify / romcheck）没有 db，
+			// 仍然需要把挑战值带进验签，只是无法判断它是否服务端下发。
 			if p.Status != "AVAILABLE" {
 				refused = true
 				continue

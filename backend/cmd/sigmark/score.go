@@ -733,7 +733,22 @@ func attestationEvidence(parameters []Parameter) AttestationEvidence {
 	// useful for the conflict cross-check, never counted as verified.
 	evidence.ClaimedBootState = summaryBootState(summary)
 
-	if !haveChain || !AttestationChainSubmitted([]byte(chain)) {
+	// 线上格式是 base64 的单行字符串（字段值不能含换行），而验证器要的是 DER 字节。
+	// 解码失败时**不要**退回原文去验：那会把一段乱码当成"链"喂进解析器，
+	// 得到一个 PARSE_FAILED，看起来像"链是假的"。宁可显式说"这段值不是链"。
+	var chainBytes []byte
+	if haveChain {
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(chain))
+		if err != nil {
+			evidence.State = AttestationStateRejected
+			evidence.Reason = AttestationReasonParseFailed
+			evidence.Detail = "attestationChain 不是合法 base64，无法当作证书链验签。"
+			return evidence
+		}
+		chainBytes = decoded
+	}
+
+	if !haveChain || !AttestationChainSubmitted(chainBytes) {
 		// No material to verify. Say so plainly rather than inferring a tier from a
 		// sentence the device authored.
 		evidence.Detail = "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。"
@@ -758,7 +773,7 @@ func attestationEvidence(parameters []Parameter) AttestationEvidence {
 		}
 		expectedChallenge = decoded
 	}
-	result := VerifyAttestationChain([]byte(chain), AttestationOptions{
+	result := VerifyAttestationChain(chainBytes, AttestationOptions{
 		ExpectedChallenge: expectedChallenge,
 	})
 	evidence.RootKind = result.RootKind

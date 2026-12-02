@@ -39,6 +39,64 @@ S = 一致的通道数 / (一致 + 冲突)
 如果实测核集**正面命中**另一颗已登记芯片，那就是「声明不是它」的硬矛盾，照判冲突。
 否则红方只要声明一颗表外芯片，就能把核集通道关掉。标签（`Tensor`）会按登记名反查回 id。
 
+## 一点五、TEE 通道：从「没做」改成「这次没带链」
+
+这一条在本轮被修正过一次，值得写下来，因为**错误的失败形态**比没做更危险。
+
+原来记分板上写着：
+
+```
+tee.attestation | TEE 硬件证明 | tee | missing | 尚未实现：KeyMint 对 Build 指纹与 boot state 的签名值没有采集
+```
+
+这是错的。`score.go` 里 `attestationEvidence` 早就在跑，`VerifyAttestationChain` 也在，
+证书链、信任根、安全级别、boot state 都能判。写成 `missing` 等于：
+
+- 把「这份采集没带链」说成「我们没实现」；
+- 让一条**本来能触发、也确实会触发**的判定永远不参与 S ——
+  「一条不会响的警报，和一个没装的警报长得一样」。
+
+现在这条通道直接取 `attestationEvidence` 的结果：
+
+| attestation 状态 | 记分板 | 含义 |
+| --- | --- | --- |
+| `Verified` | `agree` | 链验过、信任根是 Google 硬件、challenge 对得上 |
+| `Rejected` | `conflict` | 验过，但链是错的（谁改的不需要知道） |
+| `Unbound` | `conflict` | 链自洽，但不属于这一次采集 —— 搬别人的证据 |
+| `Absent` | `unread` + 缺口 | 这次没带链；设备自述的信任根与 boot state 单独附在 detail 里 |
+
+第四种的 detail 现在长这样，自述与判定分开写清楚：
+
+```
+这次采集没带证明链；设备自述信任根=GOOGLE_HARDWARE，自述 boot state=Verified
+```
+
+**不要把「自述」读成「结论」**：这两个值来自 `environment.keyProtection`，是设备自己写的；
+它们能跟 `ro.boot.verifiedbootstate` 对撞（ATTESTATION_CONFLICT），但不能换来一个 tier。
+
+### 缺口清单的口径
+
+缺口 = **没有参与判定的通道**，包含两种：`missing`（我们没实现）与 `unread`（这次没数据）。
+两种都不进分母，但都必须被看见 —— 否则 `S = 1` 会被读成「六条通道全验过」，而实际有两条没参与。
+当前实测就是这样：
+
+```
+fleet: reports=51 disguised=40 avgS=0.320
+gaps = ['build.overlaySoc', 'hardware.cpuCapacity', 'tee.attestation']
+TEE 通道: state=unread | 这次采集没带证明链；设备自述信任根=GOOGLE_HARDWARE，自述 boot state=Verified
+```
+
+三条缺口说明三件事，而不是「一切正常」：overlay 证据没采、内核不暴露 cpu_capacity、
+这次没带证明链。
+
+### 一个被撤回的方案（记下来免得再犯）
+
+中途我加过 `tee.securityLevel` / `tee.verifiedBootState` / `tee.attestationDigest`
+三个字段（字段集 31），写完才发现它们**和 `environment.keyProtection` + `attestationEvidence`
+重复**：同一件事有两条通道，比较时永远说不清该信哪条 —— 正是这份文档批评过的「两个真相源」。
+已整体撤回（`protocol.go`、`field_dictionary.go`、`lan-projection-v31.txt` 全部还原）。
+结论：**TEE 不靠新字段，靠接上已有的判定。**
+
 ## 二、台账：只追加
 
 表 `adversary_moves`。一行只能属于一方（`red` / `blue`），带 `survivability_before/after`、`channel_seen`、`next_move`。
@@ -96,6 +154,12 @@ next   把改写层下沉到内核与构建产物：cpuinfo 供应商段、overl
 四条内核/构建产物通道同时否掉 39 份样本，红方平均存活率 0.17。
 
 ## 六、还没做的（写清免得被当成已做）
+
+- **证明链还没有被传输**：App 现在只在自己设备上解析链、写进 keyProtection 摘要；
+  environment.attestationChain 不在协议白名单里，所以任何报告都带不了链。
+  这也是 TEE 通道现在恒为 unread 的原因 —— 不是没实现，是没数据。
+- **证明链的传输要三处一起加**：客户端、协议白名单、投影清单。缺一处就是
+  「报告被 400 拒收」或者「字段永远空着」。
 
 1. **TEE 证明通道**：`tee.attestation` 目前是缺口。这是唯一带密码学根基的通道，也是红方最硬的一关。
 2. **红方内核层统一改写**：`R-001` 的 next move 还没实施，实施后 S 应该会动；不动就说明这条通道没用。

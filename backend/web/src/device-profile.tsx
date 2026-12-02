@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {useApi} from './api-cache';
+import {errorMessage,request} from './console-api';
 import {date,saveDownload} from './reports';
 import {followReadLink} from './reader-history';
 import {ScorePanel} from './score-panel';
@@ -38,15 +39,19 @@ const nextSteps:Record<string,string>={
   hardware_declaration_conflict:'先核对改机工具、虚拟化或实验 ROM，再判断是否需要继续比对。'};
 
 export function DeviceProfilePanel({reportId}:{reportId:string}) {
-  const [data,setData]=useState<Profile>();const [error,setError]=useState('');const [retry,setRetry]=useState(0);
-  useEffect(()=>{const ctl=new AbortController();setError('');setData(undefined);
-    request<Profile>('/api/admin/reports/'+reportId+'/device-profile',{signal:ctl.signal}).then(p=>{
-      if(!ctl.signal.aborted){if(p.reportId!==reportId||!Array.isArray(p.labels))throw Error('设备画像与报告不匹配');setData(p);}
-    }).catch(e=>{if(!ctl.signal.aborted)setError(errorMessage(e));});return ()=>ctl.abort();},[reportId,retry]);
+  // 迁到共享数据层。这里刻意保留了原来那条「画像与报告必须对得上」的校验，
+  // 只是把它从「请求回调里 throw」挪到渲染前的派生判断：换报告后的那一帧，
+  // useApi 手里还捏着上一份画像，直接渲染就会把 A 机的结论挂到 B 机页面上——
+  // 那比慢一拍严重得多，所以不匹配就当错处理，而不是等下一次 effect 换掉。
+  const profileApi=useApi<Profile>('/api/admin/reports/'+reportId+'/device-profile');
+  const rawProfile=profileApi.data;
+  const mismatch=!!rawProfile&&(rawProfile.reportId!==reportId||!Array.isArray(rawProfile.labels));
+  const data=mismatch?undefined:rawProfile;
+  const error=mismatch?'设备画像与报告不匹配':profileApi.error;
   return <section className="panel profile-panel" aria-labelledby="device-profile-heading">
     <div className="pane-title"><div><h2 id="device-profile-heading">设备风险画像</h2><p className="muted">本次观察与过去记录分开看，不用于判定交易欺诈。</p></div>
       {data&&<button type="button" className="secondary" onClick={()=>saveDownload(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'SigMark-profile-'+reportId+'.json')}>导出画像 JSON</button>}</div>
-    {!data?(error?<div className="inset"><span role="alert">{error}</span> <button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>重试读取画像</button></div>:<p role="status">正在读取画像…</p>):<>
+    {!data?(error?<div className="inset"><span role="alert">{error}</span> <button type="button" className="secondary" onClick={()=>void profileApi.refresh()}>重试读取画像</button></div>:<p role="status">正在读取画像…</p>):<>
       <p>{!data.linked?'这份报告未关联设备资产，仅分析本次；不会按型号猜测归属。':
         '同一已归组资产 · 采样前 '+data.historyDays+' 天内的 '+data.historySamples+' 份先前报告'+(data.historyLimited?'（仅计最近 '+data.historyLimit+' 份）':'')+'。'}</p>
       <div className="profile-body">

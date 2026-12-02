@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {linkedReportFilters,reportWorkspaceLink,type ReportFilters} from './facets';
 import {hashParams} from './workspace-route';
 import {ReportFiltersBar} from './asset-filters';

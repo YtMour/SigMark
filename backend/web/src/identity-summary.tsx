@@ -1,5 +1,4 @@
-import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {useApi} from './api-cache';
 import {date,saveDownload} from './reports';
 import {openFromList,useRestoreList} from './reader-history';
 import {EmptyState,MetricCards} from './workspace-ui';
@@ -29,15 +28,13 @@ const jump=(id:string)=>{
 };
 
 export function IdentitySummaryPage(){
-  const [data,setData]=useState<Summary>();const [error,setError]=useState('');const [retry,setRetry]=useState(0);
+  // 迁到共享数据层：这一页是「全库统计」，同一分钟内反复进来看到的必然是同一份东西，
+  // 而原来每进来一次就打一次全库聚合。useApi 的 TTL 让来回切换几乎零等待，
+  // 重试按钮也不需要再靠 retry 计数器触发 —— refresh() 就是绕缓存重取。
+  const summary=useApi<Summary>('/api/admin/identity-summary');
+  const data=summary.data;
+  const error=summary.error;
   useRestoreList(!!data);
-  useEffect(()=>{
-    const ctl=new AbortController();setError('');
-    request<Summary>('/api/admin/identity-summary',{signal:ctl.signal}).then(summary=>{
-      if(!ctl.signal.aborted)setData(summary);
-    }).catch(err=>{if(!ctl.signal.aborted)setError(errorMessage(err));});
-    return ()=>ctl.abort();
-  },[retry]);
   return <section className="identity-workspace" aria-labelledby="identity-title">
     <header className="panel pane-title">
       <div><h2 id="identity-title" tabIndex={-1}>身份分布</h2><p className="muted">核对全库的身份声明和关联设备。</p></div>
@@ -45,7 +42,7 @@ export function IdentitySummaryPage(){
         new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'SigMark-身份分布.json')}>导出身份分布 JSON</button>}
     </header>
     {error?<div className="panel inset"><span role="alert">{error}</span>{' '}
-      <button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>重试</button></div>:
+      <button type="button" className="secondary" onClick={()=>void summary.refresh()}>重试</button></div>:
       !data?<p role="status">正在读取身份分布…</p>:<>
       <section className="panel asset-summary" aria-label="身份分布概览">
         <div className="pane-title"><div><h2>概览</h2><p className="muted">只读统计 · 取自归档参数，不改变报告和资产关系</p></div>

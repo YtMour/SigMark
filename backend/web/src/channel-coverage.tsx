@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 
 // 通道覆盖矩阵面板（v1.5 第 11 条的前端）。
 //

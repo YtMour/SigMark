@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 30
-const dictionaryVersion = "sigmark-lan-fields/21"
+const latestFieldSet = 31
+const dictionaryVersion = "sigmark-lan-fields/22"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`
@@ -119,6 +119,12 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 	// because zygote forks app processes with the bounding set cleared. The field exists so a
 	// reviewer can see what the process was actually given — including the difference between
 	// "given 0" and "could not be read", which the row's status carries.
+	case "environment.attestationChain":
+		// 二进制证据：base64 的 DER 证书链。观察者写成 APP_KEYMINT 而不是某个路径。
+		f.ValueKind, f.Unit, f.Observer = "base64_der_chain", "attestation_chain", "APP_KEYMINT"
+	case "environment.attestationChallenge":
+		// 与链成对：只有挑战值可比对，验签结果才能绑到这一次采集。
+		f.ValueKind, f.Unit, f.Observer = "base64_bytes", "attestation_challenge", "APP_KEYMINT"
 	case "system.romArtifactSha256":
 		// 声明字段：值来自构建流水线，App 只是承载。观察者写成 DECLARED 而不是某个路径，
 		// 是因为这一行永远不来自读取——把声明写成观察就是整套取证叙事里最便宜的一种谎。

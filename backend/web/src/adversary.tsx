@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {invalidateApi,useApi} from './api-cache';
-import {errorMessage,request,RequestError} from './console';
+import {errorMessage,request,RequestError} from './console-api';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。

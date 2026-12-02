@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, requestResponse, errorMessage } from './console';
+import { request, requestResponse, errorMessage } from './console-api';
+import { invalidateApi, useApi } from './api-cache';
 import { caption, date, saveJson, saveDownload, type Page, type Report, type Row } from './reports';
 import {linkedReportFilters,reportWorkspaceLink,type ReportFilters} from './facets';
 import {ReportFiltersBar} from './asset-filters';
-import { refreshSeconds, useVisiblePoll } from './live';
+// 这一页的轮询随取数一起交给共享层（useApi 的 pollSeconds），只剩「读用户设的间隔」还用 live。
+import { refreshSeconds } from './live';
 import { RepositoryStats } from './stats';
 import {IdentitySummaryPage} from './identity-summary';
 import { DeviceInventory, AssignDevice, InventorySummary } from './device-assets';
@@ -50,60 +52,61 @@ export function AssetsWorkspace(){
 function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
   const [filter]=useState<ReportFilters>(linkedReportFilters);
   const [cursors,setCursors]=useState(listPages);
-  const [revision,refresh]=useState(0);
-  const [page,setPage]=useState<Page>();
-  const [total,setTotal]=useState<number>();
+  // 读数交给共享层之后，page / total / busy / error / revision 五个 state 一起没了：
+  // 它们本来就是同一份读数的五个副本，改一次口径要五处同步，漏一处不报错，只会静默地不一致。
   const [checked,setChecked]=useState<string[]>([]);
   const [pending,setPending]=useState<{action:Action;rows:Row[]}>();
   const [assign,setAssign]=useState<Row[]>();
   const [notice,setNotice]=useState('');
-  const [error,setError]=useState('');
+  // 导出/下载失败是「这一次点击」的结果，列表读不到是「这一页」的状态，两位分开存：
+  // 共用一位的话，一次失败的导出会被下一轮轮询的成功抹掉，读者再也看不到原因了。
+  const [actionError,setActionError]=useState('');
   const [downloadId,setDownloadId]=useState('');
   const [exporting,setExporting]=useState(false);
-  const [busy,setBusy]=useState(true);
   const cursor=cursors[cursors.length-1];
-  useRestoreList(!busy&&!!page);
-  useVisiblePoll(!cursor&&!busy&&!checked.length&&!pending&&!assign&&!exporting,async signal=>{
-    const params=new URLSearchParams({...filter,view});
-    const [result,count]=await Promise.all([
-      request<Page>('/api/admin/reports?'+params,{signal}),
-      request<{total:number}>('/api/admin/report-count?'+params,{signal}),
-    ]);
-    if(!signal.aborted){setPage(result);setTotal(count.total);setError('');}
-  },new URLSearchParams({...filter,view}).toString());
+  // 筛选条件、视图、游标全都进 path——path 就是缓存键。
+  // 条件不进 path 的话，读者改完筛选会吃到上一个条件的行，而且不会报错：这种静默错配比崩溃难查。
+  // 进 path 之后条件一变就是换了数据源，useApi 自己重取，不需要谁再点一次「刷新」。
+  const scope=new URLSearchParams({...filter,view});
+  const pageParams=new URLSearchParams(scope);
+  // 游标同样不能共用一份缓存：第 3 页和第 1 页是两个数据源，混用会把行读到错的页码上。
+  if(cursor)pageParams.set('before',cursor);
+  // 轮询只在「首页、没勾选、没弹窗、不在导出」时开着：勾选之后还在换数据，
+  // 读者勾中的那些行会凭空消失。暂停用 pollSeconds=0，不用 enabled=false——
+  // enabled=false 会把换页取数一起关掉，换到下一页就没有行可显示；轮询是可选的，取数是必选的。
+  // 也不再拿 busy 当暂停条件：同一 path 上等待中的请求由共享层合并，不会真的多打一条。
+  const polling=!cursor&&!checked.length&&!pending&&!assign&&!exporting;
+  const pollSeconds=polling?refreshSeconds():0;
+  const pageApi=useApi<Page>('/api/admin/reports?'+pageParams,{pollSeconds});
+  const countApi=useApi<{total:number}>('/api/admin/report-count?'+scope,{pollSeconds});
+
+  const page=pageApi.data;
+  const total=countApi.data?.total;
+  // busy / error 收敛回原来的名字，下面整段 JSX 一行不用改：迁移只换数据来源，不动界面语义。
+  // busy 就是共享层的 loading——首次加载、换页、手动刷新都算它；
+  // 轮询那一轮不置 loading，所以首页不会每 N 秒把表格闪成一次空白。
+  const busy=pageApi.loading;
+  const error=actionError||pageApi.error;
+  // 计数是辅助读数：它失败不抢错误位（迁移前那条请求的失败也是静默丢掉的）。
+  const reload=()=>{pageApi.refresh();countApi.refresh();};
+  // 写操作改的是库：先按前缀失效，再绕缓存重取。
+  // 少了失效这一步，一条早发起、晚返回的旧回答会把刚删掉的行写回缓存。
+  const reloadAfterWrite=()=>{invalidateApi('/api/admin/report');reload();};
   const selected=page?.items.filter(row=>checked.includes(row.id))??[];
   const securityPair=view==='archive'&&selected.length===2?[...selected].sort((a,b)=>
     (a.report.capturedAtEpochMs??Date.parse(a.receivedAt))-(b.report.capturedAtEpochMs??Date.parse(b.receivedAt))):undefined;
   const all=useRef<HTMLInputElement>(null);
   useEffect(()=>{if(all.current)all.current.indeterminate=selected.length>0&&selected.length!==page?.items.length;},
     [selected.length,page?.items.length]);
+  useRestoreList(!busy&&!!page);
 
-  useEffect(()=>{
-    const controller=new AbortController();
-    request<{total:number}>('/api/admin/report-count?'+new URLSearchParams({...filter,view}),{signal:controller.signal})
-      .then(count=>{if(!controller.signal.aborted)setTotal(count.total);}).catch(()=>{});
-    return ()=>controller.abort();
-  },[filter,view,revision]);
-
-  useEffect(()=>{
-    const controller=new AbortController();
-    const params=new URLSearchParams({...filter,view});
-    if(cursor)params.set('before',cursor);
-    setBusy(true);setError('');
-    request<Page>('/api/admin/reports?'+params,{signal:controller.signal}).then(data=>{
-      if(!controller.signal.aborted)setPage(data);
-    }).catch(error=>{if(!controller.signal.aborted){setError(errorMessage(error));setPage(undefined);}})
-      .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
-    return ()=>controller.abort();
-  },[filter,view,cursor,revision]);
-
-  function resetSelection(){setBusy(true);setChecked([]);setCursors(['']);}
+  function resetSelection(){setChecked([]);setCursors(['']);}
   function navigateScope(next:ReportFilters,nextView=view){
     location.hash=reportWorkspaceLink('assets',next,{view:nextView});
   }
   function propose(action:Action){if(selected.length)setPending({action,rows:selected});}
   async function exportZip(mode:'selected'|'filtered'){
-    setExporting(true);setError('');setNotice('');
+    setExporting(true);setActionError('');setNotice('');
     try{
       const response=await requestResponse('/api/admin/reports/export?'+new URLSearchParams({...filter,view}),{
         method:'POST',body:JSON.stringify(mode==='selected'?{mode,ids:selected.map(row=>row.id)}:{mode}),
@@ -112,13 +115,13 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
       const name=response.headers.get('Content-Disposition')?.match(/filename="(SigMark-reports-[0-9-]+\.zip)"/)?.[1]??'SigMark-reports.zip';
       saveDownload(await response.blob(),name);
       setNotice(`已导出 ${response.headers.get('X-SigMark-Report-Count')??''} 份报告。`);
-    }catch(error){setError(errorMessage(error));}
+    }catch(err){setActionError(errorMessage(err));}
     finally{setExporting(false);}
   }
   async function download(row:Row){
-    setDownloadId(row.id);setError('');
+    setDownloadId(row.id);setActionError('');
     try{saveJson(await request<Report>('/api/admin/reports/'+row.id));}
-    catch(error){setError(errorMessage(error));}
+    catch(err){setActionError(errorMessage(err));}
     finally{setDownloadId('');}
   }
   return <>
@@ -126,7 +129,7 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
       <div className="pane-title"><div><h2>{view==='trash'?'回收站':'在库报告'}</h2>
         <small>{total!=null?`${total} 份匹配报告`:'按当前筛选查询'}</small></div>
         <div className="actions">
-          <button className="secondary" onClick={()=>{resetSelection();refresh(n=>n+1);}} disabled={busy||!!checked.length}>刷新</button>
+          <button className="secondary" onClick={()=>{resetSelection();reload();}} disabled={busy||!!checked.length}>刷新</button>
           <button className="secondary" disabled={busy||exporting||!page?.items.length||(total??0)>250}
             onClick={()=>void exportZip('filtered')}>{exporting?'正在打包…':'导出筛选结果 ZIP'}</button>
         </div>
@@ -177,21 +180,21 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
         </tr>)}</tbody>
       </table></div>}
       <nav className="pages" aria-label="资产分页">
-        <button className="secondary" disabled={busy||cursors.length===1} onClick={()=>{setBusy(true);setChecked([]);setCursors(p=>p.slice(0,-1));}}>上一页</button>
+        <button className="secondary" disabled={busy||cursors.length===1} onClick={()=>{setChecked([]);setCursors(p=>p.slice(0,-1));}}>上一页</button>
         <span>第 {cursors.length} 页 · 每页 30 份</span>
         <button className="secondary" disabled={busy||!page?.nextCursor} onClick={()=>{if(page?.nextCursor){
-          setBusy(true);setChecked([]);setCursors(p=>[...p,page.nextCursor]);
+          setChecked([]);setCursors(p=>[...p,page.nextCursor]);
         }}}>下一页</button>
       </nav>
     </section>
     {pending&&<Confirm {...pending} close={()=>setPending(undefined)} done={()=>{
       const {rows,action}=pending;
-      setPending(undefined);resetSelection();refresh(n=>n+1);
+      setPending(undefined);resetSelection();reloadAfterWrite();
       changed();
       setNotice(`${rows.length} 份报告${action==='trash'?'已移入回收站':action==='restore'?'已恢复':'已永久删除'}。`);
     }}/>}
     {assign&&<AssignDevice rows={assign} close={()=>setAssign(undefined)} done={()=>{
-      setAssign(undefined);resetSelection();refresh(n=>n+1);setNotice(`已归组 ${assign.length} 份报告，原始报告均保留。`);
+      setAssign(undefined);resetSelection();reloadAfterWrite();setNotice(`已归组 ${assign.length} 份报告，原始报告均保留。`);
       changed();
     }}/>}
   </>;

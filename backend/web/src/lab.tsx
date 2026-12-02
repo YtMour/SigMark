@@ -1,5 +1,5 @@
 import {useEffect,useId,useMemo,useState} from 'react';
-import {errorMessage,request} from './console';
+import {useApi} from './api-cache';
 import {caption,date,groups,saveDownload,type Report} from './reports';
 import {PageHead} from './workspace-ui';
 import {navigateReader,followReadLink} from './reader-history';
@@ -24,19 +24,18 @@ export function LabPage(){
   const params=hashParams(hash),id=params.get('report')??'',saved=params.get('saved')??'';
   const objective=objectiveOf(params.get('objective'));
   const selected=params.get('baseline');
-  const requestKey=id+':'+saved;
-  const [revision,retry]=useState(0);
-  const [state,setState]=useState<{id:string;data?:LabSheet;error?:string}>();
-  useEffect(()=>{
-    if(!keyValid(id)||saved&&!keyValid(saved))return;
-    const ctl=new AbortController();
-    request<LabSheet>('/api/admin/reports/'+id+'/lab'+(saved?'?'+new URLSearchParams({saved}):''),{signal:ctl.signal})
-      .then(data=>{if(!ctl.signal.aborted)setState({id:requestKey,data});})
-      .catch(error=>{if(!ctl.signal.aborted)setState({id:requestKey,error:errorMessage(error)});});
-    return ()=>ctl.abort();
-  },[id,saved,requestKey,revision]);
-  const data=state?.id===requestKey?state.data:undefined;
-  const err=state?.id===requestKey?state.error:undefined;
+  // 验收单就一个接口：id/saved 变了就是换 path，原来那套 requestKey + state.id 的手写代次比对，
+  // 换成「path 对上了」这一个判断，语义完全一样但少一份需要自己维护的状态。
+  const keyOk=keyValid(id)&&(!saved||keyValid(saved));
+  const sheetPath='/api/admin/reports/'+id+'/lab'+(saved?'?'+new URLSearchParams({saved}):'');
+  const sheetApi=useApi<LabSheet>(sheetPath,{enabled:keyOk});
+  // path 换过之后的那一帧，useApi 手里交回来的还是上一份验收单；
+  // 不认领就给下面的 LabSheetView 喂了「A 的报告配 B 的基线」。
+  const fresh=sheetApi.path===sheetPath;
+  const data=fresh?sheetApi.data:undefined;
+  // 重试走 refresh()：它本身就是绕缓存重取，等价于原来 setState(undefined)+retry(n+1)，
+  // 而且读的时候 loading 会自己立起来，界面回到「正在核对…」而不是一直停在错误上。
+  const err=fresh&&!sheetApi.loading?sheetApi.error:undefined;
   return <main className="workspace lab">
     {!data&&<PageHead section="lab" description="选择样本后，核对实验结果并导出验收证据。">
       <a className="button-link" href={reportWorkspaceLink('reports',reportScope(hash))}>浏览报告档案</a>
@@ -44,7 +43,7 @@ export function LabPage(){
     {!id?<section className="panel inset"><h2>选择待验收报告</h2>
       <ReportPicker label="验收样本" value="" select={value=>{if(value)navigateReader(reportLabLink(value));}}/></section>:
       !keyValid(id)||saved&&!keyValid(saved)?<p role="alert">报告或基线编号格式有误。<a href="#lab">重新选择</a></p>:
-      err?<p role="alert">{err} <button type="button" className="secondary" onClick={()=>{setState(undefined);retry(n=>n+1);}}>重试</button></p>:
+      err?<p role="alert">{err} <button type="button" className="secondary" onClick={()=>sheetApi.refresh()}>重试</button></p>:
       data?<LabSheetView key={id} sheet={data} savedId={saved} selected={selected} objective={objective}/>:<p role="status">正在核对当前报告及同设备历史…</p>}
   </main>;
 }
@@ -54,24 +53,22 @@ function LabSheetView({sheet,savedId,selected,objective}:{sheet:LabSheet;savedId
   const baselineID=selected??(savedId?'':suggestedBaseline(sheet)?.id??'');
   const [scope,setScope]=useState('delta'),[group,setGroup]=useState(''),[keyword,setKeyword]=useState('');
   const [inputs,setInputs]=useState({scope:'delta',group:'',keyword:''});
-  const [catalog,setCatalog]=useState<{value?:FieldCatalog}>();
   const query=releaseQuery(current.report.appVersion,current.report.parameters??[]);
-  const [publication,setPublication]=useState<{query:string;result:ReleaseReference}>();
-  useEffect(()=>{
-    const ctl=new AbortController(),signal=AbortSignal.any([ctl.signal,AbortSignal.timeout(8000)]);
-    request<FieldCatalog>('/api/admin/field-dictionary',{signal}).then(value=>{if(!ctl.signal.aborted)setCatalog({value});})
-      .catch(()=>{if(!ctl.signal.aborted)setCatalog({});});
-    return ()=>ctl.abort();
-  },[]);
-  useEffect(()=>{
-    if(!query)return;
-    const ctl=new AbortController(),signal=AbortSignal.any([ctl.signal,AbortSignal.timeout(8000)]);
-    request<ReleaseReference>('/api/admin/release-signer?'+query,{signal})
-      .then(result=>{if(!ctl.signal.aborted)setPublication({query,result});})
-      .catch(()=>{if(!ctl.signal.aborted)setPublication({query,result:{state:'error'}});});
-    return ()=>ctl.abort();
-  },[query]);
-  const signer=query?(publication?.query===query?publication.result:{state:'loading'} as const):undefined;
+  // 两个接口各一个 useApi，都保留原来那个 8 秒：字典和签名本来就该是毫秒级返回，
+  // 让它们跟着 20 秒的默认值走，只会让验收单在服务真不通时白等一场。
+  const dictionary=useApi<FieldCatalog>('/api/admin/field-dictionary',{timeoutMs:8000});
+  // 字典读不到不算失败页：验收单照常出，只是字段解释缺席（原来 catch 里 setCatalog({}) 就是这个意思）。
+  // 这里用 useMemo 保住引用，否则下游 buildVerification 的记忆每帧都会失效。
+  const catalog=useMemo<{value?:FieldCatalog}|undefined>(
+    ()=>dictionary.error?{}:dictionary.data===undefined?undefined:{value:dictionary.data},
+    [dictionary.error,dictionary.data]);
+  const signerPath=query?'/api/admin/release-signer?'+query:'';
+  const signerApi=useApi<ReleaseReference>(signerPath,{enabled:!!query,timeoutMs:8000});
+  // path 还没跟上的那一帧先当「读取中」：拿上一份报告的证书去判当前这份，
+  // 会让验收单上多出一条不属于它的签名结论。
+  const signer:ReleaseReference|undefined=!query?undefined:
+    signerApi.path!==signerPath?{state:'loading'}:
+    signerApi.data??(signerApi.error?{state:'error'}:{state:'loading'});
   const packet=useMemo(()=>buildVerification(sheet,baselineID,savedId,objective,catalog?.value,signer),[sheet,baselineID,savedId,objective,catalog,signer]);
   const baseline=packet.source.baseline?[...sheet.history,sheet.registeredReport].find(row=>row?.id===packet.source.baseline?.reportId):undefined;
   const result=useMemo(()=>buildLab({...sheet,history:baseline?[baseline]:[]},baseline),[sheet,baseline]);

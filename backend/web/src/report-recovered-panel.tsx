@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {request} from './console';
+import {request} from './console-api';
 import type {Parameter} from './compare';
 import {caption} from './reports';
 import {energyFromArchive,newerMatchingBuild,type PublishedBuild} from './report-recovered';

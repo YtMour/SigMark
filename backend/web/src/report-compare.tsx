@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 
 // 报告对比页（v1.5 第 8 条的前端）。
 //

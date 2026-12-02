@@ -1,6 +1,6 @@
 import {useId,useState} from 'react';
 import {caption,date,type IdentityReview,type Report} from './reports';
-import {request} from './console';
+import {request} from './console-api';
 import {compareObservation,followupFor,extendedObservationFields,rootObservationFields,maxObservationBytes,parseObservation,
   appIdentityKeys,parseAppIdentity,summarizeObservationIdentity,type AppIdentitySample,type Observation} from './observation.mjs';
 import './observation.css';

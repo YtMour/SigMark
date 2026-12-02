@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {date} from './reports';
 
 // 机型参考指纹面板（v1 验收第 4 条的前端）。

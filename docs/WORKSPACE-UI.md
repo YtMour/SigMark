@@ -358,3 +358,56 @@ Vite 报的 `gzip: 68 kB` 只是「压缩后会多大」，服务端**从来没�
 「`label` 间距必须是 `--space-2`」，坏掉即红。
 
 **未验证**：真实浏览器目视（用 dist CSS + 类名核对，未截图）。
+
+---
+
+## 数据层收口：timeout 进共享层 + 全站引用纠正
+
+### 一、timeoutMs 归位
+
+`useApi(path, {pollSeconds, enabled, timeoutMs})`，默认 20000。超时统一抛
+`ApiTimeoutError` 并转成人话「请求超时（20s），可重试」——不再由每个页面自己决定等多久。
+原来 security / lab 各自写 `AbortSignal.timeout(8000)`、别的页面干脆没有超时，
+「一个接口该等多久」变成了页面的即兴发挥。现在各页只在自己确有理由时传：
+lab 的字段字典与发布签名传 8000（本就该毫秒级返回）。
+
+### 二、迁到 useApi 的页面（累计）
+
+| 页面 | 接口数 | 说明 |
+| --- | --- | --- |
+| 对抗攻防 | 4 | 存活率 / 台账 / 盲测集 / 趋势 |
+| 硬件一致性 | 3 | 资产列表 / 漂移 / 核集家族 |
+| 硬件簇 | 1 | 列表（重算后 invalidate 再 refresh） |
+| 指纹安全 | 3 | 报告 / 基线 / 发布签名 |
+| 验收工作台 | 3 | 验收单 / 字典 / 发布签名 |
+| 资产管理 | 2 | 报告页 / 计数（筛选变即重取） |
+| 身份分布 | 1 | 全库统计 |
+| 设备画像 | 1 | 保留「画像与报告必须对得上」的校验 |
+
+### 三、两个被修掉的真问题
+
+1. **`reports.ts` 行尾混乱**：79 个 CRLF 与 79 个 LF 混在同一个文件里。已统一为 LF。
+   混用的直接后果是 git diff 噪声与 `gofmt`/编辑器的行尾提示不一致。
+2. **请求层引错模块**：17 个文件写的是 `from './console'`，而 `console.tsx` 里装着
+   构建/下载/设置三页的代码。从那里引 `request`，等于把这三页拖回每个页面的 chunk ——
+   **上一轮的懒加载等于白做**。全部改为 `from './console-api'`。
+
+第 2 条现在有守卫：`test/a11y-contrast.test.mjs` 断言「除 console.tsx 外，任何文件都不得
+`from './console'`」，坏掉即红。
+
+### 四、仍然手写请求的地方（有意保留）
+
+`device-assets.tsx`、`report-picker.tsx`、`channel-coverage.tsx`、`model-reference.tsx`、
+`stats.tsx`、`observation-panel.tsx`、`asset-merge.tsx`、`console.tsx`。
+这些页面的取数要么带游标分页（自己维护 cursor 栈）、要么是「提交后才查」的形态，
+硬塞进 useApi 会把分页状态藏进缓存键里，反而更难读。**迁移不是目的，减少重复才是。**
+
+### 五、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `npx tsc --noEmit` | 零错误 |
+| `npm test` | **210 通过 / 0 失败**（含 22 项前端守卫） |
+| `npm run build` | ✓，`index` 179.37 kB / gzip 64.60，`console` 13.88 kB / gzip 5.08（仍独立成包） |
+| `go vet` / `go test ./...` | 干净 / 全过 |
+| `e2e_check.py` / `security_check.py` | 37 PASS / 32 PASS |

@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {useVisiblePoll} from './live';
 import {reportScope,type ReportFilters} from './workspace-route';
 export {emptyReportFilters,reportWorkspaceLink,type ReportFilters} from './workspace-route';

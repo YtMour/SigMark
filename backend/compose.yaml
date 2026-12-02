@@ -1,4 +1,4 @@
-﻿name: sigmark-lan
+name: sigmark-lan
 services:
   db:
     image: postgres:17-alpine
@@ -23,6 +23,11 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # 证据包签名密钥：留空 = 关闭签名（包会带 signatureHint），不要在这里写死密钥。
       SIGMARK_EVIDENCE_KEY: ${SIGMARK_EVIDENCE_KEY:-}
+      # 额外的 Key Attestation 信任锚（base64 PKIX 公钥，逗号分隔）。
+      # Google 在 RKP 迁移里把链顶端的根从 RSA-4096 换成了 ECDSA P-384
+      # （CN=Key Attestation CA1），只认内置 RSA 锚会把所有现代手机判成 ROOT_NOT_GOOGLE。
+      # 留空 = 只认内置锚；填了就必须是从 Google 官方渠道取到的根，不要从设备链里抄。
+      SIGMARK_ATTESTATION_EXTRA_ROOTS: ${SIGMARK_ATTESTATION_EXTRA_ROOTS:-}
       BUILD_DATA: /build-data
       BUILD_CATALOG: /build-catalog/versions.json
     volumes:

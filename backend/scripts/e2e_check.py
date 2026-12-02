@@ -337,8 +337,10 @@ def check_rom_artifacts(client: Client, checker: Checker) -> None:
     checker.check("该字段声明为 DECLARED 而不是某种读取",
                   entry.get("observer") == "DECLARED",
                   f"observer={entry.get('observer')}")
-    checker.check("服务端字段集已到 30", (dictionary or {}).get("latestFieldSet") == 30,
-                  f"latestFieldSet={(dictionary or {}).get('latestFieldSet')}")
+    # 断言「服务端字段集不低于 romArtifactSha256 引入的那一版」，而不是钉死某个数字：
+    # 钉死 30 会让每次加字段都变成一次假失败，而这条检查要证明的是「字段确实上线了」。
+    latest = (dictionary or {}).get("latestFieldSet") or 0
+    checker.check("服务端字段集不低于该字段引入的版本", latest >= 30, f"latestFieldSet={latest}")
 
     status, body = client.get("/api/admin/rom-artifacts")
     if status != 200 or not isinstance(body, dict):

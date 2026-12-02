@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -31,12 +32,13 @@ func paramWithNote(key, value, note string) Parameter {
 	return Parameter{Group: "environment", Key: key, Value: &v, Note: note, Status: "AVAILABLE"}
 }
 
-// chainParam builds the parameter the tier reads its chain bytes from. The key is not in the
-// protocol allowlist yet (the App does not transport a chain), so this parameter can only be
-// constructed here, in a test — which is exactly the point being pinned: the wiring is real
-// and exercised, it just has nothing to consume in production yet.
+// chainParam builds the parameter the tier reads its chain bytes from.
+//
+// 字段集 31 起这个键进了协议白名单，线上格式是 **base64 单行字符串**（字段值不允许换行），
+// 所以这里也按线上格式编码，而不是塞原始 PEM：测试要验的是客户端真实会发的形状，
+// 直接塞 PEM 会让「base64 解不开」这条分支在测试里被跳过，真出了客户端问题反而测不出来。
 func chainParam(chain []byte) Parameter {
-	v := string(chain)
+	v := base64.StdEncoding.EncodeToString(chain)
 	return Parameter{
 		Group: "environment", Key: "attestationChain", Label: "认证证书链",
 		Value: &v, Source: "AndroidKeyStore", Status: "AVAILABLE",

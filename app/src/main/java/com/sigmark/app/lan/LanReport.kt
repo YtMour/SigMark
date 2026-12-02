@@ -25,7 +25,12 @@ internal data class LanMetric(val key: String, val status: String, val reason: S
 // declared at build time (-PSIGMARK_ROM_ARTIFACT_SHA256=...). The app cannot read a ROM zip, so
 // this row is a declaration, never an observation. The number moves with the projection
 // registry, the Go allowlist, the Go dictionary and the Go field ceiling — all four in one change.
-internal const val LanFieldSetVersion = 30
+// Field set 31 adds environment.attestationChain and environment.attestationChallenge:
+// the TEE-signed certificate chain and the challenge it was minted with. They are the only
+// pair that lets the server turn "the device says so" into "the TEE signed it for this
+// capture". The number moves with the projection registry, the Go allowlist, the Go
+// dictionary and the Go field ceiling — all four in one change.
+internal const val LanFieldSetVersion = 31
 
 internal data class LanReport(
     val model: String, val androidApi: Int, val network: String, val wifiBand: String, val radio: String,

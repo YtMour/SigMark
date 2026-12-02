@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sigmark.app.collector.DeviceRepository
+import com.sigmark.app.collector.AttestationProbe
 import com.sigmark.app.collector.SecurityObservations
 import com.sigmark.app.collector.CapturePlan
 import com.sigmark.app.collector.captureLocalExperiments
@@ -129,10 +130,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             catch (e: Exception) { DeviceInfoItem("keyProtection", "临时密钥保护级别", null, "AndroidKeyStore / KeyInfo",
                 ValueStatus.ERROR, "自测未完成：" + e.javaClass.simpleName, ReadReason.READ_FAILED) }
         }
+        // 证明链与挑战值：字段集 31 起随报告上传。这是 TEE 通道从「设备自述」变成
+        // 「可验证据」的唯一路径，所以它必须和 keyProtection 同一次探测产出 ——
+        // 分两次探测会拿到两把不同的钥匙，链与挑战值对不上，服务端只会判「未绑定」。
+        val attestation = withContext(Dispatchers.IO) {
+            runCatching { AttestationProbe.probe() }.getOrNull()
+        }
+        val chainItem = attestationItem(
+            "attestationChain", "硬件证明链（base64 DER）", attestation?.chainBase64,
+            "KeyStore 生成的 TEE 签名证书链；不含换行的 DER 拼接后 base64。",
+        )
+        val challengeItem = attestationItem(
+            "attestationChallenge", "证明链挑战值（base64）", attestation?.challengeBase64,
+            "生成该链时用的挑战值。没有它，服务端只能验出链是真的，验不出链是这次采集的。",
+        )
+        val replacing = setOf(item.key, chainItem.key, challengeItem.key)
         return snapshot.copy(sections = snapshot.sections.map {
-            if (it.key == "environment") it.copy(items = it.items.filterNot { p -> p.key == item.key } + item) else it
+            if (it.key == "environment") {
+                it.copy(items = it.items.filterNot { p -> p.key in replacing } + listOf(item, chainItem, challengeItem))
+            } else it
         })
     }
+
+    /**
+     * 把一段可选的上传值折成参数行。
+     *
+     * 三种情况必须分开：有值 → AVAILABLE；没有值 → UNAVAILABLE/OPTIONAL_UNSET（没拿到，
+     * 不是错误）；探针抛异常 → 同一个 UNAVAILABLE，但 note 写明原因。
+     * 把它们并成一种，报告就看不出「这台机器没 TEE」和「我们的探针坏了」的区别。
+     */
+    private fun attestationItem(
+        key: String, label: String, value: String?, note: String,
+    ): DeviceInfoItem = DeviceInfoItem(
+        key, label, value, "AndroidKeyStore / KeyGenParameterSpec.setAttestationChallenge",
+        if (value != null) ValueStatus.AVAILABLE else ValueStatus.UNAVAILABLE,
+        if (value != null) note else "本次采集未取到可上传的证明材料；$note",
+        if (value != null) null else ReadReason.OPTIONAL_UNSET,
+    )
 
     internal fun collectAll(decorate: (DeviceSnapshot) -> DeviceSnapshot, plan: CapturePlan = CapturePlan.FULL, route: RouteCheck? = null, usb: UsbCheck? = null, gnss: GnssCheck? = null) {
         if (plan == CapturePlan.GNSS && gnss == null) return

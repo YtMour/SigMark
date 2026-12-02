@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"math"
 	"regexp"
@@ -634,6 +635,10 @@ type AttestationEvidence struct {
 // AttestationStateAbsent, which is the truth, and the report says so out loud.
 const attestationChainParameter = "environment.attestationChain"
 
+// attestationChallengeParameter 与链成对。字段集 31 起进白名单；在此之前
+// ExpectedChallenge 恒为 nil，任何采集最多只能到 Unbound。
+const attestationChallengeParameter = "environment.attestationChallenge"
+
 func evidenceTierLabel(tier string) string {
 	switch tier {
 	case TierAttested:
@@ -674,9 +679,9 @@ func evidenceTierLabel(tier string) string {
 // belongs to another capture" (unbound) — the collapse of those three into one boolean is
 // the defect this whole change is about.
 func attestationEvidence(parameters []Parameter) AttestationEvidence {
-	var chain string
+	var chain, challenge string
 	var summary string
-	var haveChain bool
+	var haveChain, haveChallenge bool
 	// A refusal is sticky. A capture that carries a RESTRICTED row and an AVAILABLE row for the
 	// same key must not be read generously — the refusal is the one fact that must never be
 	// dropped, which is the same rule parameterStatus follows elsewhere in this file. Without
@@ -691,6 +696,14 @@ func attestationEvidence(parameters []Parameter) AttestationEvidence {
 			}
 			if p.Value != nil {
 				chain, haveChain = *p.Value, true
+			}
+		case p.Group+"."+p.Key == attestationChallengeParameter:
+			if p.Status != "AVAILABLE" {
+				refused = true
+				continue
+			}
+			if p.Value != nil {
+				challenge, haveChallenge = *p.Value, true
 			}
 		case p.Key == "keyProtection":
 			if p.Value != nil {
@@ -731,11 +744,22 @@ func attestationEvidence(parameters []Parameter) AttestationEvidence {
 		return evidence
 	}
 
+	// 字段集 31 起，挑战值随链一起传输。有挑战值才可能到 Verified：
+	// 只验签名只能证明「这条链是真的」，不能证明「它是这次采集的」。
+	var expectedChallenge []byte
+	if haveChallenge {
+		decoded, err := base64.StdEncoding.DecodeString(challenge)
+		if err != nil {
+			// 挑战值解不开时不要猜：显式记为未绑定，而不是当作没有挑战值放行。
+			evidence.State = AttestationStateUnbound
+			evidence.Reason = AttestationReasonParseFailed
+			evidence.Detail = "挑战值不是合法 base64，无法确认这条链属于本次采集。"
+			return evidence
+		}
+		expectedChallenge = decoded
+	}
 	result := VerifyAttestationChain([]byte(chain), AttestationOptions{
-		// No challenge is transported by the wire protocol yet, so none is required.
-		// ChallengeChecked on the result records the absence, which is how the report can
-		// distinguish "verified and bound" from "verified, provenance unchecked".
-		ExpectedChallenge: nil,
+		ExpectedChallenge: expectedChallenge,
 	})
 	evidence.RootKind = result.RootKind
 	evidence.Reason = result.Reason

@@ -288,8 +288,10 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
 			"链校验失败：" + attestation.Reason})
 	case AttestationStateUnbound:
-		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
-			"链条验过但不属于这份采集：" + attestation.Reason})
+		// 不记 conflict：没有证据说硬件与声明矛盾，只是这条证据绑不到本次采集。
+		// 把它算成冲突会让每一台「链是真的但没挑战值」的机器被误判成伪装失败。
+		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveNoReference,
+			"链条验过但绑不上本次采集（无挑战值或挑战值不合法）：" + attestation.Reason})
 	default:
 		// 声明接在下面，是因为它同样是「设备自述」，两者要一起读才不会被自述骗。
 		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveUnread,

@@ -83,6 +83,21 @@ internal object AttestationProbe {
         val keystoreImpl: String?,
         /** 失败原因，null 表示成功 */
         val failure: String?,
+        /**
+         * 证书链的 DER 拼接后 base64。**这是要上传的二进制证据**，不是给人看的摘要。
+         *
+         * 为什么是 DER 拼接而不是 PEM：PEM 含换行，而协议字段值不允许控制字符，
+         * 一条 3 证书链 PEM 化之后每一行都要转义，反而更容易在某一层被改坏。
+         * DER 拼接后 base64 是单行，服务端 `x509.ParseCertificates` 直接能吃。
+         */
+        val chainBase64: String? = null,
+        /**
+         * 生成这把钥匙时用的挑战值（base64）。与链成对上传。
+         *
+         * 没有它，服务端只能验出"链是真的"，验不出"链是这次采集的"——
+         * 那正是「从别的机器抄一条链」的形状。
+         */
+        val challengeBase64: String? = null,
     ) {
         /** osPatchLevel 的 year*100+month 解码成 "YYYY-MM" */
         val osPatchLevelText: String?
@@ -90,6 +105,12 @@ internal object AttestationProbe {
     }
 
     fun probe(challenge: ByteArray = UUID.randomUUID().toString().toByteArray()): Result {
+        // 挑战值原样上传：服务端要比对它和证书里 challenge 字段是否一致。
+        // 用 java.util.Base64 而不是 android.util.Base64：后者在 JVM 单测里是抛异常的桩，
+        // 一行编码就能让「probe 不该抛异常」这条既有断言失效。minSdk 26 起 java.util.Base64 可用。
+        val challengeB64 = runCatching {
+            java.util.Base64.getEncoder().encodeToString(challenge)
+        }.getOrNull()
         val keystoreImpl = readKeystoreImpl()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             return Result(false, null, 0, false, null, null, null, null, null, null, null,
@@ -144,6 +165,10 @@ internal object AttestationProbe {
                 rootKind = rootKind,
                 keystoreImpl = keystoreImpl,
                 failure = if (ext == null) "证书链存在但没有 attestation 扩展" else null,
+                // 只有带 attestation 扩展的链才值得上传：没有扩展的链验不出任何东西，
+                // 传上去只会让服务端多一条"看起来提交了证据"的无效记录。
+                chainBase64 = if (ext == null) null else encodeChain(chain),
+                challengeBase64 = if (ext == null) null else challengeB64,
             ).also {
                 android.util.Log.i(
                     "SigMarkAttest",
@@ -161,6 +186,18 @@ internal object AttestationProbe {
             runCatching { store.deleteEntry(alias) }
         }
     }
+
+    /**
+     * 把证书链拼成"逐张 DER 首尾相接"的单段字节，再 base64。
+     *
+     * 不用 PEM：协议字段值禁止控制字符，PEM 的换行会在某一层被吞掉或转义，
+     * 而 DER 拼接是标准做法（`x509.ParseCertificates` 就按这个格式解析）。
+     */
+    private fun encodeChain(chain: List<X509Certificate>): String? = runCatching {
+        val out = java.io.ByteArrayOutputStream()
+        for (cert in chain) out.write(cert.encoded)
+        java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+    }.getOrNull()
 
     /** 按签发者判断信任根类型。顺序重要：先判软件根，再判硬件根。 */
     private fun classifyRoot(issuer: String?): RootKind {

@@ -116,7 +116,9 @@ internal fun lanParameters(snapshot: DeviceSnapshot): List<LanParameter> =
     snapshot.sections.flatMap { section ->
         val fields = projectionFields[section.key].orEmpty()
         section.items.filter { it.key in fields || (section.key == "system" && partitionField(it.key)) }.mapNotNull { item ->
-            val value = lanFieldValue(item.value)
+            // 只算一次：按 key 取上限后，判空与取值必须用同一个结果，
+            // 否则「投影后为空」的判断和实际发出去的值可能来自两套上限。
+            val value = lanFieldValue(item.value, item.key)
             if (item.status == ValueStatus.AVAILABLE && value == null) return@mapNotNull null
             LanParameter(section.key, item.key, clean(item.label, 64) ?: item.key,
                 value.takeIf { item.status == ValueStatus.AVAILABLE },
@@ -125,7 +127,27 @@ internal fun lanParameters(snapshot: DeviceSnapshot): List<LanParameter> =
         }
     }.distinctBy { it.group to it.key }
 
-internal fun lanFieldValue(value: String?): String? = clean(value, 512)
+/**
+ * 字段值投影的统一入口。
+ *
+ * 默认 512 —— 和 Go 侧通用字段上限一致。但**不是所有字段都该用同一个上限**：
+ * 证明链是一条 4–6 KB 的 base64 字符串，用 512 卡它会把链截断成半截 DER，
+ * 服务端解出来的是一段废字节，然后被判成「证书链验签失败」——
+ * 一条真实的硬件证据，被投影层自己掐成了「看起来像伪造」。
+ *
+ * 这个 bug 是在真机上发现的：报告里 attestationChain 的 len 正好 512，
+ * 而探针日志显示链有 5 张证书。所以按 key 给上限，而不是全局一个数。
+ */
+internal fun lanFieldValue(value: String?, key: String = ""): String? =
+    clean(value, lanFieldLimit(key))
+
+/** 与 Go 侧 `attestationChainMaxLen` 对齐；其余字段仍是 512。 */
+internal const val lanAttestationChainLimit = 12288
+
+internal fun lanFieldLimit(key: String): Int = when (key) {
+    "attestationChain" -> lanAttestationChainLimit
+    else -> 512
+}
 
 private fun clean(value: String?, max: Int): String? = value?.replace(Regex("[\\p{Cc}]+"), " ")
     ?.trim()?.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, minOf(max, it.codePointCount(0,it.length)))) }

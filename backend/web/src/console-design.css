@@ -529,3 +529,88 @@
 /* ⑨ 空状态：标题和说明原本只差 .4rem，两行字会被连读成一句话
    （「没有匹配参数 / 清除参数筛选」读起来像标题的后半句）。 */
 .console-shell .workspace-empty { row-gap: var(--space-2); }
+
+/* ---------------------------------------------------------------------------
+   表单与控件：从「一堆贴在一起的输入框」到可读的表单
+
+   症状（用户截图）：对抗台账的表单是「哪一方 / 改了什么 / 哪条通道看见 / 改前 S / 改后 S / 下一招」
+   六个字段竖着贴在一起，每个 label 与它上面的输入框几乎零距离，按钮直接顶在最后一个输入框下面。
+   根因不是间距值太小，而是**这一块从来没有样式**：.adversary-form 在 CSS 里零条规则，
+   于是退回块流 —— 全局 label 只有 4px 内部间距，label 与 label 之间完全没有间隔，
+   而 input 是 width:100%，于是每一行都占满宽度、像六条横杠叠在一起。
+
+   设计上的三条规矩：
+     1. 字段之间用栅格 gap，而不是给每个 label 加 margin（加 margin 一定会漏掉某一个）；
+     2. 长文本字段跨整行（.wide），短数值字段收窄（number 限宽），信息密度按内容分配，
+        而不是所有东西一样宽；
+     3. 动作行（.form-actions）单独一行、左对齐、与字段保持一个层级的间隔，
+        让「填完 → 提交」在视觉上有段落感。
+   --------------------------------------------------------------------------- */
+
+/* 标签与控件之间的关系：原来的 4px 让标签像是贴在输入框里。 */
+.console-shell label { gap: var(--space-2); }
+
+/* 控件尺寸统一。原来只有一条通用规则（8px 内边距、14px 字号），
+   高亮按钮、下拉、文本域三类控件的高度与圆角各不相同。 */
+.console-shell :where(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  min-block-size: 2.5rem;
+  padding: .5rem .7rem;
+  border-radius: .6rem;
+  font-size: .92rem;
+  line-height: 1.4;
+}
+.console-shell :where(textarea) {
+  min-block-size: 4.75rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+/* 表单栅格：宽屏两列、窄屏一列，行间距比列间距大一点（横向对齐不必靠得太开）。 */
+.console-shell .adversary-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3) var(--space-stack);
+  padding-block: var(--space-3);
+}
+.console-shell .adversary-form .wide { grid-column: 1 / -1; }
+/* 数值字段不该拉满一列：0.20 这种值放在 240px 宽的框里只会显得空。 */
+.console-shell .adversary-form input[type=number] { max-inline-size: 9rem; }
+.console-shell .adversary-form .form-hint {
+  display: block;
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.45;
+}
+
+/* 动作行：与字段同级的下一个大段落，不贴着最后一个字段。 */
+.console-shell .form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+
+/* 构建中心与设置页的自定义表单：只补行间距，不改它们的布局（display 各自已有）。 */
+.console-shell .build-form,
+.console-shell .console-form { row-gap: var(--space-3); }
+
+/* 审计补漏：这些容器类在页面里被使用，但一条样式都没有。
+   不影响功能，只是「有间距需求的地方拿不到间距」。只补布局，不改视觉。 */
+.console-shell .adversary-workspace { display: grid; gap: var(--space-stack); }
+.console-shell .cluster-expectations-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding-block: var(--space-1);
+}
+.console-shell .page-size { display: inline-flex; align-items: center; gap: var(--space-2); }
+.console-shell .reader-return { display: inline-flex; align-items: center; gap: var(--space-1); margin-block-end: var(--space-2); }
+.console-shell .release-panel { display: grid; gap: var(--space-3); padding: clamp(1rem, 2vw, 1.6rem); }
+.console-shell .merge-impact { display: grid; gap: var(--space-2); padding-block: var(--space-2); }
+.console-shell .score-authenticity,
+.console-shell .score-undecided,
+.console-shell .verification-coverage { display: grid; gap: var(--space-2); }

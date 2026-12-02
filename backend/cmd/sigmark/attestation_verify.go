@@ -81,6 +81,25 @@ const attestationGoogleRootCABase64 = "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCA
 	"ixPvZtXQpUpuL12ab+9EaDK8Z4RHJYYfCT3Q5vNAXaiWQ+8PTWm2QgBR/bkwSWc+" +
 	"NpUFgNPN9PvQi8WEg5UmAGMCAwEAAQ=="
 
+// attestationGoogleRootECDSABase64 is the public key of Google's **new** Key
+// Attestation root, "Key Attestation CA1" (ECDSA P-384).
+//
+// Why there are two roots: Google moved the top of every Android key-attestation
+// chain from RSA-4096 to ECDSA P-384 as part of Remote Key Provisioning. A device
+// manufactured before that switch still chains to the RSA root; one manufactured
+// after chains to this one. **Both are current, neither is deprecated**, so a
+// verifier that knows only one of them rejects an entire generation of phones.
+//
+// Source: google/android-keyattestation/roots.json (the same file the Android
+// team ships to verifiers). Both entries in that file were converted with
+// x509.MarshalPKIXPublicKey; the ECDSA entry's bytes were then compared against
+// the root a real Pixel 6 chain ends at, and they matched — which is the
+// cross-check that this constant is the real root and not a transcription.
+//
+// Note the NotAfter on the certificate form: 2035-07-15. Do not treat a chain as
+// invalid because the *root* is old; roots are long-lived by design.
+const attestationGoogleRootECDSABase64 = "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEI9ojcU7fPlsFCjxy6IRqzgeOoK0b+YsV9FPQywiyw8EQRTkJ9u3qwfnI4DGoSLlBqClTXJfgfCcZvs60FikNMHnu4fkRzObfgDkU2KNXezT9/RQ+XvNslxPHrHCowhGr"
+
 var (
 	attestationAnchorOnce sync.Once
 	attestationAnchorKey  *rsa.PublicKey
@@ -94,6 +113,10 @@ var (
 	// sync.Once 会串味：一个测试注入了根，另一个测试读到的是上一轮的缓存，
 	// 于是「没注入外部锚就该失败」这条断言假失败。生产里 env 启动后不变，
 	// 两种写法等价；但按键记忆之后，行为不再依赖调用顺序。
+	attestationECDSAOnce sync.Once
+	attestationECDSAKey  crypto.PublicKey
+	attestationECDSAErr  error
+
 	attestationExtraMu     sync.Mutex
 	attestationExtraSource string
 	attestationExtraKeys   []crypto.PublicKey
@@ -103,6 +126,30 @@ var (
 // attestationExtraAnchors 读 SIGMARK_ATTESTATION_EXTRA_ROOTS：逗号分隔的 base64
 // PKIX 公钥（与内置锚同格式）。**不从设备链里提取根**：那等于「设备说自己是根就信它」，
 // 是把验证器变成橡皮章。运营者必须自己从 Google 官方渠道取到根并钉进来。
+// attestationGoogleRootECDSAPublicKey 返回新的 ECDSA 根，解析失败返回 nil。
+// 与 RSA 锚同样的处理原则：解析失败不 panic，退化成「这条链验不过」，
+// 由 TestOfficialECDSARootLoads 在 CI 里大声失败。
+func attestationGoogleRootECDSAPublicKey() crypto.PublicKey {
+	attestationECDSAOnce.Do(func() {
+		der, err := base64.StdEncoding.DecodeString(attestationGoogleRootECDSABase64)
+		if err != nil {
+			attestationECDSAErr = fmt.Errorf("ecdsa root key: base64: %w", err)
+			return
+		}
+		parsed, err := x509.ParsePKIXPublicKey(der)
+		if err != nil {
+			attestationECDSAErr = fmt.Errorf("ecdsa root key: PKIX: %w", err)
+			return
+		}
+		if _, ok := parsed.(*ecdsa.PublicKey); !ok {
+			attestationECDSAErr = fmt.Errorf("ecdsa root key: got %T, want *ecdsa.PublicKey", parsed)
+			return
+		}
+		attestationECDSAKey = parsed
+	})
+	return attestationECDSAKey
+}
+
 func attestationExtraAnchors() []crypto.PublicKey {
 	raw := strings.TrimSpace(os.Getenv("SIGMARK_ATTESTATION_EXTRA_ROOTS"))
 	attestationExtraMu.Lock()
@@ -624,7 +671,14 @@ func verifyAttestationSignatureWithKey(pub crypto.PublicKey, cert *x509.Certific
 // 并回答「命中的是内置的还是外部的」。外部分开记，是因为它的信任级别不同：
 // 内置锚是我们发布时钉死的，外部锚是部署方自己填的。
 func attestationAnchorMatches(cert *x509.Certificate) (trusted, embedded bool) {
+	// 内置的两个根都是「我们发布时钉死的」：老设备走 RSA，新设备走 ECDSA。
+	// 少认任何一个，就会把一整代手机判成可疑。
 	if embeddedKey := attestationGoogleRootPublicKey(); embeddedKey != nil {
+		if verifyAttestationSignatureWithKey(embeddedKey, cert) == nil {
+			return true, true
+		}
+	}
+	if embeddedKey := attestationGoogleRootECDSAPublicKey(); embeddedKey != nil {
 		if verifyAttestationSignatureWithKey(embeddedKey, cert) == nil {
 			return true, true
 		}

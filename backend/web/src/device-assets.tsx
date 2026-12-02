@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {useVisiblePoll} from './live';
 import {date,saveDownload,type Page,type Row} from './reports';
 import {reportWorkspaceLink,emptyReportFilters} from './workspace-route';

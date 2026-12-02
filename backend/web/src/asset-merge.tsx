@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {errorMessage,request,RequestError} from './console';
+import {errorMessage,request,RequestError} from './console-api';
 import {date} from './reports';
 
 type DeviceChoice={id:string;label:string;model:string};

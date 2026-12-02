@@ -9,9 +9,11 @@
 //   - 大字号与图标/边框类 3:1
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
+const srcDir = join(dirname(fileURLToPath(new URL('../src/index.ts', import.meta.url))));
 const css = readFileSync(fileURLToPath(new URL('../src/console-design.css', import.meta.url)), 'utf8');
 
 /** 取第一个同名自定义属性的值。后出现的同名 :root 块是覆盖，所以取最后一次出现。 */
@@ -147,4 +149,17 @@ test('标签与控件之间有节奏间距，不是贴着', () => {
   const block = /\.console-shell label \{[^}]*\}/.exec(css);
   assert.ok(block, 'label 间距规则丢失');
   assert.match(block[0], /gap:\s*var\(--space-2\)/, 'label 内部间距退回了 4px 级别，标签会像贴在输入框里');
+});
+
+// 分包完整性：请求层若被某个页面从 console.tsx 引入，构建/下载/设置三页的代码
+// 就会被拖回那个页面的 chunk，懒加载等于白做。这条断言拦住这种「引错模块」。
+test('页面只从 console-api 引请求层，不从 console 引', () => {
+  const offenders = [];
+  for (const name of readdirSync(srcDir)) {
+    if (!name.endsWith(('.tsx')) && !name.endsWith(('.ts'))) continue;
+    if (name === 'console.tsx') continue;
+    const source = readFileSync(join(srcDir, name), 'utf8');
+    if (/from '\.\/console'/.test(source)) offenders.push(name);
+  }
+  assert.deepEqual(offenders, [], '这些页面从 console.tsx 引了请求层：' + offenders.join(', '));
 });

@@ -5,7 +5,7 @@ import {ReportFlow} from './report-flow';
 import {AcceptanceComparison,AcceptancePanel} from './acceptance-panel';
 import {LocalIdentityComparison,ObservationPanel,SavedIdentityReview} from './observation-panel';
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {useApi} from './api-cache';
 import {compareSecurity,compareSummary,evaluateSecurity,releaseQuery,type ReleaseReference,type Evidence} from './security-rules';
 import {caption,date,saveDownload,type Report} from './reports';
 import {parameterKey} from './compare';
@@ -36,53 +36,45 @@ export function SecurityPage(){
   const [showHistoryPicker,setShowHistoryPicker]=useState(false);
   const [showOtherBaselines,setShowOtherBaselines]=useState(false);
   const [notice,setNotice]=useState('');
-  const [report,setReport]=useState<Report>();
-  const [error,setError]=useState('');
-  const [reference,setReference]=useState<Report>();
-  const [referenceError,setReferenceError]=useState('');
   useEffect(()=>{
     const follow=()=>setSelection(readSelection());
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
   },[]);
-  useEffect(()=>{
-    const c=new AbortController();setReport(undefined);setError('');
-    if(id&&!/^[0-9a-f-]{36}$/.test(id)){setError('报告编号无效。');return;}
-    if(!id)return;
-    request<Report>('/api/admin/reports/'+id+'?include=asset',{signal:c.signal}).then(data=>{
-      if(!c.signal.aborted){
-        if(data.trashedAt)setError('报告已移入回收站，请从资产管理恢复后再分析。');
-        else setReport(data);
-      }
-    }).catch(err=>{if(!c.signal.aborted)setError(errorMessage(err));});
-    return ()=>c.abort();
-  },[id]);
+  // 三个接口各一个 useApi：正文报告、对比基线、发布签名。
+  // 合成一个 state 会让「正文读不到」和「签名读不到」共用同一个错误位，
+  // 界面上就分不清是哪一段没进来，也分不清「重试」该重试谁；
+  // 而且签名本来就是可选证据，它失败不该把整页变成错误页。
+  const invalidReport=!!id&&!/^[0-9a-f-]{36}$/.test(id);
+  const reportApi=useApi<Report>('/api/admin/reports/'+id+'?include=asset',{enabled:!!id&&!invalidReport});
+  // 回收站里的报告是「取到了但不能用」：重试也不会变，所以仍然算错误，
+  // 同时不能顺手当成一份可分析的证据，否则下面整套安全判定都会对着一份已删的数据下结论。
+  const trashedReport=reportApi.data?.trashedAt?'报告已移入回收站，请从资产管理恢复后再分析。':'';
+  const error=invalidReport?'报告编号无效。':trashedReport||reportApi.error;
+  // 保存过外部记录之后只需要本地补一行 identityReview，为它重取整份报告不值得。
+  // 原来直接改 state 里那行数据；现在 data 来自共享层，改成一份「跟着报告 id 走」的补丁：
+  // 换一份报告补丁自然失效，读数效果与就地改那行一致。
+  const [reviewPatch,setReviewPatch]=useState<Report>();
+  const report=trashedReport?undefined:reviewPatch&&reviewPatch.id===reportApi.data?.id?reviewPatch:reportApi.data;
   const inspected=report?.id===id?report:undefined;
   const query=inspected?releaseQuery(inspected.report.appVersion,inspected.report.parameters??[]):'';
-  const [publication,setPublication]=useState<{query:string;result:ReleaseReference}>();
-  useEffect(()=>{
-    if(!query)return;
-    const ctl=new AbortController();
-    request<ReleaseReference>('/api/admin/release-signer?'+query,{signal:ctl.signal})
-      .then(result=>{if(!ctl.signal.aborted)setPublication({query,result});})
-      .catch(()=>{if(!ctl.signal.aborted)setPublication({query,result:{state:'error'}});});
-    return ()=>ctl.abort();
-  },[query]);
+  const signerPath=query?'/api/admin/release-signer?'+query:'';
+  const signerApi=useApi<ReleaseReference>(signerPath,{enabled:!!query});
+  // 换报告后的那一帧，useApi 手里还捏着上一份的签名结果（state 只在下一次 effect 里换掉）。
+  // path 对上了才算数：否则会把上一台机器的发布证书套到这一份报告的安全检查上，
+  // 而「签名是否与发布登记一致」恰好是这一页结论里最重的一条。
+  const signerReady=!!query&&signerApi.path===signerPath;
+  const signerReference:ReleaseReference|undefined=!query?undefined:
+    signerReady?(signerApi.data??(signerApi.error?{state:'error'}:{state:'loading'})):{state:'loading'};
   const asset=inspected?.assetId;
-  useEffect(()=>{
-    setReference(undefined);setReferenceError('');
-    if(!baseline||!id)return;
-    if(baseline===id||!/^[0-9a-f-]{36}$/.test(baseline)){setReferenceError('请选择不同的基线报告。');return;}
-    const c=new AbortController();
-    request<Report>('/api/admin/reports/'+baseline+'?include=asset',{signal:c.signal}).then(row=>{
-      if(!c.signal.aborted){
-        if(row.trashedAt)setReferenceError('基线已移入回收站，请另选报告。');
-        else setReference(row);
-      }
-    }).catch(err=>{if(!c.signal.aborted)setReferenceError(errorMessage(err));});
-    return ()=>c.abort();
-  },[id,baseline]);
-  const left=reference?.id===baseline?reference:undefined;
+  const invalidBaseline=!!baseline&&(baseline===id||!/^[0-9a-f-]{36}$/.test(baseline));
+  const baselineApi=useApi<Report>('/api/admin/reports/'+baseline+'?include=asset',
+    {enabled:!!baseline&&!!id&&!invalidBaseline});
+  const trashedBaseline=baselineApi.data?.trashedAt?'基线已移入回收站，请另选报告。':'';
+  const referenceError=invalidBaseline?'请选择不同的基线报告。':trashedBaseline||baselineApi.error;
+  // 同样按 id 认领：换基线的第一帧，useApi 交回来的还是上一条基线的行，
+  // 拿它做对比等于把两份不相干的报告排在一起算变化。
+  const left=!invalidBaseline&&!trashedBaseline&&baselineApi.data?.id===baseline?baselineApi.data:undefined;
   const relation=relationToAsset(asset,left?.assetId);
   const pair=relation==='same';
   const savedCandidates=library.items.filter(item=>item.state==='ready'&&item.reportId!==id);
@@ -112,7 +104,6 @@ export function SecurityPage(){
   const evidence=new Map(inspected?.report.parameters?.map(row=>[parameterKey(row),row]));
   const legacy=new Map(inspected?.report.schemaVersion===1?inspected.report.metrics.map(row=>[row.key,row]):[]);
   const priority={review:0,unknown:1,observed:2,context:3};
-  const signerReference:ReleaseReference|undefined=query?(publication?.query===query?publication.result:{state:'loading'}):undefined;
   const assessment=inspected?assessRisk(inspected,signerReference,registeredUnlock(inspected,left,profile,selection.expectUnlock)):undefined;
   const checks=inspected?evaluateSecurity(inspected.report,signerReference)
     .map(check=>check.id==='boot'&&assessment?.rules.find(rule=>rule.code==='BOOT_STATE')?.state==='expected'?
@@ -136,8 +127,8 @@ export function SecurityPage(){
             <dd>{field?<><strong>{field.value??caption(field.status)}</strong>
               <small>{field.source}{field.reason?' · '+caption(field.reason):''}{field.errno!=null?' · errno='+field.errno:''}</small>
               {field.note&&<small>{field.note}</small>}</>:record?<small>旧协议仅保存：{caption(record.status)}</small>:<small>未归档</small>}</dd></div>;
-        })}{check.id==='signer'&&publication?.query===query&&publication.result.state==='registered'&&
-          <div><dt>对应发布证书 SHA-256 · 内网发布登记</dt><dd><code>{publication.result.signerSha256}</code></dd></div>}</dl>
+        })}{check.id==='signer'&&signerReference?.state==='registered'&&
+          <div><dt>对应发布证书 SHA-256 · 内网发布登记</dt><dd><code>{signerReference.signerSha256}</code></dd></div>}</dl>
     </details>)}</div>
   </details>;
   return <main className="workspace security-workspace">
@@ -237,7 +228,7 @@ export function SecurityPage(){
           <p className="muted">此处是独立的外部对照；App 采集和安全检查无需 ADB 或导入文件。</p>
           {inspected.identityReview&&<SavedIdentityReview reportId={inspected.id} review={inspected.identityReview}/>}
           <ObservationPanel report={inspected} onSaveIdentityReview={identityReview=>
-            setReport(current=>current?.id===inspected.id?{...current,identityReview}:current)}/>
+            setReviewPatch({...inspected,identityReview})}/>
         </details>
         <div className="actions security-secondary"><button className="secondary" type="button" onClick={()=>setSaveOpen(true)}>保存当前为回归基线</button>
           <button className="text-button" type="button" onClick={()=>{setLibraryOpen(true);library.reload();window.scrollTo(0,0);}}>管理已保存的基线</button></div>

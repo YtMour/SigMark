@@ -1,5 +1,5 @@
 import {useEffect,useState,type MouseEvent} from 'react';
-import {errorMessage,request,RequestError} from './console';
+import {errorMessage,request,RequestError} from './console-api';
 import {useVisiblePoll} from './live';
 import {openFromList} from './reader-history';
 import {caption,date,groups,saveDownload} from './reports';

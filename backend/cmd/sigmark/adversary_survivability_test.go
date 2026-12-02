@@ -42,9 +42,16 @@ func TestSurvivabilityOfAGenuinePixelIsOne(t *testing.T) {
 	if report.Evaluated != 4 {
 		t.Fatalf("可判定通道 = %d，应为 4（overlay 未读不进分母）：%+v", report.Evaluated, report.Channels)
 	}
-	// TEE 通道是我们还没有的东西，必须出现在缺口里，而不是悄悄缺席。
-	if len(report.Gaps) != 1 || report.Gaps[0] != "tee.attestation" {
-		t.Fatalf("缺口清单 = %v，应含 tee.attestation", report.Gaps)
+	// 未读的通道（这次没数据）也必须出现在缺口里，否则 S=1 会被读成「全部验过」。
+	// 这份样本没有 overlay 证据、也不带证明链，所以两条都该在缺口里，而不是消失。
+	gaps := map[string]bool{}
+	for _, gap := range report.Gaps {
+		gaps[gap] = true
+	}
+	for _, want := range []string{"tee.attestation", "build.overlaySoc"} {
+		if !gaps[want] {
+			t.Fatalf("缺口清单 = %v，应含 %s", report.Gaps, want)
+		}
 	}
 }
 

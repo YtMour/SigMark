@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {date,type Page,type Row} from './reports';
 import {relationToAsset} from './workspace-route';
 

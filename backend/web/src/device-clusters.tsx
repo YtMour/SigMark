@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {invalidateApi,useApi} from './api-cache';
-import {errorMessage,request} from './console';
+import {errorMessage,request} from './console-api';
 import {date} from './reports';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 import {ModelReferencePanel} from './model-reference';

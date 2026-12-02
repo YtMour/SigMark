@@ -109,6 +109,17 @@ var versionedParameters = []versionedParameter{
 	// The app cannot read a ROM zip, so this row is never an observation: source must name the
 	// declarer, and a value here is a *claim* that a conclusion can be bound to — not proof.
 	{"system", "romArtifactSha256", 30},
+	// Field set 31：把硬件证明链搬上传输层。这是 TEE 从「设备自述」变成「可验证据」的唯一路径。
+	//
+	// 为什么是两条而不是一条：只传链时，验证器没有挑战值可比对，结论最好也只是
+	// 「链是真的，但不知道属不属于这次采集」（Unbound）——那正是「从别的机器抄一条链」
+	// 的形状。所以链与挑战值必须成对出现，缺一条就只能记未绑定，不能记已验。
+	//
+	// 为什么链要单独放宽长度上限：一条 3 证书链 base64 后约 4–6 KB，而通用字段上限是
+	// 512 个字符。这不是「为了塞大字段」的妥协：链本来就是这段协议里唯一一段**二进制证据**，
+	// 用 512 卡它只会让这条通道永远通不了。
+	{"environment", "attestationChain", 31},
+	{"environment", "attestationChallenge", 31},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -189,6 +200,18 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 		if p.Group == "environment" && p.Key == "capturePlan" && p.Value != nil && *p.Value == "full" && fieldSet < 20 {
 			return false
 		}
+		if p.Group == "environment" && p.Key == "attestationChain" {
+			// 严格 base64（标准字母表、无空白）。不接受十六进制、不接受 URL-safe：
+			// 两种编码同时允许，等于让「同一份链」在库里有两种写法，比对时永远对不上。
+			if len(*p.Value) > attestationChainMaxLen {
+				return false
+			}
+			return attestationChainB64.MatchString(*p.Value)
+		}
+		if p.Group == "environment" && p.Key == "attestationChallenge" {
+			// 挑战值是几十字节的随机数，用它自己的长度上限，不要跟着链放宽。
+			return len(*p.Value) <= attestationChallengeMaxLen && attestationChainB64.MatchString(*p.Value)
+		}
 		if p.Group == "system" && p.Key == "romArtifactSha256" {
 			// 只认 64 位小写十六进制。大小写混用会让「同一份产物」在两份报告里是两种写法，
 			// 绑定的意义就没了；而放任任意字符串等于允许把一句备注当哈希。
@@ -204,6 +227,16 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 	}
 	return p.Value == nil
 }
+
+const (
+	// 一条 3 证书链 base64 后约 6 KB；留一倍余量给 OEM 的更长的链。
+	attestationChainMaxLen = 12288
+	// 挑战值是 16–64 字节随机数的 base64，上限给到 512 足够。
+	attestationChallengeMaxLen = 512
+)
+
+// 标准 base64，允许尾部 = 补齐。不接受换行/空白：报告里出现换行会让下游解码器行为分化。
+var attestationChainB64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
 
 var decoderName = regexp.MustCompile(`^[a-zA-Z0-9._+\-]{1,128}$`)
 var decodeDuration = regexp.MustCompile(`^[0-9]{1,9} ms$`)
@@ -571,6 +604,9 @@ func decodeStrict(r io.Reader, dst any) error {
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 31 {
+		return 267 // 243 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 30 {
 		return 265 // 241 fixed keys and up to 24 dynamic partition rows.
 	}

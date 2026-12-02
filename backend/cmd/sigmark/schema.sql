@@ -233,3 +233,15 @@ CREATE TABLE IF NOT EXISTS adversary_snapshots (
   weakest_channel text,
   captured_at     timestamptz
 );
+
+-- 服务端下发的证明挑战值（一次性）。
+-- 为什么落库而不是放内存：容器重启会让内存里的挑战值静默失效，
+-- 表现成「明明刚领的挑战值被判无效」，那是最难查的一类问题。
+CREATE TABLE IF NOT EXISTS attestation_challenges (
+  challenge   text PRIMARY KEY,
+  expires_at  timestamptz NOT NULL,
+  consumed_at timestamptz,
+  issued_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS attestation_challenges_expires
+  ON attestation_challenges (expires_at) WHERE consumed_at IS NULL;

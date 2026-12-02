@@ -53,6 +53,71 @@ type TrendPoint = {
 const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE'};
 const stateNames:Record<string,string>={agree:'一致',conflict:'冲突',unread:'未读到','no-reference':'无参照',missing:'还没做'};
 
+/**
+ * 一台机器的「一页纸」：把「这台机器一共演过多少个角色」印出来，给不打开控制台的人看。
+ *
+ * 为什么值得单独一个导出：S 看板是横向对比（哪台最惨），而拿给人看的材料需要纵向完整
+ * （这一台到底干了什么）。两者用同一份数据，但读取顺序相反，硬塞在一张表里两边都读不顺。
+ *
+ * 刻意写进去的三件事：
+ *   1. 身份与核集的对照 —— 41 个身份 / 1 套核集，本身就是结论，不需要再解释；
+ *   2. 每条通道的状态与真相层 —— 读的人要能判断「这条证据有多硬」；
+ *   3. 未参与判定的通道单独一节 —— 不写就等于把「没验」说成「验过了」。
+ */
+function assetOnePager(asset: Asset): string {
+  const latest = asset.latest;
+  const lines: string[] = [];
+  lines.push('# SigMark · 一台机器的一页纸');
+  lines.push('');
+  lines.push('- 资产：`' + asset.assetId + '`' + (asset.blindSet ? '（盲测集：只打分，不调参）' : ''));
+  lines.push('- 报告数：' + asset.reports + '；最近采集：' + (asset.lastCapturedAt || '未知'));
+  lines.push('- 声明身份：**' + asset.identities.length + '** 个；实测核集：**' + asset.coreSets.length + '** 套');
+  lines.push('- 身份存活率 S：最近 ' + percent(latest.survivability)
+    + '，最差 ' + percent(asset.worstSurvivability) + '，均值 ' + percent(asset.meanSurvivability));
+  lines.push('- 判定：' + asset.verdictText);
+  lines.push('');
+  lines.push('## 它演过哪些身份');
+  lines.push('');
+  if (asset.identities.length) {
+    for (const identity of asset.identities) lines.push('- ' + identity);
+  } else {
+    lines.push('- （没有记录到声明身份）');
+  }
+  lines.push('');
+  lines.push('## 实测核集');
+  lines.push('');
+  for (const coreSet of asset.coreSets.length ? asset.coreSets : ['未读到']) lines.push('- `' + coreSet + '`');
+  lines.push('');
+  lines.push('## 通道明细（最近一次采集）');
+  lines.push('');
+  lines.push('| 通道 | 真相层 | 状态 | 说明 |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const channel of latest.channels) {
+    lines.push('| ' + channel.label + ' | ' + (layerNames[channel.layer] ?? channel.layer)
+      + ' | ' + (stateNames[channel.state] ?? channel.state) + ' | ' + (channel.detail ?? '') + ' |');
+  }
+  const gaps = latest.channels.filter(channel => channel.state === 'unread' || channel.state === 'missing');
+  lines.push('');
+  lines.push('## 还没参与判定的通道');
+  lines.push('');
+  if (gaps.length) {
+    lines.push('这些通道**没有**进入 S 的分母，所以上面的 S 比它看起来要弱：');
+    lines.push('');
+    for (const channel of gaps) {
+      lines.push('- ' + channel.label + '：' + (stateNames[channel.state] ?? channel.state)
+        + (channel.detail ? '（' + channel.detail + '）' : ''));
+    }
+  } else {
+    lines.push('- 无：所有通道都参与了判定。');
+  }
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+  lines.push('口径：S = 一致通道 /（一致 + 冲突）。未读与无参照的通道不进分母，单列为缺口。'
+    + '「自述」与「结论」分开写 —— 设备自述的值写在说明里，不作为证据。');
+  return lines.join('\n');
+}
+
 function percent(value:number|null|undefined){
   if(value===null||value===undefined)return '—';
   return (value*100).toFixed(0)+'%';
@@ -244,7 +309,10 @@ export function AdversaryPage(){
       {assets.length?<div className="table-wrap"><table>
         <thead><tr><th>资产</th><th>报告</th><th>身份</th><th>核集</th><th>S</th><th>结论</th><th>通道</th></tr></thead>
         <tbody>{assets.map(asset=><tr key={asset.assetId}>
-          <td><code>{asset.assetId.slice(0,8)}</code>{asset.blindSet&&<span className="tag warn">盲测集</span>}</td>
+          <td><code>{asset.assetId.slice(0,8)}</code>{asset.blindSet&&<span className="tag warn">盲测集</span>}
+            <button type="button" className="secondary row-export"
+              onClick={()=>saveText(assetOnePager(asset),'SigMark-一页纸-'+asset.assetId.slice(0,8)+'-'+dateStamp()+'.md','text/markdown')}>
+              一页纸</button></td>
           <td>{asset.reports}</td>
           <td>{asset.identities.length}</td>
           <td>{asset.coreSets.length}</td>

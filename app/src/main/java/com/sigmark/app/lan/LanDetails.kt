@@ -36,7 +36,9 @@ private val diagnosticFields = mapOf(
     "runtime" to setOf("featureCount", "openGlEs", "virtualMachine", "heapMax", "heapAllocated", "heapFree", "standbyBucket", "backgroundRestricted", "glesRenderer", "glesVendor"),
     "media" to setOf("cameraCount", "bluetoothCapabilities", "audioCapabilities", "audioSampleRate", "audioBuffer", "codecs"),
     "environment" to setOf("selinuxDomain", "buildSignals", "systemDebuggable", "verifiedBoot", "vbmetaState", "flashLock",
-        "keyguardSecure", "storageEncryption", "keyProtection"),
+        "keyguardSecure", "storageEncryption", "keyProtection",
+        // 字段集 31：证明链与挑战值。它们是唯一能验的东西，不是摘要。
+        "attestationChain", "attestationChallenge"),
     "app" to setOf("version", "appDebuggable", "debuggerConnected","package","certSha256","channel"),
 )
 

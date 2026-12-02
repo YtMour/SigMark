@@ -33,6 +33,7 @@
 | [`hardware-fingerprint-candidates.md`](hardware-fingerprint-candidates.md) | **扩展采集点实测清单**：OPP 频率表、MIDR 寄存器直读、电池设计容量，含被否候选与原因 |
 | [`roadmap.md`](roadmap.md) | 后续路线：还能怎么扩展、哪些方向已证伪 |
 | [`milestones.md`](milestones.md) | 大阶段目标：四个阶段的交付物、依赖条件与完成判据（**不含时间预估**） |
+| [`red-team-roadmap.md`](red-team-roadmap.md) | **红方优化路线**：属性层打完之后往内核层走（R-001 三处内核通道的代价分级）、TEE 能做什么与结构上不可能做什么、按「每单位工程量抬多少 S」排序的优先级 |
 
 ## 当前结论（一句话）
 

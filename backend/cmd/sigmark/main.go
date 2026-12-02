@@ -256,6 +256,8 @@ func (s server) routes() http.Handler {
 				s.mountRomArtifactRoutes(read)
 				// 对抗看板 + 台账 + 盲测集：红蓝双向攻坚共用的一块记分板。
 				s.mountAdversaryRoutes(read)
+				// 证明挑战值：服务端下发、一次性、10 分钟寿命。
+				s.mountAttestationChallengeRoutes(read)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})
@@ -346,6 +348,9 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &large) {
 			fail(w, 413, "report_too_large")
 		} else {
+			// 解码失败的原因要写日志：invalid_report 这个码把「未知字段」「类型不符」
+			// 「尾部多余数据」压成同一个词，不给线索等于让排查靠猜。
+			log.Printf("submit decode rejected: %v", err)
 			fail(w, 400, "invalid_report")
 		}
 		return
@@ -363,6 +368,10 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !report.valid() {
+		// 只留一行摘要：具体哪条不合法由调用方按 valid() 自己复现，
+		// 逐条诊断属于排查期的临时手段，不该留在生产日志里（它会打印用户上报的值）。
+		log.Printf("submit report rejected: schema=%d fieldSet=%d params=%d metrics=%d",
+			report.SchemaVersion, report.FieldSetVersion, len(report.Parameters), len(report.Metrics))
 		fail(w, 400, "invalid_report")
 		return
 	}
@@ -382,6 +391,23 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_asset_key")
 		return
 	}
+	// 证明挑战值：如果报告带了，它必须是服务端下发过、未过期、未用过的。
+	//
+	// 只在「带了」的时候校验，不做强制——字段集 31 之前的客户端根本没有这个字段，
+	// 一刀切会拒掉所有旧版 App。但**带了伪造值必须拒**：那说明有人在试图用
+	// 自编的挑战值绕过绑定，这种请求不该进库。
+	if challenge, present := attestationChallengeOf(report.Parameters); present {
+		if ok, reason := s.consumeAttestationChallenge(ctx, challenge); !ok {
+			log.Printf("attestation challenge rejected: %s", reason)
+			send(w, 400, map[string]any{
+				"error":  "attestation_challenge_invalid",
+				"reason": reason,
+				"next":   "重新领取 GET /api/admin/attestation/challenge，再用它生成钥匙后重采。",
+			})
+			return
+		}
+	}
+
 	id, linked, err := s.storeReport(ctx, config.Batch, report, key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 409, "request_id_conflict")

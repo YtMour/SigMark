@@ -568,13 +568,38 @@
 /* 表单栅格：宽屏两列、窄屏一列，行间距比列间距大一点（横向对齐不必靠得太开）。 */
 .console-shell .adversary-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  /* 断点固定列数，不用 auto-fit。
+     auto-fit 在 1880px 上会摊出 5–6 列，每列被压到 15rem，占位文字直接截断
+     （「例：hardware.coreSet 看见，c…」），而 15rem 对「改了什么的说明」又太窄。
+     固定 1/2/3 列之后，每列宽度可预测，表单也不会跟着超宽屏拉满。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3) var(--space-stack);
   padding-block: var(--space-3);
+  /* 表单是「填给人看」的，不是数据表：超过 64rem 后每多一像素都在稀释可读性。 */
+  max-inline-size: 64rem;
+}
+@media (min-width: 34rem) {
+  .console-shell .adversary-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 60rem) {
+  .console-shell .adversary-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .console-shell .adversary-form .wide { grid-column: 1 / -1; }
 /* 数值字段不该拉满一列：0.20 这种值放在 240px 宽的框里只会显得空。 */
 .console-shell .adversary-form input[type=number] { max-inline-size: 9rem; }
+/* 栅格里最容易被撑破的是 label：它的子项是 width:100% 的 input，
+   而 input 有一个由 placeholder 决定的固有最小宽度。min-inline-size:0 让它可收缩，
+   否则超长占位文字会把列顶宽、进而把整页顶出横向滚动条。 */
+.console-shell .adversary-form label { min-inline-size: 0; }
+.console-shell .adversary-form :where(input, select, textarea) { min-inline-size: 0; }
+/* 提示文字与字段左对齐，且不要因为它是行内块而挤在同一行。 */
+.console-shell .adversary-form .form-hint {
+  display: block;
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.45;
+}
 .console-shell .adversary-form .form-hint {
   display: block;
   margin-block-start: var(--space-1);

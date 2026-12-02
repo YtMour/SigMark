@@ -155,7 +155,10 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		case surviveConflict:
 			report.Conflicts++
 			report.Evaluated++
-		case surviveMissing:
+		case surviveMissing, surviveUnread:
+			// 按本页口径，「单列为缺口」包含两种：我们没做（missing），和这次没数据（unread）。
+			// 两都不进分母，但必须让人看见 —— 否则 S=1 会读成「六条通道全验过」，
+			// 而实际有一条根本没参与判定。
 			report.Gaps = append(report.Gaps, channel.Key)
 		}
 	}
@@ -265,11 +268,34 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 			"overlay 说 " + overlaySoc + "，声明说 " + declaredID})
 	}
 
-	// 通道六：TEE 证明（还没有这条通道）。放进缺口清单：这是红方最硬的一关，也是蓝方
-	// 目前最大的空白。写成 missing 而不是 unread，因为它不是「这次没读到」，
-	// 而是「我们根本没实现」。
-	add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveMissing,
-		"尚未实现：KeyMint 对 Build 指纹与 boot state 的签名值没有采集"})
+	// 通道六：TEE 证明。判定不在这里重写，直接取 score.go 的 attestationEvidence ——
+	// 这条通道曾经写成「尚未实现」，而实际上链校验早就有了（VerifyAttestationChain）。
+	// 「代码没写」和「这份采集没带链」是两件事：前者是缺口，后者只是未读。
+	// 写成 missing 会让这个本来就该能触发、也确实能触发的判定永远不参与 S —— 那是
+	// 「一条不会响的警报，和一个没装的警报长得一样」。
+	//
+	// 四种状态各自落到哪里（这是红方最硬的一关，所以不能含糊）：
+	//   Verified → agree：链条验过、信任根是 Google 硬件、challenge 对得上；
+	//   Rejected → conflict：验过，但链条是错的（谁改的不用知道）；
+	//   Unbound  → conflict：链条自洽，但不属于这一次采集 —— 搬别人的证据；
+	//   Absent   → unread：这次没带链，记未读并进缺口清单，不冒充「验过」。
+	attestation := attestationEvidence(parameters)
+	switch attestation.State {
+	case AttestationStateVerified:
+		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveAgree,
+			"链条已验签：" + attestation.RootKind + "；安全级别 " + attestation.SecurityLevel})
+	case AttestationStateRejected:
+		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
+			"链校验失败：" + attestation.Reason})
+	case AttestationStateUnbound:
+		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
+			"链条验过但不属于这份采集：" + attestation.Reason})
+	default:
+		// 声明接在下面，是因为它同样是「设备自述」，两者要一起读才不会被自述骗。
+		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveUnread,
+			"这次采集没带证明链；设备自述信任根=" + orNone(attestation.Claimed) +
+				"，自述 boot state=" + orNone(attestation.ClaimedBootState)})
+	}
 
 	if report.Evaluated == 0 {
 		report.Status, report.Reason = surviveVerdictInsufficient, "没有可判定的通道"
@@ -283,6 +309,13 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 	}
 	report.Status = surviveVerdictConsistent
 	return report
+}
+
+func orNone(value string) string {
+	if value == "" {
+		return "未知"
+	}
+	return value
 }
 
 // surviveAsset 是一台机器（资产）的当前状态 + 身份统计。

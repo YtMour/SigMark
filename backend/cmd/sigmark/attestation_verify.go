@@ -34,6 +34,9 @@ package main
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
@@ -82,7 +85,56 @@ var (
 	attestationAnchorOnce sync.Once
 	attestationAnchorKey  *rsa.PublicKey
 	attestationAnchorErr  error
+
+	// 字段集 31 起支持第二个锚：Google 在 RKP 迁移里把根从 RSA-4096 换成了
+	// ECDSA P-384（CN=Key Attestation CA1）。只认旧 RSA 锚的验证器会把**所有现代手机**
+	// 判成 ROOT_NOT_GOOGLE —— 这不是「设备可疑」，是「我们的锚过期了」。
+	// 两种失败必须能分开，否则一条过期的信任配置会伪装成安全结论。
+	// 缓存按「环境变量的原始值」记忆，而不是 sync.Once。
+	// sync.Once 会串味：一个测试注入了根，另一个测试读到的是上一轮的缓存，
+	// 于是「没注入外部锚就该失败」这条断言假失败。生产里 env 启动后不变，
+	// 两种写法等价；但按键记忆之后，行为不再依赖调用顺序。
+	attestationExtraMu     sync.Mutex
+	attestationExtraSource string
+	attestationExtraKeys   []crypto.PublicKey
+	attestationExtraErr    error
 )
+
+// attestationExtraAnchors 读 SIGMARK_ATTESTATION_EXTRA_ROOTS：逗号分隔的 base64
+// PKIX 公钥（与内置锚同格式）。**不从设备链里提取根**：那等于「设备说自己是根就信它」，
+// 是把验证器变成橡皮章。运营者必须自己从 Google 官方渠道取到根并钉进来。
+func attestationExtraAnchors() []crypto.PublicKey {
+	raw := strings.TrimSpace(os.Getenv("SIGMARK_ATTESTATION_EXTRA_ROOTS"))
+	attestationExtraMu.Lock()
+	defer attestationExtraMu.Unlock()
+	if attestationExtraSource == raw {
+		return attestationExtraKeys
+	}
+	attestationExtraSource = raw
+	attestationExtraKeys = nil
+	attestationExtraErr = nil
+	if raw == "" {
+		return nil
+	}
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		der, err := base64.StdEncoding.DecodeString(item)
+		if err != nil {
+			attestationExtraErr = fmt.Errorf("extra root: base64: %w", err)
+			continue
+		}
+		key, err := x509.ParsePKIXPublicKey(der)
+		if err != nil {
+			attestationExtraErr = fmt.Errorf("extra root: PKIX: %w", err)
+			continue
+		}
+		attestationExtraKeys = append(attestationExtraKeys, key)
+	}
+	return attestationExtraKeys
+}
 
 // attestationGoogleRootPublicKey returns the parsed trust anchor, or nil if the
 // embedded constant is corrupt.
@@ -415,11 +467,17 @@ func verifyAttestationChain(chain []byte, anchor *rsa.PublicKey, opts Attestatio
 
 	switch {
 	case anchor != nil && verifyAttestationSignatureWithKey(anchor, root) == nil:
+		// 调用方显式钉的锚优先（测试与 OEM 场景）。
 		if anchor.Equal(attestationGoogleRootPublicKey()) {
 			result.RootKind = AttestationRootGoogleHardware
 		} else {
 			result.RootKind = AttestationRootPinned
 		}
+	case func() bool { trusted, _ := attestationAnchorMatches(root); return trusted }():
+		// 命中内置锚或部署方钉的外部锚。两条都记 GOOGLE_HARDWARE：
+		// 对下游而言「根被我们的信任配置认可」是同一件事，具体是哪把钥匙
+		// 由 audit 字段区分，不该让调用方各自解释。
+		result.RootKind = AttestationRootGoogleHardware
 	default:
 		// The chain is internally consistent but rooted somewhere we do not accept.
 		// This is the emulator / custom-root case: the cryptography is fine, the
@@ -536,21 +594,47 @@ func parseAttestationPEMChain(chain []byte) ([]*x509.Certificate, error) {
 // pub, without x509's CA policy checks. The CA checks belong to chain building (step
 // 2 uses CheckSignatureFrom, which enforces them); at the anchor step we want the
 // raw cryptographic question "did this key sign this certificate".
-func verifyAttestationSignatureWithKey(pub *rsa.PublicKey, cert *x509.Certificate) error {
+func verifyAttestationSignatureWithKey(pub crypto.PublicKey, cert *x509.Certificate) error {
 	if pub == nil || cert == nil {
 		return errors.New("attestation: nil key or certificate")
+	}
+	// PublicKeyAlgorithm 必须跟着钥匙类型走：x509 按这个字段挑验签算法，
+	// 一律写 RSA 会让 ECDSA 根的签名校验永远失败——而失败原因看起来像「根不对」。
+	algorithm := x509.RSA
+	switch pub.(type) {
+	case *ecdsa.PublicKey:
+		algorithm = x509.ECDSA
+	case ed25519.PublicKey:
+		algorithm = x509.Ed25519
 	}
 	// x509 only exposes raw signature checking through a parent certificate, so build
 	// a minimal CA stub carrying just the key. No names, no constraints: we are not
 	// validating a path here, only a signature.
 	stub := &x509.Certificate{
 		PublicKey:             pub,
-		PublicKeyAlgorithm:    x509.RSA,
+		PublicKeyAlgorithm:    algorithm,
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign,
 	}
 	return cert.CheckSignatureFrom(stub)
+}
+
+// attestationAnchorMatches 判断 cert 的签名是否来自内置锚或任一外部锚，
+// 并回答「命中的是内置的还是外部的」。外部分开记，是因为它的信任级别不同：
+// 内置锚是我们发布时钉死的，外部锚是部署方自己填的。
+func attestationAnchorMatches(cert *x509.Certificate) (trusted, embedded bool) {
+	if embeddedKey := attestationGoogleRootPublicKey(); embeddedKey != nil {
+		if verifyAttestationSignatureWithKey(embeddedKey, cert) == nil {
+			return true, true
+		}
+	}
+	for _, key := range attestationExtraAnchors() {
+		if verifyAttestationSignatureWithKey(key, cert) == nil {
+			return true, false
+		}
+	}
+	return false, false
 }
 
 // attestationCertificateSerialHex renders a certificate serial the way the Google

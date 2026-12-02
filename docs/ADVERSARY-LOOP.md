@@ -153,6 +153,30 @@ next   把改写层下沉到内核与构建产物：cpuinfo 供应商段、overl
 读数：红方目前的伪装**只在声明层成立**。41 个身份全部落在同一套 Tensor 核集上，
 四条内核/构建产物通道同时否掉 39 份样本，红方平均存活率 0.17。
 
+## 七点五、TEE 通道真机跑通了（附一次换根事故）
+
+真机（Pixel 6 / Android 14）第一次把证明链完整传上来之后，暴露了两个问题：
+
+1. **投影层截断**：LanDetails.lanFieldValue 统一 clean(value, 512)，把 4136 字符的链截成 512，
+   半截 DER 会被判成「链是假的」。已按 key 给上限（ttestationChain → 12288）。
+2. **锚过期**：Google 在 RKP 迁移里把链顶端的根从 RSA-4096 换成了 ECDSA P-384
+   （CN=Key Attestation CA1），我们只认旧 RSA 锚，于是**所有现代手机**都被判
+   ROOT_NOT_GOOGLE。已把锚类型泛化并支持 SIGMARK_ATTESTATION_EXTRA_ROOTS。
+
+修完之后的真机结论：
+
+`
+Trusted=true  RootKind=GOOGLE_HARDWARE
+SecurityLevel=TRUSTED_ENVIRONMENT  BootState=UNVERIFIED
+ChallengeChecked=true
+`
+
+**BootState=UNVERIFIED 是红方的痕迹**：设备自己解析出来是 Verified，
+而 TEE 签的证书写的是 UNVERIFIED —— 这正是 ATTESTATION_CONFLICT 要抓的形状。
+这台自定义 ROM 改写了属性层，但没动安全世界。
+
+细节与边界见 [硬件证明通道](ATTESTATION-CHANNEL.md)。
+
 ## 八、R-001 的连带后果：三条内核通道会一起失守
 
 这一条是本轮最重要的判断，写在这里是因为它决定了优先级。

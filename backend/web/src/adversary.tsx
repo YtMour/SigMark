@@ -335,12 +335,18 @@ function MovePanel({moves,onAppended}:{moves:Move[];onAppended:()=>Promise<void>
     <div className="adversary-form">
       <label>哪一方<select value={side} onChange={event=>setSide(event.target.value)}>
         <option value="red">红方（自定义系统）</option><option value="blue">蓝方（检测器）</option></select></label>
-      <label>改了什么<input required maxLength={600} value={change} placeholder="例：按 UID 改写 model/device（用户空间）" onChange={event=>setChange(event.target.value)}/></label>
+      <label className="wide">改了什么
+        <textarea required maxLength={600} rows={2} value={change} placeholder="例：按 UID 改写 model/device（用户空间）" onChange={event=>setChange(event.target.value)}/>
+        <small className="form-hint">一行只写一个动作；两边同一轮都改了就分成两行记，否则结果归因不清。</small>
+      </label>
       <label>哪条通道看见<input maxLength={200} value={channel} placeholder="例：hardware.coreSet 看见，cpuCapacity 没看见" onChange={event=>setChannel(event.target.value)}/></label>
-      <label>改前 S<input type="number" min={0} max={1} step={0.01} value={before} placeholder="0.20" onChange={event=>setBefore(event.target.value)}/></label>
-      <label>改后 S<input type="number" min={0} max={1} step={0.01} value={after} placeholder="0.60" onChange={event=>setAfter(event.target.value)}/></label>
-      <label>下一招<input maxLength={300} value={next} onChange={event=>setNext(event.target.value)}/></label>
-      <button onClick={()=>void submit()} disabled={saving||!change.trim()}>{saving?'写入中…':'记一笔'}</button>
+      <label>改前 S<input type="number" min={0} max={1} step={0.01} value={before} placeholder="0.20" inputMode="decimal" onChange={event=>setBefore(event.target.value)}/><small className="form-hint">0–1，留空表示没测</small></label>
+      <label>改后 S<input type="number" min={0} max={1} step={0.01} value={after} placeholder="0.60" inputMode="decimal" onChange={event=>setAfter(event.target.value)}/><small className="form-hint">0–1，越接近 1 伪装越完整</small></label>
+      <label className="wide">下一招<input maxLength={300} value={next} placeholder="例：把改写层下沉到内核" onChange={event=>setNext(event.target.value)}/></label>
+      <div className="form-actions">
+        <button onClick={()=>void submit()} disabled={saving||!change.trim()}>{saving?'写入中…':'记一笔'}</button>
+        <small className="muted">只追加，写错也留痕</small>
+      </div>
     </div>
     {error&&<p className="tag warn" role="alert">{error}</p>}
     {moves.length?<div className="table-wrap"><table>
@@ -385,7 +391,10 @@ function BlindSetPanel({entries,onAppended}:{entries:BlindEntry[];onAppended:()=
         <option value="model">机型</option><option value="asset">资产编号</option><option value="rom">ROM 版本</option></select></label>
       <label>标签<input required maxLength={120} value={label} placeholder="例：MI 8 或 1.21.2-rom" onChange={event=>setLabel(event.target.value)}/></label>
       <label>备注<input maxLength={400} value={note} placeholder="例：未改装对照组，只用来看分数" onChange={event=>setNote(event.target.value)}/></label>
-      <button onClick={()=>void submit()} disabled={saving||!label.trim()}>{saving?'登记中…':'登记'}</button>
+      <div className="form-actions">
+        <button onClick={()=>void submit()} disabled={saving||!label.trim()}>{saving?'登记中…':'登记'}</button>
+        <small className="muted">盲测集只打分，不调参</small>
+      </div>
     </div>
     {error&&<p className="tag warn" role="alert">{error}</p>}
     {entries.length?<div className="table-wrap"><table>

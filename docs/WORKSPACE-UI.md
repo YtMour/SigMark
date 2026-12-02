@@ -325,3 +325,36 @@ Vite 报的 `gzip: 68 kB` 只是「压缩后会多大」，服务端**从来没�
 `enabled: Boolean(selected)` 避免空 path 请求；重算这类写操作成功后 `invalidateApi` 再 refresh。
 
 已知边界：GET 的前端超时随迁移归共享层（原 15/12/20 秒），`api-cache` 目前没有 timeout 选项。
+
+---
+
+## 表单设计：从「六条横杠叠在一起」到可读的表单
+
+用户截图指向对抗台账的表单：六个字段竖着贴在一起，label 与上面的输入框几乎零距离。
+根因不是间距值太小，而是 **`.adversary-form` 在 CSS 里一条规则都没有**，退回块流：
+全局 `label` 只有 4px 内部间距、label 与 label 之间没有间隔、`input` 是 `width:100%`。
+
+三条设计规矩（不是补 margin，而是定结构）：
+
+1. **字段之间用栅格 gap**，不给每个 label 加 margin（加 margin 一定漏掉某一个）；
+2. **长文本跨整行、短数值收窄**：`改了什么` / `下一招` 用 `.wide` 跨列并换成 `textarea`，
+   `改前 S` / `改后 S` 限宽 9rem —— 信息密度按内容分配，不是所有东西一样宽；
+3. **动作行单独一行**（`.form-actions`）：填完 → 提交在视觉上有段落感，
+   并把「只追加，写错也留痕」「盲测集只打分不调参」这类约束放在按钮旁边。
+
+同时把控件尺寸统一（高度 2.5rem、圆角 .6rem、字号 .92rem、textarea 最小 4.75rem 可纵向拉伸），
+并把全局 `label` 内部间距从 4px 提到 `--space-2`（7px）——这一条同时修好了所有页面的
+「标签像贴在输入框里」。
+
+### 全站审计：谁还没有样式
+
+写了个一次性审计（类名来自 tsx 的 `className`，与全部 CSS 求差集，跳过工具类），得到 10 个
+有语义但零规则的容器类。补了 7 个真正需要布局的：`.adversary-workspace`（grid gap）、
+`.cluster-expectations-row`（两列 + padding）、`.page-size`、`.reader-return`、
+`.release-panel`、`.merge-impact`、`.score-authenticity / .score-undecided / .verification-coverage`。
+剩下 3 个（`.archive-heading`、`.score-*` 之外的两个）只作语义钩子，子元素已有样式，不动。
+
+守卫：`test/a11y-contrast.test.mjs` 加到 **21 项**，新增「`.adversary-form` 必须是 grid 且有 gap」与
+「`label` 间距必须是 `--space-2`」，坏掉即红。
+
+**未验证**：真实浏览器目视（用 dist CSS + 类名核对，未截图）。

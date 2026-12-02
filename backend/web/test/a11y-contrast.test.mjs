@@ -133,3 +133,18 @@ test('page-loader 覆盖全部按需加载的页面', () => {
     assert.match(source, new RegExp("import\\('\\./" + page + "'\\)"), 'page-loader 缺少 ' + page + ' 的预取入口');
   }
 });
+
+// 表单可读性守卫：对抗台账那个表单曾经一条样式都没有，六个字段竖着贴成六条横杠。
+test('对抗表单用栅格排布，字段之间有间距', () => {
+  const block = /\.console-shell \.adversary-form \{[^}]*\}/.exec(css);
+  assert.ok(block, '.adversary-form 又变成没有样式的块流了');
+  assert.match(block[0], /display:\s*grid/);
+  assert.match(block[0], /gap:/);
+  assert.match(block[0], /grid-template-columns/);
+});
+
+test('标签与控件之间有节奏间距，不是贴着', () => {
+  const block = /\.console-shell label \{[^}]*\}/.exec(css);
+  assert.ok(block, 'label 间距规则丢失');
+  assert.match(block[0], /gap:\s*var\(--space-2\)/, 'label 内部间距退回了 4px 级别，标签会像贴在输入框里');
+});

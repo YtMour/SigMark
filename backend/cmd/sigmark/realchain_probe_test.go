@@ -32,13 +32,18 @@ func TestRealDeviceChainVerifies(t *testing.T) {
 		result.Trusted, result.RootKind, result.Reason, result.FailedAt,
 		result.SecurityLevel, result.VerifiedBootState, result.ChallengeChecked)
 	t.Logf("Detail: %s", result.Detail)
-	// 不注入外部锚时**必须**失败在 root 阶段，且原因是 ROOT_NOT_GOOGLE。
-	// 这条断言的意义：它记录了「Google 换根之后我们的默认配置已经过期」这个事实，
-	// 而不是把它悄悄放过。真正让链验过的是 realchain_pinned_test.go。
-	if result.Trusted {
-		t.Fatal("没注入外部锚却验过了：说明内置锚被换成了设备自己的根，那是把验证器变成橡皮章")
+	// 官方 ECDSA 根（Key Attestation CA1）已内置，所以**不设任何环境变量也必须验过**。
+	//
+	// 这条断言的方向变过一次，值得记下来：起初它是「必须失败在 ROOT_NOT_GOOGLE」，
+	// 用来钉住「我们的锚过期了」这个事实；内置官方根之后，它反过来钉「内置的根是对的」。
+	// 两个方向都有价值，但**必须同时存在**——
+	//   · 这一条保证「什么都不配置时，现代设备能验过」；
+	//   · TestRealChainFailsWithNoAnchors 保证「把锚拿掉时，必须失败」。
+	// 只有前者会漏掉「锚其实是从设备抄的」；只有后者会漏掉「锚过期了」。
+	if !result.Trusted {
+		t.Fatalf("内置了官方根却验不过：%s / %s — %s", result.FailedAt, result.Reason, result.Detail)
 	}
-	if result.FailedAt != "root" || result.Reason != AttestationReasonRootNotGoogle {
-		t.Fatalf("期望在 root 阶段以 ROOT_NOT_GOOGLE 失败，实际 %s / %s", result.FailedAt, result.Reason)
+	if result.RootKind != AttestationRootGoogleHardware {
+		t.Fatalf("RootKind = %s，应为 GOOGLE_HARDWARE", result.RootKind)
 	}
 }

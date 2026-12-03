@@ -158,7 +158,7 @@ next   把改写层下沉到内核与构建产物：cpuinfo 供应商段、overl
 真机（Pixel 6 / Android 14）第一次把证明链完整传上来之后，暴露了两个问题：
 
 1. **投影层截断**：LanDetails.lanFieldValue 统一 clean(value, 512)，把 4136 字符的链截成 512，
-   半截 DER 会被判成「链是假的」。已按 key 给上限（ttestationChain → 12288）。
+   半截 DER 会被判成「链是假的」。已按 key 给上限（attestationChain → 12288）。
 2. **锚过期**：Google 在 RKP 迁移里把链顶端的根从 RSA-4096 换成了 ECDSA P-384
    （CN=Key Attestation CA1），我们只认旧 RSA 锚，于是**所有现代手机**都被判
    ROOT_NOT_GOOGLE。已把锚类型泛化并支持 SIGMARK_ATTESTATION_EXTRA_ROOTS。

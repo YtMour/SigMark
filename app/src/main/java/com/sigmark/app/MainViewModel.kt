@@ -133,8 +133,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // 证明链与挑战值：字段集 31 起随报告上传。这是 TEE 通道从「设备自述」变成
         // 「可验证据」的唯一路径，所以它必须和 keyProtection 同一次探测产出 ——
         // 分两次探测会拿到两把不同的钥匙，链与挑战值对不上，服务端只会判「未绑定」。
+        //
+        // 挑战值优先用**服务端下发**的那个：领到之后这条链才真正绑定到「这一次采集」。
+        // 领不到（服务端没开、断网、解码失败）就退回本地随机数 —— 报告照发，
+        // 只是服务端会把这条证据标成 self-issued。**可选增强不该阻断主功能。**
         val attestation = withContext(Dispatchers.IO) {
-            runCatching { AttestationProbe.probe() }.getOrNull()
+            val issued = endpoint?.let { AttestationChallenge.issue(it) }
+            val challenge = issued?.let { AttestationChallenge.decode(it.challengeBase64) }
+            runCatching {
+                if (challenge != null) AttestationProbe.probe(challenge) else AttestationProbe.probe()
+            }.getOrNull()
         }
         val chainItem = attestationItem(
             "attestationChain", "硬件证明链（base64 DER）", attestation?.chainBase64,

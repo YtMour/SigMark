@@ -120,6 +120,16 @@ var versionedParameters = []versionedParameter{
 	// 用 512 卡它只会让这条通道永远通不了。
 	{"environment", "attestationChain", 31},
 	{"environment", "attestationChallenge", 31},
+	// 字段集 32：内核伪文件的**身份**，而不只是内容。
+	//
+	// 为什么必须单独一条：字段集 31 之前，蓝方把 /proc/cpuinfo、cpu_capacity、/proc/meminfo
+	// 当成「红方碰不到的内核层」。这个判断在 2026-12-03 被推翻——自定义 ROM 在 bionic
+	// 的 open() 处按 uid 拦截，就能让应用进程读到编造的内容，而 adb shell 读到真值。
+	// 内容从此可编，只有「这个文件到底是谁」还留在 libc 之外的 lstat/fstat 语义里。
+	//
+	// 因此这条值记的不是读数，是读数背后那几个文件的对象身份：dev、ino、size、blocks、
+	// 以及 /proc/self/fd 指向哪里。一条探针对不上，就说明内容不是内核给的。
+	{"environment", "kernelProvenance", 32},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -212,6 +222,12 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 			// 挑战值是几十字节的随机数，用它自己的长度上限，不要跟着链放宽。
 			return len(*p.Value) <= attestationChallengeMaxLen && attestationChainB64.MatchString(*p.Value)
 		}
+		if p.Group == "environment" && p.Key == "kernelProvenance" {
+			// 结构校验，不是长度校验。这条值的形状是 "一组探针用 ; 连接"，
+			// 每一组 9 个字段用 | 连接。允许任意字符串等于让「一个写坏的数字」
+			// 在库里变成一条看似通过的证据——而半份身份证据比没有更糟。
+			return len(*p.Value) <= kernelProvenanceMaxLen && kernelProvenanceWire.MatchString(*p.Value)
+		}
 		if p.Group == "system" && p.Key == "romArtifactSha256" {
 			// 只认 64 位小写十六进制。大小写混用会让「同一份产物」在两份报告里是两种写法，
 			// 绑定的意义就没了；而放任任意字符串等于允许把一句备注当哈希。
@@ -237,6 +253,15 @@ const (
 
 // 标准 base64，允许尾部 = 补齐。不接受换行/空白：报告里出现换行会让下游解码器行为分化。
 var attestationChainB64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+
+// 内核通道文件身份：1–8 组探针，每组 path + 7 个十六进制数。
+//
+// 为什么在协议层就把形状钉死：这条值的用途是「证明这不是内核给的」，
+// 形状松一点，一份写坏的证据就能进库，然后在判定阶段被当成「解析不了」——
+// 于是「红方投影」和「我们自己的序列化 bug」在库里永远分不开。
+var kernelProvenanceWire = regexp.MustCompile(
+	`^[^|;\x00-\x1f]{1,64}(\|[0-9a-f]{1,16}){7}` +
+		`(;[^|;\x00-\x1f]{1,64}(\|[0-9a-f]{1,16}){7}){0,7}$`)
 
 var decoderName = regexp.MustCompile(`^[a-zA-Z0-9._+\-]{1,128}$`)
 var decodeDuration = regexp.MustCompile(`^[0-9]{1,9} ms$`)
@@ -561,7 +586,12 @@ type Report struct {
 	Metrics          []Metric    `json:"metrics"`
 	Feedback         string      `json:"feedback,omitempty"`
 	Parameters       []Parameter `json:"parameters,omitempty"`
-	Coverage         []Coverage  `json:"coverage,omitempty"`
+	// ChallengeBinding 记录证明链里那个挑战值的来源，服务端在 submit 时写入，客户端不上传。
+	// server-issued = 链里的 challenge 是服务端这次下发的，能证明「链和这次采集绑在一起」；
+	// self-issued   = 链里的 challenge 是 App 自己生成的，只能证明「链里有这么一段数」，绑不住本次采集。
+	// 两种情况下 evidenceTier 都可能是 ATTESTED，不写出来读者就会把后者误读成前者。
+	ChallengeBinding string     `json:"challengeBinding,omitempty"`
+	Coverage         []Coverage `json:"coverage,omitempty"`
 }
 
 var (
@@ -604,6 +634,9 @@ func decodeStrict(r io.Reader, dst any) error {
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 32 {
+		return 268 // 244 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 31 {
 		return 267 // 243 fixed keys and up to 24 dynamic partition rows.
 	}

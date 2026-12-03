@@ -1,5 +1,41 @@
 # Pixel 6 单机提分路线
 
+> ## ⚠️ 2026-12-03 总修订：本文的「83/D 天花板」前提已失效
+>
+> 本文所有「B 线封顶 83/D」的推导，都建立在一个前提上：
+>
+> > 「`cpu_capacity` 和 `CmaTotal` 是 Tensor G1 的物理事实，任何伪装都改不动。」
+>
+> **这个前提只在「属性层伪装」下成立。** 换成自定义 ROM 改 libc 之后：
+>
+> | 通道 | app（uid ≥ 10000）实测 | shell（uid 2000）实测 | 本文的判断 |
+> |---|---|---|---|
+> | `/proc/cpuinfo` `CPU part` | `0xd46` | `0xd05` | 改不动 ❌ **已失效** |
+> | `cpu_capacity` cpu0–3 | `256` | `160` | 改不动 ❌ **已失效** |
+> | `cpu_capacity` cpu4–6 | `640` | `498` | 改不动 ❌ **已失效** |
+> | `/proc/meminfo` `CmaTotal` | `458752` | `667648` | 改不动 ❌ **已失效** |
+> | `kernel_max` | `7` | `31` | 未提及，已一并覆盖 |
+>
+> 机制：不是改内核，是在 bionic `open()` 处按 uid 返回生成的 memfd 内容。
+> shell 仍读真值是正确行为（系统侧要用真实拓扑）。
+>
+> **所以本文的以下判断需要重新评估，不要直接引用：**
+> - 「B 线不要设成 KPI，因为天花板是 D 而且那个 D 是唯一正确答案」→ 前提没了
+> - 「`FOREIGN_PROFILE` + `DECISIVE_FOREIGN_PROFILE` cap −30 不能改」→ 具体数值已可改
+> - 「全修可修的 = 83 / D，天花板由 `cpu_capacity` + `CmaTotal` 是物理事实决定」→ 同理
+>
+> 但**其中一条警告仍然有效且更重要了**：
+> `FOREIGN_PROFILE` 的判定（`hardware_facts.go:858`）会遍历**其他**已登记 SoC 的
+> `capacities`/`cmaMiB`，实测值撞上任何一个就判 30 分封顶 D，**且不要求声明的 SoC 在登记表里**。
+> 所以「改得动」不等于「随便改」——人设的容量序列和 CMA 值不能撞任何已登记值。
+> 该约束已由 AOSP 侧 `capacity_foreign_profile_test.py` 守着（含反向验证）。
+>
+> 完整实测：`D:\pixel6AOSP\02-项目文档\20261203-内核通道覆盖现状与R-001失效.md`
+> 红方优先级修订：[`red-team-roadmap.md`](red-team-roadmap.md) §四
+>
+> **给后期优化 SigMark 的人**：本文的分数是**属性层伪装**的实测结果，不是
+> 「任何伪装手段的上限」。引用时请把限定条件一起带上。
+
 这份文档只回答一个问题：**手上这台 Pixel 6（`35241FDF6S1P3K`，oriole / gs101 / Tensor G1），要怎么做才能让指纹分数变高。**
 
 它不重复讲判据原理（那在 [`docs/SECURITY-SCORE.md`](../SECURITY-SCORE.md)），也不重复讲伪装面清单（那在 [`pixel6-samsung-disguise.md`](pixel6-samsung-disguise.md)）。它是一份**动作清单加实测结果**。

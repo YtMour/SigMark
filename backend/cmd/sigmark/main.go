@@ -218,6 +218,10 @@ func (s server) routes() http.Handler {
 	r.Get("/api/downloads/current", s.downloadInfo)
 	r.Route("/api", func(api chi.Router) {
 		api.Post("/v1/reports", limit(rate.NewLimiter(2, 8))(http.HandlerFunc(s.submit)).ServeHTTP)
+		// 证明挑战值：服务端下发、一次性、10 分钟寿命。
+		// 挂在 /api/v1 根下而不是 /api/admin 下——领它的是采集 App，手里只有报告接口的匿名额度。
+		// 挂在管理端会让 App 永远 401、退回本地随机数，于是「闭包接好了但真机永远 self-issued」。
+		s.mountAttestationChallengeRoutes(api)
 		api.Route("/admin", func(admin chi.Router) {
 			admin.Use(limit(rate.NewLimiter(6, 20)))
 			admin.With(limit(rate.NewLimiter(1, 5))).Post("/login", s.login)
@@ -256,8 +260,6 @@ func (s server) routes() http.Handler {
 				s.mountRomArtifactRoutes(read)
 				// 对抗看板 + 台账 + 盲测集：红蓝双向攻坚共用的一块记分板。
 				s.mountAdversaryRoutes(read)
-				// 证明挑战值：服务端下发、一次性、10 分钟寿命。
-				s.mountAttestationChallengeRoutes(read)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})
@@ -368,15 +370,27 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !report.valid() {
-		// 只留一行摘要：具体哪条不合法由调用方按 valid() 自己复现，
-		// 逐条诊断属于排查期的临时手段，不该留在生产日志里（它会打印用户上报的值）。
-		log.Printf("submit report rejected: schema=%d fieldSet=%d params=%d metrics=%d",
-			report.SchemaVersion, report.FieldSetVersion, len(report.Parameters), len(report.Metrics))
+		// 摘要一行 + **第一个不合法的字段名**。只打字段名（group.key）与状态，不打值：
+		// 值可能含用户数据，而定位问题根本不需要它。
+		//
+		// 为什么加这一个名字：没有它的时候，一条 `invalid_report` 只给出计数，
+		// 排查只能靠猜字段集、猜锚点、猜 key 冲突，猜了十几轮都不是原因——
+		// 加一个新字段后上传被拒，第一件事永远是「是哪一条不合法」。
+		log.Printf("submit report rejected: schema=%d fieldSet=%d params=%d metrics=%d firstInvalid=%s",
+			report.SchemaVersion, report.FieldSetVersion, len(report.Parameters), len(report.Metrics),
+			firstInvalidParameter(report))
 		fail(w, 400, "invalid_report")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
+	// 客户端无权声明绑定强度，先把上传里的这一项清掉。
+	//
+	// 不清会怎样：客户端不发 attestationChallenge，却带上
+	// `"challengeBinding":"server-issued"`，就凭空把一条自生成链标成服务端下发——
+	// 那正是这个字段要防的事，而 DisallowUnknownFields 拦不住它（它是结构体里的已知字段）。
+	// 服务端唯一有权写这个值，所以解码后无条件重置，只认下面判定的结果。
+	report.ChallengeBinding = ""
 	config, err := s.readSettings(ctx)
 	if err != nil {
 		fail(w, 503, "storage_unavailable")
@@ -396,16 +410,30 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 	// 只在「带了」的时候校验，不做强制——字段集 31 之前的客户端根本没有这个字段，
 	// 一刀切会拒掉所有旧版 App。但**带了伪造值必须拒**：那说明有人在试图用
 	// 自编的挑战值绕过绑定，这种请求不该进库。
+	// 挑战值：只拒「重放」与「过期」，客户端自生成的一律照收。
+	//
+	// 第一版把「服务端没发过」也判成 400，结果所有真实上传全部失败——
+	// App 的挑战值是 UUID.randomUUID() 自己生成的。绑定强度不足不是合法性不足，
+	// 正确的处置是降级并标注，不是拒绝服务。
 	if challenge, present := attestationChallengeOf(report.Parameters); present {
-		if ok, reason := s.consumeAttestationChallenge(ctx, challenge); !ok {
-			log.Printf("attestation challenge rejected: %s", reason)
+		source, reason := s.classifyAttestationChallenge(ctx, challenge)
+		switch source {
+		case challengeReplayed, challengeExpired:
+			log.Printf("attestation challenge rejected (%s): %s", source, reason)
 			send(w, 400, map[string]any{
 				"error":  "attestation_challenge_invalid",
 				"reason": reason,
-				"next":   "重新领取 GET /api/admin/attestation/challenge，再用它生成钥匙后重采。",
+				"next":   "重新领取 GET /api/v1/attestation/challenge，再用它生成钥匙后重采。",
 			})
 			return
+		case challengeSelfIssued:
+			// 不拦，但记下来：这条报告的 TEE 证据绑定强度低一档。
+			log.Printf("attestation challenge is self-issued: %s", reason)
 		}
+		// 绑定强度随报告一起落库，而不是只写日志：
+		// 读报告的人应该能直接看到「这条证据是自生成还是服务端下发」，
+		// 而不是翻服务器日志才知道 ATTESTED 打了个折。
+		report.ChallengeBinding = source
 	}
 
 	id, linked, err := s.storeReport(ctx, config.Batch, report, key)
@@ -525,7 +553,10 @@ func (s server) reports(w http.ResponseWriter, r *http.Request) {
 	  'buildId',jsonb_path_query_first(body,'$.parameters[*] ? (@.group == "system" && @.key == "buildId" && @.status == "AVAILABLE").value'),
 	  'romHint',jsonb_path_query_first(body,'$.parameters[*] ? (@.group == "system" && @.key == "romHint" && @.status == "AVAILABLE").value'),
 	  'appVersion',body->'appVersion','schemaVersion',body->'schemaVersion',
-	  'collectorVersion',body->'collectorVersion','fieldSetVersion',body->'fieldSetVersion'),trashed_at
+	  'collectorVersion',body->'collectorVersion','fieldSetVersion',body->'fieldSetVersion',
+	  -- 挑战值来源。列表里也要带：读报告的人第一眼在列表上判断「这条 ATTESTED 值不值钱」，
+	  -- 只放在详情里等于让人先点开才知道。旧报告没有这个键，jsonb_build_object 会给 null。
+	  'challengeBinding',body->'challengeBinding'),trashed_at
 	  FROM reports `+reportDimensions+` WHERE `+archivePredicate+archiveFacets+`
 	  AND (trashed_at IS NOT NULL)=$8
 	  AND ($9::timestamptz IS NULL OR (received_at,id)<($9::timestamptz,$10::uuid))

@@ -38,7 +38,10 @@ private val diagnosticFields = mapOf(
     "environment" to setOf("selinuxDomain", "buildSignals", "systemDebuggable", "verifiedBoot", "vbmetaState", "flashLock",
         "keyguardSecure", "storageEncryption", "keyProtection",
         // 字段集 31：证明链与挑战值。它们是唯一能验的东西，不是摘要。
-        "attestationChain", "attestationChallenge"),
+        "attestationChain", "attestationChallenge",
+        // 字段集 32：内核伪文件的身份。它不放大字段上限（见 lanFieldLimit），
+        // 因为它是 5 组短记录拼起来的，离通用上限还很远。
+        "kernelProvenance"),
     "app" to setOf("version", "appDebuggable", "debuggerConnected","package","certSha256","channel"),
 )
 
@@ -144,8 +147,20 @@ internal fun lanFieldValue(value: String?, key: String = ""): String? =
 /** 与 Go 侧 `attestationChainMaxLen` 对齐；其余字段仍是 512。 */
 internal const val lanAttestationChainLimit = 12288
 
+/**
+ * 与 Go 侧 `kernelProvenanceMaxLen` 对齐。
+ *
+ * 5 组探针实测约 280–340 字符，看起来离 512 还有余量——但余量不是保证：
+ * 路径长度、inode 位数、探针条数任何一项变大，值就会被截断在 512。
+ * 截断的后果不是「少一点证据」，是**整份报告上传被 400 拒掉**（形状不合法），
+ * 而那表现成「采集一直失败」，会被当成网络问题排查很久。
+ * 所以这里按 Go 侧上限给足，不靠估算。
+ */
+internal const val lanKernelProvenanceLimit = 1024
+
 internal fun lanFieldLimit(key: String): Int = when (key) {
     "attestationChain" -> lanAttestationChainLimit
+    "kernelProvenance" -> lanKernelProvenanceLimit
     else -> 512
 }
 

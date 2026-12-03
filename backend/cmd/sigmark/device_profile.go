@@ -163,6 +163,10 @@ func (p *deviceProfile) sortIdentity() {
 // The returned slice order is a wire contract: the web client maps history counters
 // by position and renders metadata by code. Append labels, never reorder them.
 func profileSignals(parameters []Parameter) []profileLabel {
+	// 先扣除「文件不是它声称的那个」的读数，再建证据表。
+	// 位置在这里而不是在每条轴里：真伪轴、硬件轴、打分轴读的是同一张表，
+	// 在入口扣一次，三者才不会各自漏一处、各自说一套。
+	parameters, _ = suppressProjectedKernelChannels(parameters)
 	fields := map[string]profileEvidence{}
 	for _, p := range parameters {
 		k := p.Group + "." + p.Key

@@ -24,11 +24,18 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"golang.org/x/time/rate"
 )
+
+// errNoDatabase 表示这个进程没有连库。挑战值必须落库才能「一次性」，
+// 所以没有库时领不到挑战值——这是能力缺失，不是拒绝服务，上层回 503 让客户端降级。
+var errNoDatabase = errors.New("attestation challenge: 没有数据库连接")
 
 const (
 	// 挑战值 32 字节随机数：与 KeyMint 的 attestationChallenge 字段容量匹配，
@@ -50,6 +57,11 @@ type attestationChallengeIssue struct {
 
 // issueAttestationChallenge 生成并落库一个一次性挑战值。
 func (s server) issueAttestationChallenge(ctx context.Context) (attestationChallengeIssue, error) {
+	// 没有库就别往下走：挑战值必须落库才能「一次性」，纯内存方案在容器重启后
+	// 会静默失效（表现为「刚领的挑战值被判无效」）。这里显式报错，让上层回 503。
+	if s.db == nil {
+		return attestationChallengeIssue{}, errNoDatabase
+	}
 	raw := make([]byte, attestationChallengeBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return attestationChallengeIssue{}, err
@@ -79,15 +91,42 @@ func (s server) issueAttestationChallenge(ctx context.Context) (attestationChall
 	}, nil
 }
 
-// consumeAttestationChallenge 校验并消费一个挑战值。
+// 挑战值来源。这三个值决定 TEE 证据的**绑定强度**，不是一个布尔「通过/不通过」。
+const (
+	// challengeServerIssued：服务端下发、未过期、本次首次使用。
+	// 只有这一档能证明「这条链是为这次采集签的」。
+	challengeServerIssued = "server-issued"
+	// challengeSelfIssued：客户端自己生成的挑战值。App 在字段集 31 时就是这么做的
+	// （`UUID.randomUUID()`），服务端没发过它。这**不是错误**——它仍然防「抄别人的链」，
+	// 只是防不了「客户端自己编一个再自己核对」。把它当错误拒掉，等于让所有真实上传失败。
+	challengeSelfIssued = "self-issued"
+	// challengeReplayed：服务端发过、但已经用过。这是真异常，必须拒。
+	challengeReplayed = "replayed"
+	// challengeExpired：服务端发过、但已过期。时钟不对或超时，必须拒。
+	challengeExpired = "expired"
+)
+
+// classifyAttestationChallenge 判定挑战值来源并消费它。
 //
-// 返回 (true, "") 表示这个挑战值是**服务端发过、未过期、未被用过**的。
-// 其余情况返回 false 和一句人话原因——原因要能区分「没领过」「过期了」「用过了」，
-// 因为这三者指向完全不同的故障：客户端没接、时钟不对、重放。
-func (s server) consumeAttestationChallenge(ctx context.Context, challenge string) (bool, string) {
+// ## 一次真实的误判（这段注释比代码重要）
+//
+// 我第一版把「服务端没发过」直接判成 400，结果**所有真实上传全部失败**：
+// App 的挑战值是 `UUID.randomUUID()` 自己生成的，从来不在服务端表里。
+// 日志连续四条「这个挑战值不是服务端下发的」就是现场。
+//
+// 错在把「绑定强度」当成了「合法性」。客户端自生成的挑战值不是攻击，是**当前客户端的实现**；
+// 正确的处置是照收，但把它标成 `self-issued`，让下游知道这条证据的绑定强度低一档。
+// 安全上的失败方向应该是「降级并说明」，不是「拒绝服务」。
+func (s server) classifyAttestationChallenge(ctx context.Context, challenge string) (string, string) {
 	challenge = strings.TrimSpace(challenge)
+	if s.db == nil {
+		// 没库就判不了来源，只能按最保守的一档记：不声称绑定过。
+		return challengeSelfIssued, "服务端没有数据库连接，无法核对挑战值来源"
+	}
 	if challenge == "" {
-		return false, "未提交挑战值"
+		// 空值：客户端接了这个字段但取值失败（探针抛异常）。照收，
+		// 因为拒掉它等于让「探针坏了」变成「上传失败」，两个问题会混成一个。
+		return challengeSelfIssued, "挑战值为空，无法判断绑定强度"
 	}
 	// 一条 UPDATE ... RETURNING 完成「检查 + 标记已用」，避免 SELECT 再 UPDATE 之间的竞态。
 	// 两个并发请求拿同一个挑战值时，只有一个能拿到行。
@@ -98,9 +137,10 @@ func (s server) consumeAttestationChallenge(ctx context.Context, challenge strin
 		 WHERE challenge = $1 AND consumed_at IS NULL AND expires_at > now()
 		RETURNING expires_at`, challenge).Scan(&expiresAt)
 	if err == nil {
-		return true, ""
+		return challengeServerIssued, ""
 	}
-	// 没抢到：区分三种原因。这里再查一次是为了给出准确的诊断，不参与判定。
+	// 没抢到：查一次分清「发过但用过/过期」与「压根没发过」。
+	// 前两者是真异常（重放 / 时钟），第三者只是客户端自生成。
 	var rowExpires time.Time
 	var rowConsumed *time.Time
 	queryErr := s.db.QueryRow(ctx, `
@@ -108,11 +148,11 @@ func (s server) consumeAttestationChallenge(ctx context.Context, challenge strin
 		challenge).Scan(&rowExpires, &rowConsumed)
 	switch {
 	case queryErr != nil:
-		return false, "这个挑战值不是服务端下发的"
+		return challengeSelfIssued, "客户端自生成的挑战值（服务端未下发）"
 	case rowConsumed != nil:
-		return false, "这个挑战值已经被用过（一次性，防重放）"
+		return challengeReplayed, "这个挑战值已经被用过（一次性，防重放）"
 	default:
-		return false, "这个挑战值已过期"
+		return challengeExpired, "这个挑战值已过期"
 	}
 }
 
@@ -153,8 +193,20 @@ func (s server) attestationChallenge(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// mountAttestationChallengeRoutes 把领取挑战值的入口挂在 **api 根下**，不是管理端。
+//
+// 为什么不是管理端：会领挑战值的是采集 App，它手里只有报告接口的匿名额度，
+// 没有任何管理令牌。挂在 `/api/admin/` 下面，App 拿到的永远是 401，
+// 于是 `issue()` 返回 null、退回本地随机数——闭包看起来接好了，
+// 真机上却永远是 `self-issued`。这类「代码通了、链路没通」的错必须靠挂载位置避免。
+//
+// 匿名可达是否安全：挑战值本身会出现在证书里，不是秘密；秘密是「谁领过它」。
+// 谁都能提交报告，所以谁都能领挑战值，两者权限必须一致，否则绑定链就天生断一半。
 func (s server) mountAttestationChallengeRoutes(r httpRouter) {
-	r.Get("/attestation/challenge", s.attestationChallenge)
+	// 限流与上报接口同档：每次领取都会写一行库、还会顺手做一次清理，
+	// 不设限的话一个死循环客户端能把库刷成挑战值垃圾场。
+	r.Get("/v1/attestation/challenge",
+		limit(rate.NewLimiter(2, 10))(http.HandlerFunc(s.attestationChallenge)).ServeHTTP)
 }
 
 // httpRouter 是 chi.Router 的最小子集，避免这个文件为了一个方法去 import chi。

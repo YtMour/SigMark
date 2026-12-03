@@ -19,4 +19,7 @@
     ```
 
     发布后用 `GET /api/downloads/current` 核对 `version` / `versionCode` / `sha256` 三项；只核对前两项不够，sha256 对不上说明发布的不是刚构建的那个包。覆盖安装要求签名一致（debug keystore 的证书 SHA-256 应与 `signerSha256` 相同），不一致时不能 `adb install -r`，只能卸载重装——那会清掉本机样本，先问用户。
+
+    **debug 包必须显式传服务器地址**：`-PSIGMARK_LAN_URL=http://<LAN_BIND>:<LAN_PORT>`。不传时 `BuildConfig.LAN_ORIGIN` 是空串，`lanEndpoint("")` 返回 null，整条 LAN 链路静默失效——按钮能点、报告能生成、上传请求根本不发出去，而且没有任何报错。发布前用 `Get-Content app/build/generated/source/buildConfig/debug/com/sigmark/app/BuildConfig.java` 确认那一行不是空串。
 11. **投影层与协议层的上限必须对齐**。Go 侧放宽了某个字段的长度（例如 `attestationChain` 12288），Android 的 `lanFieldValue` 仍会按统一上限截断；截断后的半截二进制会被上游判成「伪造」，比字段空着更糟。加长字段时两边一起改，并用单元测试钉住（`LanFieldLimitTest`）。
+12. **新增「可选增强」型网络调用时，先确认端点挂在哪一组路由下**。采集 App 手里只有报告接口的匿名额度，没有管理令牌；把增强接口挂进 `admin.Group` 会让 App 永远拿 401，然后静默降级。这类错的现场是「代码通了、单测全绿、真机行为永远是降级档」，只能靠挂载位置测试（`TestAttestationChallengeRouteIsAnonymous`）挡住。

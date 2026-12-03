@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 31
-const dictionaryVersion = "sigmark-lan-fields/22"
+const latestFieldSet = 32
+const dictionaryVersion = "sigmark-lan-fields/23"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`
@@ -125,6 +125,10 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 	case "environment.attestationChallenge":
 		// 与链成对：只有挑战值可比对，验签结果才能绑到这一次采集。
 		f.ValueKind, f.Unit, f.Observer = "base64_bytes", "attestation_challenge", "APP_KEYMINT"
+	case "environment.kernelProvenance":
+		// 这不是读数，是「读数背后那个文件是谁」。观察者写成 APP_PROC 里的 fstat/lstat 语义，
+		// 单位写成文件对象身份：把它当普通文本字段，读者会以为这是内容的一部分。
+		f.ValueKind, f.Unit, f.Observer = "kernel_file_identity", "file_identity", "APP_PROC"
 	case "system.romArtifactSha256":
 		// 声明字段：值来自构建流水线，App 只是承载。观察者写成 DECLARED 而不是某个路径，
 		// 是因为这一行永远不来自读取——把声明写成观察就是整套取证叙事里最便宜的一种谎。

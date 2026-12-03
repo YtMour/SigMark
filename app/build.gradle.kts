@@ -29,8 +29,8 @@ android {
         applicationId = "com.sigmark.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 52
-        versionName = "1.23.0"
+        versionCode = 56
+        versionName = "1.25.1"
         testInstrumentationRunner = "com.sigmark.app.CapabilitySmoke"
     }
 
@@ -103,4 +103,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // android.jar 里的 org.json 是**空壳**：JVM 单元测试一调用就抛 "not mocked"。
+    // 主代码大量用 JSONObject 解析响应，测试里要覆盖解析逻辑就必须换成真实现。
+    testImplementation("org.json:json:20240303")
 }

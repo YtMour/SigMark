@@ -423,8 +423,19 @@ internal fun SectionBuilder.securityEnvironment(context: Context) {
                 "所以真机和模拟器上通常都是 0——0 表示受限，不是读取失败。" +
                 "只有 init、zygote 和系统守护进程才持有很宽的能力集。" +
                 "本项只记录内核事实，不参与判定。"))
-    observation("rootMountHints", "系统分区挂载线索",
-        SafeReader.node(SafeReader.Node.PROCESS_MOUNTINFO).map(::rootMountHints)
+    // Field set 32。内容之外的第二层：这几个文件到底是不是内核给的那个。
+    //
+    // 为什么单独一项而不是并进 cpuParts / cpuCapacity / cmaTotal：那三行是**读数**，
+    // 这一行是「读数背后的文件对象」。混在一起会让下游没法回答「值对得上但文件不对」
+    // 这种组合——而那恰好是 libc 投影唯一会留下的形状。
+    observation("kernelProvenance", "内核通道文件身份",
+        SafeReader.read("Os.open + Os.fstat + Os.stat（同源参照目录）",
+            "5 组探针：/proc/cpuinfo、cpu0/4/7 的 cpu_capacity、/proc/meminfo；每组记 fstat 的 dev/ino/size/blocks、" +
+                "stat(path) 的 dev/ino，以及同文件系统参照目录的 dev。") {
+            KernelProvenance.probeAll()
+        }.withNote("读数的出处，不是读数本身。用 memfd 冒充 /proc 时内容可以完全正确，" +
+            "但 fstat 与 stat(path) 对不上。仍需经过 libc：只拦 open() 的投影挡得住，拦 fstat/stat 的要 native 探针。"))
+    observation("rootMountHints", "系统分区挂载线索",        SafeReader.node(SafeReader.Node.PROCESS_MOUNTINFO).map(::rootMountHints)
             .withNote("只识别 overlay 挂载到系统分区、/sbin 或 /debug_ramdisk 的 tmpfs、路径含 .magisk 的挂载；自定义 ROM 也可能出现 overlay。"))
     observation("rootManagerVisible", "可见的 Root 管理应用",
         SafeReader.read("PackageManager.queryIntentActivities(MAIN / LAUNCHER)",

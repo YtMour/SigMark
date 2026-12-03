@@ -565,6 +565,13 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	for _, key := range hardwareKeys {
 		out.Evidence = append(out.Evidence, lookup(key))
 	}
+	// 文件身份这一行只在报告真的带了它的时候才进证据表。
+	// 放进 hardwareKeys 会让字段集 31 及以前的报告凭空多一条 NOT_ARCHIVED 缺口——
+	// 那些报告采集时这条通道还不存在，给它们记一笔「读不到」等于替历史编一次检测。
+	// 带了就要露出来（哪怕 status 是 UNAVAILABLE，那正是「探针失败了」该被看见的样子）。
+	if row := lookup(kernelProvenanceParameter); row.Status != "" && row.Status != "NOT_ARCHIVED" {
+		out.Evidence = append(out.Evidence, row)
+	}
 
 	type channel struct {
 		conflict  bool
@@ -799,6 +806,38 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 		case known && profile.cmaMiB == 0:
 			channels = append(channels, channel{unset: true, basis: "profile_unset:memory.cmaTotal"})
 		}
+	}
+
+	// 内核通道的「文件身份」。这条通道问的不是「值对不对」，而是
+	// 「这个值到底是不是内核给的」。2026-12-03 之前这个区别不存在——那时没人能在
+	// 应用进程里换掉 /proc 的内容。自定义 ROM 在 bionic open() 处按 uid 投影之后，
+	// 「值对得上」不再等于「内核说了这句话」。
+	//
+	// 三种结果必须分开，且与其它通道的语义保持一致：
+	//   - 带了且全部核对通过 → confirmed（内核确实回答了）
+	//   - 带了且有任一探针不一致 → conflict，basis 写 kernel_projection
+	//   - 没带（旧报告）→ 什么都不追加。没有这条通道的年代不存在这个问题，
+	//     给它们补一个缺口等于替旧报告编一次检测
+	//
+	// 带了但解析不出来 → unset，并且理由写明 unparseable：半份身份证据不能当成通过。
+	provenance := kernelProvenance{}
+	switch row := lookup(kernelProvenanceParameter); {
+	case row.Status == "" || row.Status == "NOT_ARCHIVED":
+		// 旧报告没有这一项，什么都不追加：给它补一个缺口等于替旧报告编一次检测。
+	case row.Status != "AVAILABLE" || strings.TrimSpace(row.Value) == "":
+		// 字段在、但没拿到：探针失败。这与「没带」是两件事，要留成缺口。
+		provenance = kernelProvenance{Present: true}
+	default:
+		provenance = parseKernelProvenance(row.Value)
+	}
+	switch {
+	case !provenance.Present:
+	case !provenance.Parsed:
+		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + kernelProvenanceParameter})
+	case len(provenance.projected()) > 0:
+		channels = append(channels, channel{conflict: true, basis: "kernel_projection"})
+	default:
+		channels = append(channels, channel{confirmed: true, basis: "kernel_projection"})
 	}
 
 	// A conflict outranks agreement: one contradictory pair is enough to review. Every

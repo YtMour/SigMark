@@ -1,4 +1,4 @@
-﻿.gradle/
+.gradle/
 build/
 **/build/
 local.properties
@@ -24,3 +24,14 @@ backend/sigmark.exe
 backend/sigmark-mcp.exe
 backend/sigmark
 backend/.sqlcheck.sql
+# output/：本机工作台目录。uiautomator 导出的 UI 层级（*.xml）、界面截图、覆盖率 JSON、
+# 本地样本库（*.db）、临时 APK/DEX 实验件、一次性探针脚本、运行日志都在这里，
+# 全部是可再生的运行产物，不进仓库。
+# 真机样本（output/chain.b64、output/root-*.pem）本来就只留在部署机上：
+# 相关测试读不到文件会 t.Skip，CI 不受影响。
+# 只保留文档里直接引用的少数文件：README/ARCHITECTURE 的图标母版、
+# DEVICE-VALIDATION 与 SENSOR-CAMERA-FINGERPRINT 引用的两批设备证据。
+/output/*
+!/output/imagegen/
+!/output/device-evidence-20261125/
+!/output/device-evidence-20261125-118/

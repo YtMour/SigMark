@@ -1,0 +1,104 @@
+package com.sigmark.app.collector
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 内核通道文件身份的编码测试。
+ *
+ * ## 为什么值得单独钉
+ *
+ * 这条值要和 Go 侧的 `kernelProvenanceWire` 正则逐字对齐。对不上的后果不是「少一个字段」，
+ * 而是**整份报告在上传时被 400 拒掉**——`invalid_report`，然后表现成「采集一直失败」。
+ * 那类错在模拟器上不会出现，因为采集器本身在真机上才跑得起来；只能靠这一层钉住编码。
+ *
+ * 反过来，如果编码松到「什么都收」，一份写坏的证据就会进库，然后在判定阶段被当成
+ * 「解析不了」。于是「红方投影」和「我们自己序列化坏了」在库里永远分不开。
+ */
+class KernelProvenanceTest {
+
+    private fun sample(
+        path: String,
+        fdDev: Long, fdIno: Long, size: Long, blocks: Long,
+        statDev: Long, statIno: Long, fsDev: Long,
+    ) = KernelProvenance.Sample(path, fdDev, fdIno, size, blocks, statDev, statIno, fsDev)
+
+    @Test
+    fun `hex is lowercase without prefix`() {
+        // Go 侧用 strconv.ParseUint(cell, 16, 64)，它接受大小写；
+        // 但「同一份证据两种写法」会让两次采集的字符串不等，所以这里钉死小写。
+        assertEquals("0", KernelProvenance.hex(0))
+        assertEquals("d", KernelProvenance.hex(13))
+        assertEquals("1f", KernelProvenance.hex(31))
+        assertEquals("f0000001", KernelProvenance.hex(4026531841L))
+        assertTrue(KernelProvenance.hex(255) == "ff")
+    }
+
+    @Test
+    fun `one honest probe has exactly eight fields`() {
+        val text = KernelProvenance.format(listOf(
+            sample("/proc/cpuinfo", 13, 4026532001L, 0, 0, 13, 4026532001L, 13)
+        ))
+        val fields = text.split("|")
+        assertEquals("字段数写在 Go 侧的 kernelProvenanceFieldCount 里，两边必须一致", 8, fields.size)
+        assertEquals("/proc/cpuinfo", fields[0])
+        assertEquals("d", fields[1])          // fddev
+        assertEquals("f00000a1", fields[2])  // fdino：4026532001 = 0xF00000A1
+        assertEquals("0", fields[3])          // size：procfs 恒为 0
+        assertEquals("0", fields[4])          // blocks
+        assertEquals("d", fields[5])          // statdev
+        assertEquals("f00000a1", fields[6])  // statino
+        assertEquals("d", fields[7])          // fsdev
+    }
+
+    @Test
+    fun `probes are separated by semicolon and keep their order`() {
+        val text = KernelProvenance.format(listOf(
+            sample("/proc/cpuinfo", 13, 1, 0, 0, 13, 1, 13),
+            sample("/proc/meminfo", 13, 5, 0, 0, 13, 5, 13),
+        ))
+        val groups = text.split(";")
+        assertEquals(2, groups.size)
+        // 顺序是证据的一部分：两次采集如果用不同顺序，读报告的人会以为结构变了。
+        assertEquals("/proc/cpuinfo", groups[0].split("|")[0])
+        assertEquals("/proc/meminfo", groups[1].split("|")[0])
+    }
+
+    @Test
+    fun `a projected probe keeps its numbers so the server can name the reason`() {
+        // memfd 冒名：fd 侧是 tmpfs 的 dev 与内容长度，路径侧仍是 procfs。
+        // 编码阶段不做判断，只负责把两组数原样送出去——判定属于服务端。
+        val text = KernelProvenance.format(listOf(
+            sample("/proc/cpuinfo", 0x1f, 999, 2048, 4, 13, 4026532001L, 13)
+        ))
+        val fields = text.split("|")
+        assertEquals("1f", fields[1])
+        assertEquals("800", fields[3]) // 2048 → 内容长度非零：procfs 不该有长度
+        assertEquals("4", fields[4])   // 占了数据块
+        assertEquals("d", fields[5])   // 路径侧仍是 procfs 的 dev
+    }
+
+    @Test
+    fun `empty sample list is not turned into a fake pass`() {
+        // 一个探针都没取到时必须返回空串，让上层判成「没拿到」。
+        // 编一个全零的样本比没有更糟：全零看起来像一次真实的核对。
+        assertEquals("", KernelProvenance.format(emptyList()))
+    }
+
+    @Test
+    fun `probe list covers both filesystems and both proc channels`() {
+        val paths = KernelProvenance.probes.map { it.path }
+        assertTrue("/proc/cpuinfo" in paths)
+        assertTrue("/proc/meminfo" in paths)
+        assertTrue(paths.any { it.endsWith("/cpu_capacity") })
+        // 参照目录必须与探针同文件系统，否则判定会把每一台诚实设备都判成换了来源。
+        for (probe in KernelProvenance.probes) {
+            if (probe.path.startsWith("/proc/")) {
+                assertTrue("${probe.path} 的参照目录该在 /proc 下", probe.reference.startsWith("/proc/"))
+            } else {
+                assertTrue("${probe.path} 的参照目录该是 sysfs", probe.reference.startsWith("/sys/"))
+            }
+        }
+    }
+}

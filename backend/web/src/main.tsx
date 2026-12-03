@@ -357,6 +357,12 @@ function Details({row,filters,pin,isBaseline,hasBaseline,startCompare}:{row:Repo
             <dt>Android API</dt><dd>{row.report.androidApi||'未记录'}</dd>
             <dt>采集器</dt><dd>{row.report.collectorVersion??'未记录'}</dd>
             <dt>字段集</dt><dd>{row.report.fieldSetVersion?`v${row.report.fieldSetVersion}`:'未记录'}</dd>
+            {/* 证明链挑战值的来源。旧报告没有这一项，此时整行不渲染——
+                把它画成「客户端自生成」等于替旧报告补一句我们没做过的判断。
+                两种来源都可能配上 ATTESTED，所以这一行不是装饰：它决定 ATTESTED 该怎么读。 */}
+            {row.report.challengeBinding&&<><dt>证明绑定</dt>
+              <dd data-challenge-binding={row.report.challengeBinding}>{caption(row.report.challengeBinding)}
+                {row.report.challengeBinding==='self-issued'&&<small> · 链能证明「里面有这段数」，不能证明「这段数是我们要的」</small>}</dd></>}
             <dt>报告编号</dt><dd><code>{row.id}</code></dd>
           </dl>
         </details>

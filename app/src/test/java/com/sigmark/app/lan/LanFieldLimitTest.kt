@@ -37,6 +37,22 @@ class LanFieldLimitTest {
     fun `limits match the Go allowlist`() {
         assertEquals(12288, lanFieldLimit("attestationChain"))
         assertEquals(512, lanFieldLimit("attestationChallenge"))
+        // 字段集 32：与 Go 侧 kernelProvenanceMaxLen 对齐。
+        assertEquals(1024, lanFieldLimit("kernelProvenance"))
+    }
+
+    @Test
+    fun `kernel provenance is never truncated below the Go ceiling`() {
+        // 真机 5 组探针实测 280–340 字符，离 512 还有余量——但余量不是保证。
+        // 这里直接用一条 1000 字符的值去撞上限：要证明的是「这条字段的上限就是 Go 侧那个数」，
+        // 而不是「今天恰好装得下」。装不下的后果不是少一点证据，是形状被截断 →
+        // 整份报告上传 400 → 表现成「采集一直失败」，会被当成网络问题查很久。
+        val probe = "/sys/devices/system/cpu/cpu0/cpu_capacity|e|ffffffffff|1000|0|e|ffffffffff|e"
+        val value = List(12) { probe }.joinToString(";").take(1000)
+        assertTrue("用例本身要能越过 512，否则测不到东西", value.length > 512)
+        assertEquals(value.length, lanFieldValue(value, "kernelProvenance")?.length)
+        // 而通用字段仍然在 512 收口，不能因为这一条就整体放宽。
+        assertEquals(512, lanFieldValue(value, "selinuxPolicy")?.length)
     }
 
     @Test

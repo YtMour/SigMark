@@ -927,6 +927,10 @@ func buildDeviceScoreForFieldSet(parameters []Parameter, labels []profileLabel, 
 }
 
 func buildDeviceScoreGated(parameters []Parameter, labels []profileLabel, capturedAt int64, gate scoreGate) deviceScore {
+	// 内核通道的文件身份先过一遍：被投影的读数降级成未读，绝不参与「一致」。
+	// 与 profileSignals 里那一处是同一次扣除的两个落点——那边管证据表（硬件轴、真伪轴读它），
+	// 这里管各轴自己直接读参数的部分。两处都调，顺序无关，因为函数是幂等的。
+	parameters, _ = suppressProjectedKernelChannels(parameters)
 	out := deviceScore{
 		Version:      scoreVersion,
 		Axes:         []scoreAxis{},
@@ -1587,7 +1591,17 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 			// cmaTotal to values no registry entry owns, and the same hardware that scored
 			// 74/D as an honest disguise scored 80/B as an unidentifiable one. The disguise
 			// was not better, the verdict was lighter.
-			if identity := identityMismatchKeys(conflictBasis); len(identity) > 0 {
+			// 内核通道被投影：这不是「值不一致」，是「内核没回答，回答的是别的东西」。
+			// 它比普通的通道冲突更硬，所以单独给一个决定性上限；而且它与身份通道
+			// 同时命中时只出一条上限——同一台机器只该有一个压档理由。
+			//
+			// 为什么压到 D：普通冲突的两种解释是「设备不对」或「厂商口径不同」，
+			// 后者是可接受的误差；而文件身份对不上只有一种解释——采集时有人换了内核的答案。
+			if kernelProjectionIn(conflictBasis) {
+				caps = append(caps, scoreCap{Code: "DECISIVE_KERNEL_PROJECTION", Band: bandD,
+					Reason: "采集时内核伪文件的身份与它声称的不一致，读数不是内核给出的：" +
+						scoreEvidenceSummary(hardware, keys)})
+			} else if identity := identityMismatchKeys(conflictBasis); len(identity) > 0 {
 				caps = append(caps, scoreCap{Code: "DECISIVE_PROFILE_UNMATCHED", Band: bandD,
 					Reason: "声明 SoC 已登记，但实测身份通道指向任何已登记画像之外（" +
 						strings.Join(identity, "、") + "）：" + scoreEvidenceSummary(hardware, keys)})

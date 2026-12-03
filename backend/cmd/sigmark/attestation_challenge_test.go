@@ -35,15 +35,13 @@ func TestAttestationChallengeEncoding(t *testing.T) {
 	}
 }
 
-func TestAttestationChallengeEmptyIsRejectedWithoutDB(t *testing.T) {
-	// 空挑战值不该走到数据库：它在协议层就该被拒。
+func TestAttestationChallengeEmptyIsSelfIssuedWithoutDB(t *testing.T) {
+	// 空挑战值不该拒收：它意味着「客户端接了这个字段但取值失败」，
+	// 而那属于探针问题，不该表现成「上传失败」。判定结果是自生成。
 	s := server{}
-	ok, reason := s.consumeAttestationChallenge(context.Background(), "   ")
-	if ok {
-		t.Fatal("空挑战值被判为有效")
-	}
-	if reason != "未提交挑战值" {
-		t.Fatalf("原因 = %q", reason)
+	source, _ := s.classifyAttestationChallenge(context.Background(), "   ")
+	if source != challengeSelfIssued {
+		t.Fatalf("空挑战值被判成 %q，应为 %q（自生成，照收）", source, challengeSelfIssued)
 	}
 }
 
@@ -67,22 +65,17 @@ func TestAttestationChallengeDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("领取结果不完整：%+v", issue)
 	}
 
-	// 第一次消费必须成功。
-	if ok, reason := s.consumeAttestationChallenge(ctx, issue.Challenge); !ok {
-		t.Fatalf("刚领取的挑战值被判无效：%s", reason)
+	// 第一次消费：服务端下发，必须判成 server-issued。
+	if source, reason := s.classifyAttestationChallenge(ctx, issue.Challenge); source != challengeServerIssued {
+		t.Fatalf("刚领取的挑战值被判成 %q（%s），应为 %q", source, reason, challengeServerIssued)
 	}
-	// 第二次必须失败，且原因要说「用过」——这是防重放的核心断言。
-	ok, reason := s.consumeAttestationChallenge(ctx, issue.Challenge)
-	if ok {
-		t.Fatal("同一个挑战值被消费了两次：重放防护失效")
+	// 第二次：发过但用过，必须判成 replayed —— 这是防重放的核心断言。
+	if source, _ := s.classifyAttestationChallenge(ctx, issue.Challenge); source != challengeReplayed {
+		t.Fatalf("同一个挑战值第二次被判成 %q，应为 %q（重放）", source, challengeReplayed)
 	}
-	if !strings.Contains(reason, "已经被用过") {
-		t.Fatalf("第二次消费的原因 = %q，应指出「已用过」", reason)
-	}
-	// 没领过的必须说「不是服务端下发的」。
-	if ok, reason := s.consumeAttestationChallenge(ctx, "bm90LWEtcmVhbC1jaGFsbGVuZ2U="); ok {
-		t.Fatal("伪造的挑战值被判为有效")
-	} else if !strings.Contains(reason, "不是服务端下发") {
-		t.Fatalf("伪造挑战值的原因 = %q", reason)
+	// 没领过的：判成 self-issued，**不是错误**。
+	// App 的挑战值是 UUID.randomUUID() 自己生成的，把它当错误会拒掉所有真实上传。
+	if source, _ := s.classifyAttestationChallenge(ctx, "bm90LWEtcmVhbC1jaGFsbGVuZ2U="); source != challengeSelfIssued {
+		t.Fatalf("未下发的挑战值被判成 %q，应为 %q（自生成，照收）", source, challengeSelfIssued)
 	}
 }

@@ -127,10 +127,10 @@ O(报告数) 并让更多端点共用）；它需要改写入路径，本轮的�
 
 两次的根因和第一次一模一样：jsonb_array_elements 在 FROM 里是 ValuePerCall SRF。
 所以新增了 query_shape_test.go 守卫：这三条 SQL 必须含 MATERIALIZED，并且不许再直接
-在 ody->'parameters' 上开 SRF。**这类回归不会报错**，只会让页面重新慢回一两秒。
+在 body->'parameters' 上开 SRF。**这类回归不会报错**，只会让页面重新慢回一两秒。
 
-同一轮还量到：/api/admin/reports?limit=20 36 ms、ield-coverage 54 ms、sset-identity/split-preview 57 ms、
-summary 58 ms、core-families 41 ms、dversary/survivability 43 ms、报告详情/画像/复测均 < 60 ms。
+同一轮还量到：/api/admin/reports?limit=20 36 ms、field-coverage 54 ms、asset-identity/split-preview 57 ms、
+summary 58 ms、core-families 41 ms、adversary/survivability 43 ms、报告详情/画像/复测均 < 60 ms。
 当前最慢的就是 
 epository-stats 的 39 ms。
 
@@ -138,7 +138,7 @@ epository-stats 的 39 ms。
 
 headers 中间件原来把所有响应（含静态资源）都设成 
 o-store，于是**每次刷新都重新下载**
-endor(222 KB) + index(190 KB) + 用到的页面 chunk —— 而 Vite 产物文件名本来就带内容哈希。
+vendor(222 KB) + index(190 KB) + 用到的页面 chunk —— 而 Vite 产物文件名本来就带内容哈希。
 现在 /assets/* 返回 Cache-Control: public, max-age=31536000, immutable，
 index.html 等未哈希资源返回 
 o-cache（升级后必须能立刻拿到新外壳）。实测响应头已生效。

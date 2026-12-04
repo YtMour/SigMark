@@ -123,6 +123,16 @@
     {
       "axis": "declaration",
       "keys": [
+        "cpu.cpuCapacity",
+        "cpu.cpuParts",
+        "memory.cmaTotal",
+        "runtime.glesRenderer"
+      ],
+      "reason": "SOC_UNREGISTERED"
+    },
+    {
+      "axis": "declaration",
+      "keys": [
         "environment.overlayDeviceCodename"
       ],
       "reason": "UNAVAILABLE"

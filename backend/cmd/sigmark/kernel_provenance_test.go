@@ -360,6 +360,75 @@ func TestScoreKernelProjectionIsDecisive(t *testing.T) {
 	}
 }
 
+// 看板口径：被投影的读数不许给 S 加分。
+//
+// 这一条是整件事的终点。前面所有判定（解析、降级、冲突通道）如果没接到这张表上，
+// 结果就是「报告上写着 D，而看板上的 S 还是 1」——分越高、证据越假，是这张表最不该有的样子。
+func TestSurvivabilityKernelProvenanceChannel(t *testing.T) {
+	channelOf := func(report surviveReport, key string) (surviveChannel, bool) {
+		for _, channel := range report.Channels {
+			if channel.Key == key {
+				return channel, true
+			}
+		}
+		return surviveChannel{}, false
+	}
+
+	// 1) 诚实：身份核对通过，同期其它通道照旧。
+	honest := surviveFixture(map[string]string{
+		"system.socModel": "gs101",
+		"cpu.cpuParts":    surviveTensorParts,
+		"memory.cmaTotal": "652 MiB",
+		"cpu.cpuCapacity": "160/498/1024",
+		kernelProvenanceParameter: honestProvenance(),
+	})
+	honestReport := surviveOf(honest, "Pixel 6")
+	if channel, ok := channelOf(honestReport, "kernel.provenance"); !ok || channel.State != surviveAgree {
+		t.Fatalf("诚实采集的内核身份应判 agree：%+v", honestReport.Channels)
+	}
+	if channel, ok := channelOf(honestReport, "hardware.coreSet"); !ok || channel.State != surviveAgree {
+		t.Fatalf("诚实采集的核集仍应 agree：%+v", honestReport.Channels)
+	}
+
+	// 2) 被投影：核集读数根本不成立，不许记 agree；身份通道是冲突。
+	projected := surviveFixture(map[string]string{
+		"system.socModel":         "gs101",
+		"cpu.cpuParts":            surviveTensorParts,
+		"memory.cmaTotal":         "652 MiB",
+		"cpu.cpuCapacity":         "160/498/1024",
+		kernelProvenanceParameter: realProjectedProvenance,
+	})
+	projectedReport := surviveOf(projected, "Pixel 6")
+	coreSet, ok := channelOf(projectedReport, "hardware.coreSet")
+	if !ok {
+		t.Fatal("缺 hardware.coreSet 通道")
+	}
+	if coreSet.State == surviveAgree {
+		t.Fatalf("被投影的核集读数被记成 agree：%+v", coreSet)
+	}
+	if channel, ok := channelOf(projectedReport, "kernel.provenance"); !ok || channel.State != surviveConflict {
+		t.Fatalf("投影必须让身份通道判冲突：%+v", projectedReport.Channels)
+	}
+	if projectedReport.Conflicts == 0 || projectedReport.Status != surviveVerdictDisguised {
+		t.Fatalf("投影必须让这台机器判 disguised：status=%s conflicts=%d",
+			projectedReport.Status, projectedReport.Conflicts)
+	}
+
+	// 3) 旧报告：没有这一项，记 missing（不是 agree，也不是 conflict），其它通道照旧参与。
+	legacy := surviveFixture(map[string]string{
+		"system.socModel": "gs101",
+		"cpu.cpuParts":    surviveTensorParts,
+	})
+	legacyReport := surviveOf(legacy, "Pixel 6")
+	channel, ok := channelOf(legacyReport, "kernel.provenance")
+	if !ok || channel.State != surviveMissing {
+		t.Fatalf("旧报告应记 missing：%+v", channel)
+	}
+	if coreSet, ok := channelOf(legacyReport, "hardware.coreSet"); !ok || coreSet.State != surviveAgree {
+		t.Fatalf("旧报告的核集判定被新通道带偏：%+v", coreSet)
+	}
+}
+
 func TestScoreHonestProvenanceAddsNoCap(t *testing.T) {
 	values, statuses := honestPixel6()
 	values[kernelProvenanceParameter] = honestProvenance()

@@ -541,6 +541,33 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonBootFlagZero,         // the flag exists but denies QEMU; no handset precedent
 		scoreReasonUnrecognisedBootFlag, // the flag exists in a spelling AOSP never writes
 		"UNPARSEABLE_PARTITION_DATES",   // same shape, usage axis, predates this batch
+
+		// 字段集 32–34 带来的三条。它们都属于「读到了，问题在我们这边」：
+		//
+		//   SOC_UNREGISTERED        登记表里没有这颗 SoC 的条目 → 新增一条
+		//   BELOW_ATTRIBUTION_FLOOR 有可指认的词但次数不够      → 补采或复核阈值
+		//   AMBIGUOUS_POLICY_TOKENS 只有 mali / tensor 这类词    → 换判据（补采无用）
+		//
+		// 三条分成三个码而不是一个，是因为**建议动作完全不同**。合成一个
+		// 「策略无法指认」会让操作员同时收到三条互相矛盾的建议。
+		scoreReasonSocUnregistered,
+		scoreReasonBelowAttributionFloor,
+		scoreReasonAmbiguousPolicyTokens,
+
+		// 这条一直存在，却从来没有登记进词表——2026-12-04 加前端的跨语言守卫时
+		// 才发现（前端也没有中文文案）。「发了但没登记」意味着：
+		//   - 词表测试认为一切正常（它只检查词表内的码可达）；
+		//   - 界面把原始码端给运维。
+		// 这正是「两个清单各自自洽、中间没人对账」的老形状。
+		// （UNPARSEABLE_PARTITION_DATES 已在上面，不重复。）
+		"UNMAPPED_SDK_LEVEL",
+
+		// 白名单的配套：Basis 里出现判据不认识的名字时，单列一条缺口。
+		// 不扣分，只让它现形。见 scoreReasonUnclassifiedBasis 的注释。
+		scoreReasonUnclassifiedBasis,
+
+		// 字段带了、但一个探针都没拿到。与 unparseable 分开：重采对这条有用。
+		scoreReasonProbeFailed,
 	}
 }
 
@@ -592,6 +619,28 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		{values: map[string]string{"system.bootQemu": "true"}},
 		// a structural channel that answered with a refusal, not with a value
 		{statuses: map[string]string{"cpu.cpuInfo": "UNAVAILABLE"}},
+		// SOC_UNREGISTERED：声明了一颗登记表里没有的 SoC。
+		// 四条按 SoC 门控的通道全部跳过，缺口必须点名它们。
+		{values: map[string]string{"system.socModel": "exynos9999"}},
+		// BELOW_ATTRIBUTION_FLOOR：策略里命中了可指认的词，但次数不到指控下限。
+		// 声明 sm8550（qualcomm），策略里 exynos=3 —— 不够指控，也不够确认。
+		{values: map[string]string{
+			"system.socModel": "sm8550",
+			selinuxVendorParameter: "tier=t1;files=3;bytes=16959" +
+				";exynos=3;slsi=0;gs101=0;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=0;mt6=0;kirin=0;mali=0",
+		}},
+		// AMBIGUOUS_POLICY_TOKENS：命中的只有 mali 这类不属于任何一家的词。
+		{values: map[string]string{
+			"system.socModel": "sm8550",
+			selinuxVendorParameter: "tier=t1;files=3;bytes=16959" +
+				";exynos=0;slsi=0;gs101=0;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=0;mt6=0;kirin=0;mali=7",
+		}},
+		// PROBE_FAILED：内核身份字段带了、状态 AVAILABLE，但值是空白
+		// （探针一个都没成功）。这不是「读不懂串」，是「没读到文件」。
+		{values: map[string]string{kernelProvenanceParameter: " "}},
+		// UNMAPPED_SDK_LEVEL：initialSdk 读到了，但不在映射表里。
+		// 取一个绝不可能出现在映射表里的等级，模拟「以后的新 SDK 我们先不认识」。
+		{values: map[string]string{"system.initialSdk": "99"}},
 	}
 	for _, probe := range probes {
 		for _, gap := range scoreDevice(probe.values, probe.statuses).Undetermined {
@@ -605,6 +654,15 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		if code == socFreqUncomparable {
 			// Covered where the ladder comparison itself lives: a captured kernel ladder with
 			// no registered expectation must leave a gap rather than a verdict.
+			continue
+		}
+		if code == scoreReasonUnclassifiedBasis {
+			// 这条码**故意**不出现在上面的探针集里：它产生于「Basis 里有一个判据不认识的
+			// 名字」，而那种名字只能由代码本身写错才会出现——正常的报告载荷造不出来。
+			// 用探针伪造一个反而会证明错误的东西（「只要我拼错一个 basis 就有缺口」），
+			// 而真正要证的是「拆分函数会把陌生名字交出来」。
+			// 那个断言在 TestConflictBasisSurfacesUnclassifiedNames 里，
+			// 端到端那一层在 TestScoreUnclassifiedBasisBecomesAGapWithoutPoints 里。
 			continue
 		}
 		if !reachable[code] {

@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const latestFieldSet = 32
-const dictionaryVersion = "sigmark-lan-fields/23"
+const latestFieldSet = 34
+const dictionaryVersion = "sigmark-lan-fields/25"
 
 type dictionaryField struct {
 	Key           string   `json:"key"`
@@ -129,6 +129,14 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 		// 这不是读数，是「读数背后那个文件是谁」。观察者写成 APP_PROC 里的 fstat/lstat 语义，
 		// 单位写成文件对象身份：把它当普通文本字段，读者会以为这是内容的一部分。
 		f.ValueKind, f.Unit, f.Observer = "kernel_file_identity", "file_identity", "APP_PROC"
+	case "environment.fileIntegrity":
+		// 这是 stat 与 read 两侧的对照表，不是文件内容。观察者写 APP_STAT_READ：
+		// 只写 APP_FILE 会让人以为「读了某个文件」，而这一项的核心恰恰是**两个来源**。
+		f.ValueKind, f.Unit, f.Observer = "file_size_crosscheck", "byte_counts", "APP_STAT_READ"
+	case "environment.selinuxVendorEvidence":
+		// 这是**词表计数**，不是策略文本。观察者写成 APP_FILE，路径写不出来（读了三个文件），
+		// 所以只标来源类型：把它当成「读了某个文件」会让维护者去找一个并不存在的单一路径。
+		f.ValueKind, f.Unit, f.Observer = "vendor_token_counts", "token_counts", "APP_FILE"
 	case "system.romArtifactSha256":
 		// 声明字段：值来自构建流水线，App 只是承载。观察者写成 DECLARED 而不是某个路径，
 		// 是因为这一行永远不来自读取——把声明写成观察就是整套取证叙事里最便宜的一种谎。

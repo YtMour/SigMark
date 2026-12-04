@@ -405,33 +405,56 @@ func (s server) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_asset_key")
 		return
 	}
-	// 证明挑战值：如果报告带了，它必须是服务端下发过、未过期、未用过的。
+	// 挑战值：只有一种情况需要拒——**同一个挑战值被用来提交另一份报告**。
 	//
-	// 只在「带了」的时候校验，不做强制——字段集 31 之前的客户端根本没有这个字段，
-	// 一刀切会拒掉所有旧版 App。但**带了伪造值必须拒**：那说明有人在试图用
-	// 自编的挑战值绕过绑定，这种请求不该进库。
-	// 挑战值：只拒「重放」与「过期」，客户端自生成的一律照收。
+	// 判据的演变，两步都是被真实上传打回来的：
 	//
-	// 第一版把「服务端没发过」也判成 400，结果所有真实上传全部失败——
-	// App 的挑战值是 UUID.randomUUID() 自己生成的。绑定强度不足不是合法性不足，
-	// 正确的处置是降级并标注，不是拒绝服务。
+	//  1. 第一版把「服务端没发过」也判成 400，结果所有真实上传全部失败——
+	//     App 的挑战值是 UUID.randomUUID() 自己生成的。绑定强度不足不是合法性不足。
+	//  2. 第二版只拒「重放」和「过期」，结果**离线采集全废**：挑战值 10 分钟寿命，
+	//     采完先存在本机、过一会儿再上传，就必然过期；而一次网络抖动后的重试，
+	//     挑战值已经被第一次请求消费掉了，重试同样被判重放。
+	//     这两个都不是攻击，是产品本来就承诺的行为（本地采集、上传可选）。
+	//
+	// 现在的判据：
+	//
+	//   - 过期   → 收，绑定强度记 expired。链里的挑战值仍然等于我们发过的那个，
+	//             所以「这条链是我们发的挑战值签的」依然成立；失去的只是「在 10 分钟内」。
+	//   - 重放   → 先查这份报告是不是已经在库里。
+	//             在 → 这是客户端重试，交给 storeReport 做幂等（内容相同返回原 id，
+	//                  内容不同返回 409），不能因为「重试」而丢掉一次真实采集。
+	//             不在 → 同一个挑战值去签了另一份报告，这才是真重放，拒。
+	//   - 自生成  → 收，绑定强度记 self-issued。
 	if challenge, present := attestationChallengeOf(report.Parameters); present {
 		source, reason := s.classifyAttestationChallenge(ctx, challenge)
 		switch source {
-		case challengeReplayed, challengeExpired:
+		case challengeReplayed:
+			// 先分清「客户端重试」与「真重放」。
+			//
+			// 关键：重试必须在这里就返回原回执，**不能**继续走到 storeReport。
+			// 因为 challengeBinding 已经从第一次的 server-issued 变成 replayed，
+			// 正文跟着变了，storeReport 的幂等比较会判成「同 id 不同内容」并回 409。
+			// 现场就是「网络抖一下 → 重试 → 409，但报告其实早就在库里了」。
+			if id, linked, found := s.existingReceipt(ctx, config.Batch, report.RequestID); found {
+				log.Printf("attestation challenge already consumed by this report, returning its receipt: %s", report.RequestID)
+				send(w, 201, map[string]any{"reportId": id, "batch": config.Batch, "assetLinked": linked})
+				return
+			}
 			log.Printf("attestation challenge rejected (%s): %s", source, reason)
 			send(w, 400, map[string]any{
 				"error":  "attestation_challenge_invalid",
 				"reason": reason,
-				"next":   "重新领取 GET /api/v1/attestation/challenge，再用它生成钥匙后重采。",
+				"next":   "同一个挑战值只能签一份报告。重新领取 GET /api/v1/attestation/challenge 后重采。",
 			})
 			return
+		case challengeExpired:
+			// 离线采集的正常结果，不是攻击。降级标注，不拒收。
+			log.Printf("attestation challenge expired, accepting with reduced binding: %s", reason)
 		case challengeSelfIssued:
-			// 不拦，但记下来：这条报告的 TEE 证据绑定强度低一档。
 			log.Printf("attestation challenge is self-issued: %s", reason)
 		}
 		// 绑定强度随报告一起落库，而不是只写日志：
-		// 读报告的人应该能直接看到「这条证据是自生成还是服务端下发」，
+		// 读报告的人应该能直接看到「这条证据是自生成、过期还是服务端下发」，
 		// 而不是翻服务器日志才知道 ATTESTED 打了个折。
 		report.ChallengeBinding = source
 	}

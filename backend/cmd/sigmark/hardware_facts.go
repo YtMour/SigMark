@@ -572,6 +572,15 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	if row := lookup(kernelProvenanceParameter); row.Status != "" && row.Status != "NOT_ARCHIVED" {
 		out.Evidence = append(out.Evidence, row)
 	}
+	// 策略指纹同理。它必须进证据表，否则扣分明细里点不到这一条——
+	// 一份「策略来自别的厂商」的判决却指不出是哪个字段，等于让人自己去翻参数表。
+	if row := lookup(selinuxVendorParameter); row.Status != "" && row.Status != "NOT_ARCHIVED" {
+		out.Evidence = append(out.Evidence, row)
+	}
+	// 文件长度交叉校验同理：它必须能出现在扣分明细里。
+	if row := lookup(fileIntegrityParameter); row.Status != "" && row.Status != "NOT_ARCHIVED" {
+		out.Evidence = append(out.Evidence, row)
+	}
 
 	type channel struct {
 		conflict  bool
@@ -655,7 +664,21 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// inventing four gap markers there would turn "this old report has no such field" into
 	// "we tried and failed". Only the first case gets markers.
 	if !known && socDeclared(read) {
-		for _, skipped := range []string{"cpu_core_set", "gpu_family", "cpu_capacity", "cma_total"} {
+		// 后面跟的必须是**字段名**，不是通道名。
+		//
+		// 这里原来写的是 `cpu_core_set` / `gpu_family` / `cpu_capacity` / `cma_total`
+		// 四个通道名，而下游 `basisKeys` 是按**证据行的 Key**（`cpu.cpuParts`、
+		// `runtime.glesRenderer`…）去找行的，两套名字永远对不上，于是
+		// 「这颗 SoC 我们根本没有参照值」这件事在报告里一个字都不出现——
+		// 缺口代码写好了，触发不了。
+		//
+		// 通道名与字段名不是一回事，而这个仓库里两套并存是常态，所以映射写全：
+		//   cpu_core_set   → cpu.cpuParts
+		//   gpu_family     → runtime.glesRenderer
+		//   cpu_capacity   → cpu.cpuCapacity
+		//   cma_total      → memory.cmaTotal
+		for _, skipped := range []string{"cpu.cpuParts", "runtime.glesRenderer",
+			"cpu.cpuCapacity", "memory.cmaTotal"} {
 			channels = append(channels, channel{unset: true, basis: "unregistered_soc:" + skipped})
 		}
 	}
@@ -821,23 +844,117 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	//
 	// 带了但解析不出来 → unset，并且理由写明 unparseable：半份身份证据不能当成通过。
 	provenance := kernelProvenance{}
-	switch row := lookup(kernelProvenanceParameter); {
-	case row.Status == "" || row.Status == "NOT_ARCHIVED":
+	provenanceRow := lookup(kernelProvenanceParameter)
+	switch {
+	case provenanceRow.Status == "" || provenanceRow.Status == "NOT_ARCHIVED":
 		// 旧报告没有这一项，什么都不追加：给它补一个缺口等于替旧报告编一次检测。
-	case row.Status != "AVAILABLE" || strings.TrimSpace(row.Value) == "":
+	case provenanceRow.Status != "AVAILABLE" || strings.TrimSpace(provenanceRow.Value) == "":
 		// 字段在、但没拿到：探针失败。这与「没带」是两件事，要留成缺口。
 		provenance = kernelProvenance{Present: true}
 	default:
-		provenance = parseKernelProvenance(row.Value)
+		provenance = parseKernelProvenance(provenanceRow.Value)
 	}
 	switch {
 	case !provenance.Present:
 	case !provenance.Parsed:
-		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + kernelProvenanceParameter})
+		// 两种「没拿到结论」，修法完全不同，所以不能共用一个前缀：
+		//
+		//   - 值是空白（trim 后为空）：客户端连串都没拼出来，探针一个都没成功。
+		//     要查权限、查路径、查 ROM 有没有删掉这些文件。**重采可能有用。**
+		//   - 有内容但形状读不懂：客户端拼串的代码错了。**重采一定没用**，
+		//     它会原样再错一次。
+		//
+		// 以前两者都是 unparseable:，运维看到同一个词、做同一件事，
+		// 而其中一半情况下那件事是白做的。
+		//
+		// 注意不能用 `len(provenance.Probes) == 0` 判断：解析失败时
+		// parseKernelProvenance 返回的是 `{Present:true}`，Probes 也是空的，
+		// 于是「空串」和「garbage」会落进同一支。必须在**解析前**看原始值。
+		if strings.TrimSpace(provenanceRow.Value) == "" {
+			channels = append(channels, channel{unset: true,
+				basis: "probe_failed:" + kernelProvenanceParameter})
+			break
+		}
+		channels = append(channels, channel{unset: true,
+			basis: unparseableBasisPrefix + kernelProvenanceParameter})
 	case len(provenance.projected()) > 0:
 		channels = append(channels, channel{conflict: true, basis: "kernel_projection"})
 	default:
 		channels = append(channels, channel{confirmed: true, basis: "kernel_projection"})
+	}
+
+	// 字段集 34：文件长度与路径一致性。
+	//
+	// 这条通道问的是「读到的字节是不是 stat 描述的那个对象的」。
+	// 它抓一个很具体的失误：libc 换了 open() 的返回内容、忘了改 stat 的 st_size。
+	//
+	// 三种结果，与本文件其它通道语义一致：
+	//   带了且全部一致 → confirmed
+	//   带了且有任一不一致 → conflict，决定性
+	//   没带（旧报告）   → 什么都不追加，不替历史编一次检测
+	//   带了但解析不了   → unset + unparseable 前缀，绝不当作通过
+	fi := fileIntegrityFromRow(lookup(fileIntegrityParameter))
+	domain := fileIntegrityDomainFromRow(lookup(fileIntegrityParameter))
+	switch {
+	case !fi.Present && !domain.Present:
+	case fi.Present && !fi.Parsed && !domain.Parsed:
+		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + fileIntegrityParameter})
+	case len(fi.mismatches()) > 0 || (domain.Parsed && len(domain.mismatches()) > 0):
+		// 两类不一致共用一个通道：它们回答同一个问题（读到的对象是不是这个路径该有的那个），
+		// 分开列会让同一台机器因为同一件事扣两次分。
+		channels = append(channels, channel{conflict: true, basis: "file_identity_inconsistent"})
+	case fi.Parsed || domain.Parsed:
+		channels = append(channels, channel{confirmed: true, basis: "file_integrity"})
+	}
+
+	// 字段集 33：SELinux 策略里的厂商指纹。
+	//
+	// 这条通道问的与前三条内核通道完全不同：那三条问「值对不对」，这条问
+	// 「这个镜像属于哪个厂商」。它之所以单独一条，是因为它能答出内核通道答不出的
+	// 一件事——**当内容已经被投影、值又编得完全自洽时，镜像里还有没被编的东西**。
+	//
+	// 四种状态（见 docs/disguise/SELinux策略采集设计建议.md §5.3）：
+	//   CONFIRMED      声明家族在策略里命中 → confirmed
+	//   FOREIGN_POLICY 命中的是**别的**家族  → conflict，决定性
+	//   AMBIGUOUS      只有歧义词（mali 之类）命中 → unset，不指认
+	//   UNSET          读不到 / 解析不了        → unset，沉默绝不等于通过
+	sel := selinuxVendorFromRow(lookup(selinuxVendorParameter))
+	if sel.Present {
+		socID, _, family := declaredSocFamily(read)
+		_ = socID
+		switch {
+		case !sel.Parsed:
+			channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + selinuxVendorParameter})
+		case family == "":
+			// 声明 SoC 未登记 → 没有可对的家系。但「命中了某个已登记家族」仍然是
+			// 一个正面观察，所以记下来而不判冲突：我们不知道它该是哪家，只知道它像哪家。
+			channels = append(channels, channel{unset: true, basis: "unregistered_soc:" + selinuxVendorParameter})
+		default:
+			// 先看本家族：阈值 1，它不指控任何人。
+			if len(sel.confirmedFamily(family)) > 0 {
+				channels = append(channels, channel{confirmed: true, basis: "selinux_vendor"})
+				break
+			}
+			// 再看别的家族：阈值 5，它是压档依据，单个 token 的巧合不能定罪。
+			foreign := sel.foreignFamilies(family)
+			switch {
+			case len(foreign) > 0:
+				channels = append(channels, channel{conflict: true,
+					basis: "foreign_policy:" + sortedFamilyNames(foreign)[0]})
+			case sel.onlyAmbiguousPresent():
+				// 命中的全是 mali / tensor：这两个词不属于任何一家，再读一万次
+				// 也还是这个答案。与下面的「次数不够」分开报，因为修法不同——
+				// 那个补采有用，这个补采没用。
+				channels = append(channels, channel{unset: true, basis: "ambiguous_tokens:" + selinuxVendorParameter})
+			case sel.anyTokenPresent():
+				// 有可指认的厂商词出现，但既不够确认本家族、也不够指控别的家族
+				// （计数都在 1–4 之间）。这是真正的「不足以判定」：不能算确认，也不能算清白。
+				channels = append(channels, channel{unset: true, basis: "below_attribution_floor:" + selinuxVendorParameter})
+			default:
+				// 读了文件但一个厂商词都没有：也是信息缺失，不是清白。
+				channels = append(channels, channel{unset: true, basis: "profile_unset:" + selinuxVendorParameter})
+			}
+		}
 	}
 
 	// A conflict outranks agreement: one contradictory pair is enough to review. Every

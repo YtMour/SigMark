@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/time/rate"
 )
 
@@ -154,6 +155,34 @@ func (s server) classifyAttestationChallenge(ctx context.Context, challenge stri
 	default:
 		return challengeExpired, "这个挑战值已过期"
 	}
+}
+
+// existingReceipt 回答「这份报告是不是已经在库里」，并回它的 id 与是否已绑档案。
+//
+// 它只在一种判断里用：挑战值被判「重放」时，先分清这是客户端重试还是真重放。
+//
+// ## 为什么必须回 id，而不是只回一个 bool
+//
+// 只回 bool 的版本会走到 storeReport，而那时 report.ChallengeBinding 已经被改成
+// `replayed`（第一次入库时是 `server-issued`）。正文变了，storeReport 的幂等比较
+// （`body=$3::jsonb`）判成「同 id 不同内容」，返回 409 request_id_conflict。
+// 也就是说：网络抖一下，客户端重试，服务端回 409——而报告其实早就进库了。
+// 现场表现是「上传失败，但后台已经有这条」，最难解释的一类。
+//
+// 所以重试必须走「回执原样再发一次」这条路，不能重新入库。
+func (s server) existingReceipt(ctx context.Context, batch, requestID string) (id string, linked bool, found bool) {
+	if s.db == nil || requestID == "" {
+		return "", false, false
+	}
+	err := s.db.QueryRow(ctx, `SELECT id, asset_id IS NOT NULL FROM reports WHERE batch=$1 AND request_id=$2`,
+		batch, requestID).Scan(&id, &linked)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			log.Printf("attestation challenge retry check failed: %v", err)
+		}
+		return "", false, false
+	}
+	return id, linked, true
 }
 
 // attestationChallengeOf 从参数里取挑战值，并回答「报告到底带没带这个字段」。

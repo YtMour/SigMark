@@ -130,6 +130,23 @@ var versionedParameters = []versionedParameter{
 	// 因此这条值记的不是读数，是读数背后那几个文件的对象身份：dev、ino、size、blocks、
 	// 以及 /proc/self/fd 指向哪里。一条探针对不上，就说明内容不是内核给的。
 	{"environment", "kernelProvenance", 32},
+	// 字段集 33：SELinux 策略里的厂商指纹。
+	//
+	// 与内核身份那条互补而不是重复：内核那条问「读数是不是内核给的」，
+	// 这条问「这个镜像属于哪个厂商」。它值得做的理由是**防护成本在对方那边**——
+	// 策略文件里的类型名同时存在于 precompiled_sepolicy 与内核的 selinuxfs 里，
+	// 改一处就加载失败、init 起不来；改 context 文本则破坏「路径 → 类型」映射。
+	//
+	// 只传命中的 token 计数与实读字节数，不传策略本体：600 KB 的 .cil 会让报告爆掉，
+	// 而且整份策略既无法审计也没人读。
+	{"environment", "selinuxVendorEvidence", 33},
+	// 字段集 34：文件长度与路径一致性。
+	//
+	// 判据极便宜：一次 stat + 一次读。它抓的是「libc 换了 open() 返回的字节、
+	// 忘了改 stat 报的 st_size」这个特定失误——实测在对方修复前 100% 命中、修复后归零。
+	// 所以它不是永久判据，而是那个失误的探测器；这句话要留在协议层，
+	// 否则将来有人看到它长期沉默会以为坏了。
+	{"environment", "fileIntegrity", 34},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},
@@ -201,6 +218,16 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 		return false
 	}
 	if p.Status == "AVAILABLE" {
+		// AVAILABLE 必须带值。这一条必须在下面所有按 key 判长度/形状的分支**之前**：
+		// 那些分支直接解引用 p.Value，而「status 说读到了、value 却是 null」是完全合法
+		// 的 JSON（`{"status":"AVAILABLE","value":null}`）。少了这一句，一份这样的参数
+		// 会让服务端 panic、整次提交变成 500——不是判错，是判不了。
+		//
+		// 形状不合法就该被 400 拒掉，并且要在**协议层**拒：让它在 valid() 里返回 false，
+		// 日志会写明是哪一条（firstInvalid），而不是留下一个 500 和一堆栈。
+		if p.Value == nil {
+			return false
+		}
 		if p.Value != nil && p.Group == "environment" && p.Key == "capturePlan" && *p.Value == "usb" && fieldSet < 13 {
 			return false
 		}
@@ -227,6 +254,16 @@ func (p Parameter) valid(schema, fieldSet int) bool {
 			// 每一组 9 个字段用 | 连接。允许任意字符串等于让「一个写坏的数字」
 			// 在库里变成一条看似通过的证据——而半份身份证据比没有更糟。
 			return len(*p.Value) <= kernelProvenanceMaxLen && kernelProvenanceWire.MatchString(*p.Value)
+		}
+		if p.Group == "environment" && p.Key == "fileIntegrity" {
+			// 形状：path|dev|ino|statsize|readbytes|refdev，六段十六进制。
+			return len(*p.Value) <= fileIntegrityMaxLen && fileIntegrityWire.MatchString(*p.Value)
+		}
+		if p.Group == "environment" && p.Key == "selinuxVendorEvidence" {
+			// 形状：tier=t1;files=N;bytes=N;token=N;...  只认固定词表的 token。
+			// 允许任意 key 等于让客户端上传任意文本，而这条值的全部意义就是
+			// 「客户端只报计数」——不钉死，它就成了第二个备注字段。
+			return len(*p.Value) <= selinuxVendorMaxLen && selinuxVendorWireValid(*p.Value)
 		}
 		if p.Group == "system" && p.Key == "romArtifactSha256" {
 			// 只认 64 位小写十六进制。大小写混用会让「同一份产物」在两份报告里是两种写法，
@@ -262,6 +299,33 @@ var attestationChainB64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
 var kernelProvenanceWire = regexp.MustCompile(
 	`^[^|;\x00-\x1f]{1,64}(\|[0-9a-f]{1,16}){7}` +
 		`(;[^|;\x00-\x1f]{1,64}(\|[0-9a-f]{1,16}){7}){0,7}$`)
+
+// SELinux 策略厂商指纹：tier=t1;files=N;bytes=N;token=N;...
+//
+// 为什么把 token 名字钉成白名单：这条值的意义是「客户端只报计数」。
+// 形状松一点，它就退化成第二个备注字段——而备注字段是不能当证据用的。
+var selinuxVendorWire = regexp.MustCompile(
+	`^tier=[a-z0-9]{1,8};files=[0-9]{1,4};bytes=[0-9]{1,9}` +
+		`(;(exynos|slsi|gs101|tensor|qti|adreno|msm|kalama|mtk|mt6|kirin|mali)=[0-9]{1,6}){0,12}$`)
+
+// 文件长度交叉校验：1–8 组探针，每组 path + 5 个十六进制数。
+//
+// 上限 96 而不是 64：`/vendor/etc/selinux/vendor_hwservice_contexts` 就有 46 字符，
+// 而某些 OEM 的路径更长；卡太紧会让合法的探针进不来，那比放开一点贵得多。
+//
+// 路径必须以 `/` 开头：相对路径意味着「相对于进程 cwd」，
+// 而 cwd 在两次采集之间可以不同——那样的证据无法在库里比对。
+//
+// 两段式：`sizes=...` 是长度交叉校验，`#domain=...` 是 inode 域校验。
+// `#` 不与两段内部的 `|` / `;` 冲突，也不会出现在绝对路径里。
+// 老格式（只有裸探针串）仍然接受——今晚已经采到的几份报告就是那个形状，
+// 判据升级不该让它们变成 unparseable。
+var fileIntegrityWire = regexp.MustCompile(
+	`^(sizes=)?/[^|;#\x00-\x1f]{0,95}(\|[0-9a-f]{1,16}){5}` +
+		`(;/[^|;#\x00-\x1f]{0,95}(\|[0-9a-f]{1,16}){5}){0,7}` +
+		`(#domain=[0-9a-f]{1,16}\|[0-9a-f]{1,16}\|` +
+		`(/[^|;,#\x00-\x1f]{0,95}:[0-9a-f]{1,16})?` +
+		`(,/[^|;,#\x00-\x1f]{0,95}:[0-9a-f]{1,16}){0,7})?$`)
 
 var decoderName = regexp.MustCompile(`^[a-zA-Z0-9._+\-]{1,128}$`)
 var decodeDuration = regexp.MustCompile(`^[0-9]{1,9} ms$`)
@@ -634,6 +698,12 @@ func decodeStrict(r io.Reader, dst any) error {
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 34 {
+		return 270 // 246 fixed keys and up to 24 dynamic partition rows.
+	}
+	if fieldSet >= 33 {
+		return 269 // 245 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 32 {
 		return 268 // 244 fixed keys and up to 24 dynamic partition rows.
 	}

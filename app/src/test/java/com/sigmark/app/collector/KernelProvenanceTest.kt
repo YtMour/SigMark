@@ -101,4 +101,64 @@ class KernelProvenanceTest {
             }
         }
     }
+
+    // 下面几条是本机判定。规则必须与服务端逐条对应——两边不一致会出现
+    // 「本机说没问题、服务端说有问题」这种最难解释的分歧。
+
+    private val honestProbe = "/proc/cpuinfo|d|f00000a1|0|0|d|f00000a1|d"
+
+    @Test
+    fun `absent and unparseable are not verified`() {
+        // 「没有这一项」和「有但读不懂」都不能算通过。
+        // 算成通过的话，一台装了投影又被截断的设备会显示「内核读数出处已核对」。
+        assertEquals(KernelProvenance.State.ABSENT, KernelProvenance.evaluate(null))
+        assertEquals(KernelProvenance.State.ABSENT, KernelProvenance.evaluate("  "))
+        assertEquals(KernelProvenance.State.UNPARSEABLE, KernelProvenance.evaluate("garbage"))
+        assertEquals(KernelProvenance.State.UNPARSEABLE, KernelProvenance.evaluate("/proc/cpuinfo|d|1|0|0|d|1"))
+        assertEquals(KernelProvenance.State.UNPARSEABLE, KernelProvenance.evaluate("/proc/cpuinfo|zz|1|0|0|d|1|d"))
+    }
+
+    @Test
+    fun `honest probe verifies`() {
+        assertEquals(KernelProvenance.State.VERIFIED, KernelProvenance.evaluate(honestProbe))
+        assertEquals("none", KernelProvenance.firstProblem(honestProbe))
+    }
+
+    @Test
+    fun `each rule maps to the same code the server uses`() {
+        // 与服务端 kernel_provenance.go 的 verdict() 一一对应。
+        // 改任何一边都必须改另一边，否则现场会出现两种说法。
+        val cases = mapOf(
+            "/proc/cpuinfo|d|8b9|0|0|d|f00000a1|d" to "fd_stat_disagree",
+            "/proc/cpuinfo|1f|f00000a1|0|0|1f|f00000a1|d" to "foreign_filesystem",
+            "/proc/cpuinfo|d|f00000a1|0|8|d|f00000a1|d" to "allocated_blocks",
+            "/proc/cpuinfo|d|f00000a1|768|0|d|f00000a1|d" to "proc_size",
+        )
+        for ((raw, expected) in cases) {
+            assertEquals("$expected for $raw", KernelProvenance.State.PROJECTED, KernelProvenance.evaluate(raw))
+            assertEquals(expected, KernelProvenance.firstProblem(raw))
+        }
+    }
+
+    @Test
+    fun `sysfs size is not treated as proc size`() {
+        // sysfs 的 st_size 通常是 4096，套用 proc_size 会把每台诚实设备判红——
+        // 这是最坏的一种误报：全体报红，等于这条通道没有可用性。
+        val sysfs = "/sys/devices/system/cpu/cpu0/cpu_capacity|e|7c85|1000|0|e|7c85|e"
+        assertEquals(KernelProvenance.State.VERIFIED, KernelProvenance.evaluate(sysfs))
+    }
+
+    @Test
+    fun `real projected payload from the device is caught locally`() {
+        // 2026-12-03 在 OnePlus NE2213 上抓到的真载荷。它与服务端样本逐字相同，
+        // 两边都判 PROJECTED 才算这条通道真的接上了。
+        val real = "/proc/cpuinfo|1|8b9|768|8|13|f00000a1|13;" +
+            "/sys/devices/system/cpu/cpu0/cpu_capacity|1|8ba|4|8|14|7c85|14;" +
+            "/sys/devices/system/cpu/cpu4/cpu_capacity|1|8bb|4|8|14|7c89|14;" +
+            "/sys/devices/system/cpu/cpu7/cpu_capacity|1|8bc|5|8|14|7c8c|14;" +
+            "/proc/meminfo|1|8bd|50a|8|13|f00000a5|13"
+        assertEquals(KernelProvenance.State.PROJECTED, KernelProvenance.evaluate(real))
+        // 每组都落在 tmpfs 上，所以原因按规则顺序取第一条：fd 与路径侧不是同一对象。
+        assertEquals("fd_stat_disagree", KernelProvenance.firstProblem(real))
+    }
 }

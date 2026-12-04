@@ -30,7 +30,7 @@ internal data class LanMetric(val key: String, val status: String, val reason: S
 // pair that lets the server turn "the device says so" into "the TEE signed it for this
 // capture". The number moves with the projection registry, the Go allowlist, the Go
 // dictionary and the Go field ceiling — all four in one change.
-internal const val LanFieldSetVersion = 32
+internal const val LanFieldSetVersion = 34
 
 internal data class LanReport(
     val model: String, val androidApi: Int, val network: String, val wifiBand: String, val radio: String,

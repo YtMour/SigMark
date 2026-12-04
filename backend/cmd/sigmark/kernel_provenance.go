@@ -247,3 +247,30 @@ func kernelProjectionIn(basis []string) bool {
 	}
 	return false
 }
+
+// fileIdentityIn 回答「这次冲突里有没有文件长度交叉校验这一条」。
+// 精确相等，与 kernelProjectionIn 同理：前缀匹配会把将来的变体误认成它。
+func fileIdentityIn(basis []string) bool {
+	for _, b := range basis {
+		if b == "file_identity_inconsistent" {
+			return true
+		}
+	}
+	return false
+}
+
+// foreignPolicyIn 回答「这次冲突里有没有策略厂商指纹这一条」，并回命中的家族名。
+//
+// 这一条与前缀匹配的 `foreign_profile:` 是两件事，不能合并：
+// foreign_profile 说的是「实测值撞上了另一颗登记 SoC 的画像值」，
+// foreign_policy 说的是「镜像的策略里写着另一个厂商的类型名」。前者可以被
+// 「厂商口径不同」解释，后者不能——策略类型名是编译产物，改了系统起不来。
+func foreignPolicyIn(basis []string) (bool, string) {
+	const prefix = "foreign_policy:"
+	for _, b := range basis {
+		if family, ok := strings.CutPrefix(b, prefix); ok && family != "" {
+			return true, family
+		}
+	}
+	return false, ""
+}

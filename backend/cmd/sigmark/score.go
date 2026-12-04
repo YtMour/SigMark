@@ -1227,9 +1227,65 @@ func scoreEvidenceSummary(label profileLabel, keys []string) string {
 		if !wanted[row.Key] || row.Status != "AVAILABLE" || row.Value == "" {
 			continue
 		}
-		parts = append(parts, row.Key+"="+row.Value)
+		parts = append(parts, row.Key+"="+summarizeEvidenceValue(row.Key, row.Value))
 	}
 	return strings.Join(parts, "；")
+}
+
+// evidenceValueCap 是扣分明细里单个值的最大长度（按 rune 计）。
+//
+// 为什么必须截断：扣分明细会被前端渲染、被导出成证据包、被智能体整段读。
+// 一条 5 KB 的证书链、一条 270 字符的内核身份串原样塞进去，结果是
+// 「明细里全是一段十六进制」而真正的结论被淹掉。明细的作用是指出**是哪条通道**，
+// 不是复述那条通道的全部内容。
+const evidenceValueCap = 96
+
+// summarizeEvidenceValue 把一条证据值压成一句「看得出是什么、看得出不一样」的短语。
+//
+// 二进制/结构化字段各有一套压法，因为它们要表达的东西不同：
+//   - 证书链：只报 base64 长度。内容无法在明细里读，长度足以区分不同采集。
+//   - 内核身份：报第一组探针的路径与判定所需的关键数（dev/ino/size/blocks），
+//     而不是五个探针拼起来的整串。
+//   - 策略指纹：报 files/bytes 与命中最多的两个 token，那是结论的依据。
+//   - 其余：按 evidenceValueCap 截断。
+func summarizeEvidenceValue(key, value string) string {
+	switch key {
+	case "environment.attestationChain":
+		return "<" + strconv.Itoa(len(value)) + " 字符的证书链>"
+	case "environment.kernelProvenance":
+		// 只报第一组：明细要说的是「哪个文件不对」，不是「五个都不对」。
+		first := value
+		if index := strings.IndexByte(value, ';'); index >= 0 {
+			first = value[:index]
+		}
+		return truncateRunes(first, evidenceValueCap)
+	case "environment.selinuxVendorEvidence":
+		// 只报「读了什么、命中了什么」，不报那一长串零。
+		//
+		// 原样截断的版本里，96 个字符刚好装下 files/bytes 和前几个词，
+		// 阅读时看到的是 `tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=…`——
+		// 全是没有命中的词，而结论恰恰是「命中的那些」。摘要要按结论排，不按词表排。
+		reading := parseSelinuxVendor(value)
+		if !reading.Parsed {
+			return "<策略指纹解析失败>"
+		}
+		parts := []string{"files=" + strconv.Itoa(reading.Files), "bytes=" + strconv.Itoa(reading.Bytes)}
+		hit := 0
+		for _, token := range selinuxVendorTokens {
+			if reading.Counts[token] > 0 {
+				parts = append(parts, token+"="+strconv.Itoa(reading.Counts[token]))
+				hit++
+			}
+		}
+		if hit == 0 {
+			parts = append(parts, "无厂商词命中")
+		}
+		return truncateRunes(strings.Join(parts, " "), evidenceValueCap)
+	}
+	if len(value) > evidenceValueCap {
+		return truncateRunes(value, evidenceValueCap) + "…"
+	}
+	return value
 }
 
 // R4: every row that could not answer becomes a named gap on the axis, carrying the
@@ -1352,9 +1408,124 @@ func profileUnsetKeys(label profileLabel) []string {
 	return basisKeys(label, "profile_unset:")
 }
 
+// scoreReasonBelowAttributionFloor：读了策略文件、命中了可指认的厂商词，但次数不到
+// 指控下限（5 次）。
+//
+// ## 为什么必须单列一个原因码
+//
+// 这种情况现在是**完全沉默**的：它既不是冲突（不进矛盾清单），也不是 UNAVAILABLE
+// （证据行状态是 AVAILABLE，scoreUndeterminedFor 不会把它列进缺口），
+// 更不是 profile_unset（登记表有值）。结果是「我们读了、也看见了词、但不敢下结论」
+// 这件事在报告上一个字都没有。
+//
+// 那正是仓库反复在修的形状：**沉默被读成干净**。以前是「读不到被算成没问题」，
+// 这次是「读到但不敢判被算成没问题」。
+//
+// 前端 undecidedReasonLabels / reasonLabels 必须同步加两条，否则操作员看到的是原始码。
+const scoreReasonBelowAttributionFloor = "BELOW_ATTRIBUTION_FLOOR"
+
+// scoreReasonAmbiguousPolicyTokens：命中的全是 mali / tensor 这类不可归族的词。
+//
+// 与上一条分开，因为修法相反：上一条补采或复核阈值有用；
+// 这一条再采一万次也还是同一个答案——那些词本身就不属于任何一家。
+const scoreReasonAmbiguousPolicyTokens = "AMBIGUOUS_POLICY_TOKENS"
+
+// scoreReasonSocUnregistered：声明的 SoC 在登记表里**没有条目**。
+//
+// 与 PROFILE_UNSET 严格分开：那个是「条目在、某个期望值留空」，这个是「条目根本不存在」。
+// 两者的修法不同（新增一条 vs 补一个字段），合成一句会让人改错地方。
+const scoreReasonSocUnregistered = "SOC_UNREGISTERED"
+
+// scoreReasonUnclassifiedBasis：Basis 里出现了判据不认识的名字。
+//
+// ## 为什么它必须是一条缺口，而不是被当成冲突或被丢掉
+//
+// 通道冲突那一档的判定依据（Basis）用白名单取「真分歧」：只有明确列出的名字才算矛盾。
+// 默认值是**不指控** —— 这是对的，因为反向（默认指控）会因为一个拼错的字符串
+// 把诚实设备判成自相矛盾，这个仓库为此踩过四次。
+//
+// 但「默认不指控」有一个代价：漏登记一个真冲突的名字，后果是**漏判**。
+// 而漏判正是「沉默被读成干净」—— 另一个已经踩过多次的坑。
+//
+// 两条路都走不通，所以走第三条：**不指控，但报出来**。
+// 这条缺口不扣分（它是我们自己的登记问题，不是设备的错），只让那个名字现形。
+const scoreReasonUnclassifiedBasis = "UNCLASSIFIED_BASIS"
+
+// scoreReasonProbeFailed：字段带了，但**一个探针都没拿到**。
+//
+// 与 UNPARSEABLE_* 严格分开，因为修法相反：
+//   - probe_failed：客户端读文件失败（权限、路径、ROM 删了文件）。**重采可能有用。**
+//   - unparseable：字段串形状不合法（客户端拼串代码错了）。**重采一定没用**，
+//     它会原样再错一次。
+//
+// 以前两者共用一个 unparseable: 前缀，运维看到同一个词、做同一件事，
+// 而其中一半情况下那件事是白做的。
+const scoreReasonProbeFailed = "PROBE_FAILED"
+
+// policyUndecidedGaps 把「读了但没能下结论」的几种状态变成缺口。
+//
+// 不合并成一条：四者的建议动作不同（补采 / 换判据 / 补登记表），合并会让人去做无用功。
+//
+// ## 为什么必须有一条 unregistered 的缺口
+//
+// 声明 SoC 没有登记时，`hardwareFactsLabel` 会把每一条实测通道都记成
+// `unregistered_soc:<字段名>` 并塞进 unset。以前这条 unset 既不进矛盾清单
+// （正确）也不进缺口清单（**错误**），于是「这颗 SoC 我们根本没有参照值」
+// 这件事在报告上一个字都没有——一份没有任何缺口的报告，读者只会得出
+// 「都查过了、没问题」。
+//
+// 这与 PROFILE_UNSET 不是同一件事，修法也不同：
+//   - unregistered：`socProfiles` 里**没有这颗 SoC 的条目**，要新增一条；
+//   - profile_unset：条目**在**，但其中某个期望值留空（例如 sdm845 的 capacities），
+//     要往已有条目里补字段。
+//
+// 把两者合成一句「该补登记表」会让人去改错的地方。
+func policyUndecidedGaps(axis string, label profileLabel) []scoreUndetermined {
+	out := []scoreUndetermined{}
+	if keys := basisKeys(label, "unregistered_soc:"); len(keys) > 0 {
+		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
+			Reason: scoreReasonSocUnregistered})
+	}
+	if keys := basisKeys(label, "below_attribution_floor:"); len(keys) > 0 {
+		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
+			Reason: scoreReasonBelowAttributionFloor})
+	}
+	if keys := basisKeys(label, "ambiguous_tokens:"); len(keys) > 0 {
+		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
+			Reason: scoreReasonAmbiguousPolicyTokens})
+	}
+	if keys := basisKeys(label, "probe_failed:"); len(keys) > 0 {
+		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
+			Reason: scoreReasonProbeFailed})
+	}
+	return out
+}
+
 // scoreReasonRank keeps the most specific status when a label has several gaps:
 // a rejected read explains more than a field the client never sent.
+//
+// ## 为什么 AVAILABLE 必须在这里被当成「没有原因」
+//
+// 缺口的原因是**为什么没读到**，而 AVAILABLE 的意思正好相反：读到了。
+// 但它在两种情况下会混进来：
+//
+//   - 证据行的 Status 是 AVAILABLE，Value 却是空串或 "unknown"
+//     （`scoreUndeterminedFor` / `scoreUnreadableKeys` 的跳过条件只放过「有值」的行，
+//     所以这种行会进入缺口，然后带着 AVAILABLE 参与排队）；
+//   - rank 表里没有 AVAILABLE，查出来是 0，与 rank[""] 相等，
+//     而判据是 `rank[status] >= rank[current]`，于是 AVAILABLE 覆盖了空串。
+//
+// 结果是缺口里出现 `reason: "AVAILABLE"` —— 一个既不是四态、也不是任何记账码的词。
+// 前端 reasonLabels 没有它，操作员看到的是原始英文，而且语义正好相反
+// （「缺口的原因是：读到了」）。
+//
+// 所以这里把 AVAILABLE 归一成空，让调用方的 `reason == ""` 兜底把 UNAVAILABLE 填上。
+// 归一放在**这一个函数**里，而不是在三个调用方各补一句：那三处都已经有
+// `if reason == ""` 的兜底，缺的只是「AVAILABLE 不算原因」这一个前提。
 func scoreReasonRank(status, current string) string {
+	if status == "AVAILABLE" {
+		status = ""
+	}
 	rank := map[string]int{"": 0, "NOT_ARCHIVED": 1, "ERROR": 2, "UNAVAILABLE": 3, "RESTRICTED": 4}
 	if rank[status] >= rank[current] {
 		return status
@@ -1404,33 +1575,98 @@ func finalizeScoreAxis(axis *scoreAxis, decided, total int) {
 	}
 }
 
-// nonOverlayBasis strips the overlay channel out of a hardware verdict's basis. The
-// overlay disagreement is priced on its own at 15 points, so leaving it inside the
-// 30-point channel conflict would charge one fact twice under two identical field keys.
-func nonOverlayBasis(basis []string) []string {
-	out := []string{}
+// conflictBasisOf 从硬件的判定依据里取出**真正的分歧**，用于 30 分的通道冲突。
+//
+// ## 为什么从「排除法」改成「白名单」
+//
+// 以前是排除法：除了 overlay_codename 和几个「未判定」前缀，其余一切都算矛盾。
+// 那个方向的默认值是**指控**。每加一种「我们没测出来」的理由，就得同步加一条排除，
+// 漏一次就多一条无声的指控 —— 这个仓库已经踩过四次（unregistered_soc、unparseable、
+// profile_unset、below_attribution_floor）。
+//
+// 现在反过来：默认值是**不指控**。只有明确列在这里的名字才算分歧。
+//
+// ## 但「默认不指控」也有它自己的坑
+//
+// 漏登记一个**真冲突**的名字，后果是漏判 —— 那又是「沉默被读成干净」。
+// 所以这个函数不只返回冲突，还返回**它不认识的名字**，由调用方记成缺口。
+// 于是未登记的名字既不会被算成指控，也不会消失。
+//
+// 两条方向都用同一句话兜住：**沉默可以，无声不行。**
+func conflictBasisOf(basis []string) (conflicts, unclassified []string) {
+	// 精确名字：这些 basis 本身就表示「两条独立通道给了不同的值」。
+	exact := map[string]bool{
+		"ram_dispersion":             true, // 内存口径之间对不上
+		"cpu_core_set":               true, // 实测核集与声明 SoC 不符
+		"gpu_family":                 true, // 实测 GPU 族与声明 SoC 不符
+		"cpu_capacity_mismatch":      true, // 算力权重与登记值不符
+		"cma_total_mismatch":         true, // 预留连续内存与登记值不符
+		"kernel_projection":          true, // 内核伪文件身份不符
+		"file_identity_inconsistent": true, // 文件长度与实际读出不符
+	}
+	// 前缀：后面跟的是**字段名**，不是通道名（见 hardware_facts.go 里的映射表）。
+	prefixes := []string{
+		"foreign_profile:", // 撞上另一颗已登记 SoC
+		"foreign_policy:",  // 策略指纹命中别的厂商家族
+	}
+	conflicts, unclassified = []string{}, []string{}
 	for _, b := range basis {
+		if exact[b] {
+			conflicts = append(conflicts, b)
+			continue
+		}
+		matched := false
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(b, prefix) && len(b) > len(prefix) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			conflicts = append(conflicts, b)
+			continue
+		}
+		// overlay_codename 单独按 15 分计价，不进这一档；它也不是「不认识」。
 		if b == "overlay_codename" {
 			continue
 		}
-		// `unregistered_soc:` entries name a channel that was never compared, because the
-		// SoC is not in the registry. They share the Basis slice with real conflict bases,
-		// and this function decides who pays the 30-point HARDWARE_CHANNEL_CONFLICT. An
-		// omission is not a disagreement: counting it here would charge every unregistered
-		// device for a comparison that never happened.
-		if strings.HasPrefix(b, "unregistered_soc:") {
+		// 「未判定」的五类：它们不该被指控，也不需要「不认识」这条告警。
+		if isUndecidedBasis(b) {
 			continue
 		}
-		// `unparseable:` entries name a channel we could not read, not one that disagreed.
-		// Counting them here would list "memory.totalRam" among the channels that
-		// "互相矛盾", which is a false accusation: an unreadable value contradicts nothing.
-		// Same exclusion, same reasoning, as the line above it.
-		if strings.HasPrefix(b, unparseableBasisPrefix) {
-			continue
-		}
-		out = append(out, b)
+		// 剩下的只有一种解释：有人往 Basis 里写了一个新名字，而这里没同步。
+		unclassified = append(unclassified, b)
 	}
-	return out
+	return conflicts, unclassified
+}
+
+// isUndecidedBasis 回答「这条 basis 表示的是『没测出来』而不是『有分歧』」。
+//
+// 集中成一张表：新增一种未判定理由时往这里加一行。
+// 漏了的表现是它出现在 unclassified 里 —— 那是**噪音**（一条本不该有的告警），
+// 而不是指控。这个方向的失败比排除法那一侧轻得多，这是有意选的。
+func isUndecidedBasis(basis string) bool {
+	for _, prefix := range undecidedBasisPrefixes() {
+		if strings.HasPrefix(basis, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// undecidedBasisPrefixes 是「没有构成判定」的 basis 前缀全集。
+//
+// 测试也读这张表，所以它必须是函数而不是字面量：`TestEveryBasisStringIsClassified`
+// 用它检查「每个前缀都真有代码产生」。
+func undecidedBasisPrefixes() []string {
+	return []string{
+		unparseableBasisPrefix,
+		"unregistered_soc:",
+		"profile_unset:",
+		"below_attribution_floor:",
+		"ambiguous_tokens:",
+		"probe_failed:",
+	}
 }
 
 // identityMismatchKeys names the conflict channels that identify *a chip*, not a value.
@@ -1455,7 +1691,7 @@ func nonOverlayBasis(basis []string) []string {
 //
 //   - ram_dispersion: as above, honest devices trip it.
 //   - overlay_codename: two properties, the pair a disguise layer rewrites first, and already
-//     priced separately at 15. `nonOverlayBasis` removes it before this function sees it.
+//     priced separately at 15. `conflictBasisOf` removes it before this function sees it.
 //   - cma_total_mismatch: `cma=` lives in the machine's dtsi and kernel command line, not in
 //     the SoC's shared dtsi, and hardware_facts.go says so where it leaves sdm845 unset. A
 //     vendor OTA that changes the reservation would convict an honest fleet.
@@ -1569,7 +1805,20 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	switch hardware.State {
 	case "hit":
 		decided++
-		conflictBasis := nonOverlayBasis(hardware.Basis)
+		conflictBasis, unclassifiedBasis := conflictBasisOf(hardware.Basis)
+		// 「有人往 Basis 里写了一个这里不认识的名字」——这不是分歧，也不是干净，
+		// 而是**判据自己的漏洞**。单列一条缺口，让它现形。
+		//
+		// 为什么必须有这一步：白名单的默认值是「不指控」，所以漏登记一个真冲突的
+		// 后果是漏判。而漏判正是「沉默被读成干净」。这条缺口把那个沉默打破。
+		//
+		// 为什么不直接当冲突处理：那会退回排除法，也就是「默认指控」——
+		// 一个拼错的字符串就能把一台诚实设备判成自相矛盾。
+		// 两条路都走不通，所以走第三条：不指控，但报出来。
+		if len(unclassifiedBasis) > 0 {
+			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+				Keys: unclassifiedBasis, Reason: scoreReasonUnclassifiedBasis})
+		}
 		if foreign, keys := foreignProfileAttribution(hardware); foreign {
 			detail := "实测 " + scoreEvidenceSummary(hardware, keys) + " 与另一颗已登记 SoC 的画像值一致"
 			axis.Deductions = append(axis.Deductions, scoreDeduction{Code: "FOREIGN_PROFILE",
@@ -1600,6 +1849,25 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 			if kernelProjectionIn(conflictBasis) {
 				caps = append(caps, scoreCap{Code: "DECISIVE_KERNEL_PROJECTION", Band: bandD,
 					Reason: "采集时内核伪文件的身份与它声称的不一致，读数不是内核给出的：" +
+						scoreEvidenceSummary(hardware, keys)})
+			} else if fileIdentityIn(conflictBasis) {
+				// 文件长度与 stat 描述的对象不符：读到的不是这个路径该有的内容。
+				//
+				// 为什么能压档：普通冲突的两种解释是「设备不对」或「厂商口径不同」；
+				// 而「stat 说 12975 字节、实际读出 12927」只有一种解释——
+				// 有人在读取路径上换掉了内容，而且没改元数据。
+				caps = append(caps, scoreCap{Code: "DECISIVE_FILE_IDENTITY", Band: bandD,
+					Reason: "文件长度与实际读出字节数不符，读到的不是该路径描述的对象：" +
+						scoreEvidenceSummary(hardware, keys)})
+			} else if foreign, policy := foreignPolicyIn(conflictBasis); foreign {
+				// SELinux 策略里的厂商指纹命中了**别的**家族。
+				//
+				// 为什么这条能压到 D 而普通的通道冲突不能：普通冲突的两种解释是
+				// 「设备不对」或「厂商口径不同」；而策略文件里的类型名是编译进
+				// vendor 分区的产物，改了 init 就起不来。也就是说这条证据的
+				// 失败方向只有一种——镜像本身来自另一个厂商。
+				caps = append(caps, scoreCap{Code: "DECISIVE_FOREIGN_POLICY", Band: bandD,
+					Reason: "SELinux 策略里的厂商指纹命中 " + policy + "，与声明的 SoC 家族不符：" +
 						scoreEvidenceSummary(hardware, keys)})
 			} else if identity := identityMismatchKeys(conflictBasis); len(identity) > 0 {
 				caps = append(caps, scoreCap{Code: "DECISIVE_PROFILE_UNMATCHED", Band: bandD,
@@ -1646,6 +1914,8 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// list included. So there is no "coverage will drop" fallback to lean on here; if this
 	// emission is removed the defect returns in full, and
 	// TestUnparseableRamIsInvisibleWithoutTheGap asserts exactly that.
+	// 「读了策略但没能指认」的两种状态：单列原因码，否则它们一个字都不出现在报告里。
+	undetermined = append(undetermined, policyUndecidedGaps(axis.Code, hardware)...)
 	if keys := basisKeys(hardware, unparseableBasisPrefix); len(keys) > 0 {
 		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
 			Keys: keys, Reason: scoreReasonUnparseable})

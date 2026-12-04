@@ -125,7 +125,21 @@ export const unscoredNote = '本次没有读到足够的数据，所以不给分
 // 口径），后者要补采集面——混成一句话，运维会去重采一台采集完全正常的设备。
 export const unscoredGateNote = '本次没有给结论：不是读到的数据不够，而是这份报告里缺少判定需要的那条通道。这不等于 0 分，也不等于满分。';
 export const capExplanation = '决定性项不参与三条轴的平均：它单独命中，等级就直接压到 D。九条合格项平均不掉一条致命项——平均只会稀释证据，不会消除证据。';
-export const undeterminedLead = '这些通道没读到，所以本次判断不覆盖它们。';
+// 缺口列表的引导语。
+//
+// ## 为什么不能写「这些通道没读到」
+//
+// 缺口有两族，第二族根本不是「没读到」：
+//   - 字段四态（UNAVAILABLE / RESTRICTED / ERROR / NOT_ARCHIVED）：确实没读到；
+//   - 记账码（PROFILE_UNSET / UNCLASSIFIED_BASIS / PROBE_FAILED…）：读到了，
+//     问题在我们这边（登记表没写、判据没归类、串拼错了）。
+//
+// 原来这句写的是「这些通道没读到」，于是 `UNCLASSIFIED_BASIS` 那条会被读成
+// 「那条通道采集失败了」——而实际上通道读得好好的，是我们自己的白名单漏了名字。
+// 一句话把人送去重采一台采集完全正常的设备。
+//
+// 现在只说「这些项没进入判断」，把「为什么」留给每条缺口自己的 reasonText。
+export const undeterminedLead = '这些项没有进入本次判断，所以结论不覆盖它们。';
 
 // 可判定性原因码 → 人话（后端 undecidedReasons 的五个码，枚举完整）。
 //
@@ -333,7 +347,7 @@ export const scoreVersion = 'sigmark-score/10';
 export const versionMismatchNote = (version: string) =>
   '这份打分来自 ' + version + '，当前界面只认得 ' + scoreVersion +
   '。等级和数字仍按后端原样显示，但颜色已停用——判定规则可能变了，不该用旧阈值给它上色。';
-export const undeterminedNote = '没读到不等于正常：这里列的是判断缺口，不是「已通过」。';
+export const undeterminedNote = '没进入判断不等于正常：这里列的是判断缺口，不是「已通过」。';
 
 // undetermined[].reason 有两族，必须分开显示，否则运维会去重采一台采集完全正常的设备。
 //   - 字段状态（UNAVAILABLE / RESTRICTED / ERROR / NOT_ARCHIVED）回答「App 为什么没读到」。
@@ -362,10 +376,44 @@ const reasonLabels: Record<string, string> = {
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，
   // 带值的采集全部来自模拟器会话。所以这不是「干净」，是「这个通道的形状不对」。
   QEMU_FLAG_ZERO: '启动标记存在但值为 0（真机上该属性通常不存在）',
+  // 读了策略文件、也命中了可指认的厂商词，但次数不到指控下限（5 次）。
+  // 与 PROFILE_UNSET 不同：登记表有值，只是这一次读数不够定案——补采有用。
+  BELOW_ATTRIBUTION_FLOOR: '策略里命中了可指认的厂商词，但次数不到指控下限',
+  // 命中的全是 mali / tensor 这类不可归族的词。与上一条相反：补采没用，
+  // 因为那些词本身就不属于任何一家，再读一万次也是同一个答案。
+  AMBIGUOUS_POLICY_TOKENS: '策略里只有 mali / tensor 这类无法归族的词',
+  // 声明的 SoC 在 socProfiles 里**没有条目**，四条按 SoC 门控的通道全部跳过。
+  // 与 PROFILE_UNSET 严格区分：那个是「条目在、某个期望值留空」，
+  // 这个是「条目根本不存在」。修法不同（新增一条 vs 补一个字段）。
+  SOC_UNREGISTERED: '声明的 SoC 未登记，没有可对照的硬件基准',
   // ro.boot.qemu 的值不是 AOSP 会写的 "1"。App 端白名单只放行 [01]，所以这种值只可能来自
   // 改过的客户端或伪造的报告——服务端必须自己判断，不能信客户端的过滤。
   UNRECOGNISED_BOOT_FLAG: '启动标记的取值格式无法识别',
+  // 分区构建日期读到了，但格式解析不了。与 UNPARSEABLE_RAM 同类：该补的是解析器。
+  // 这条一直存在，只是从来没有中文文案——是 2026-12-04 加跨语言守卫时才发现的。
+  UNPARSEABLE_PARTITION_DATES: '读到分区构建日期，但格式解析不了',
+  // SDK 等级不在映射表里，算不出对应的 Android 版本。
+  // 与上一条同类：缺的是我们这边的对照表。同样是这次守卫发现的。
+  UNMAPPED_SDK_LEVEL: 'SDK 等级不在映射表里，无法对照 Android 版本',
+  // 判定依据里出现了判据不认识的名字。**不扣分**——这是我们自己的登记问题，
+  // 不是设备的错。它存在的意义是：白名单默认「不指控」，若漏登记一个真冲突，
+  // 后果是漏判；这条缺口让那个名字现形，避免漏判无人可见。
+  UNCLASSIFIED_BASIS: '判定依据里有未归类的名字，可能漏判（不扣分）',
+  // 字段带了，但一个探针都没拿到（客户端读文件失败）。与「读不懂」分开：
+  // 这一条重采可能有用，那一条重采一定没用。
+  PROBE_FAILED: '探针一个都没成功，没读到文件（重采可能有用）',
+  // 字段带了，但一个探针都没拿到（客户端读文件失败）。与「读不懂」分开：
+  // 这一条重采可能有用，那一条重采一定没用。
+
 };
+
+// reasonLabelOf 给缺口原因码取一句人话；不认识的原样透出（不猜含义）。
+//
+// 导出它只是为了测试能逐码检查「后端能发的每一个码都有中文」。
+// 生产路径仍走 scoreView 里的内联查表，行为完全一致。
+export const reasonLabelOf = (code: string): string =>
+  reasonLabels[code] ?? (code || '未记录原因');
+
 
 const finite = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;

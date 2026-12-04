@@ -39,6 +39,29 @@ class LanFieldLimitTest {
         assertEquals(512, lanFieldLimit("attestationChallenge"))
         // 字段集 32：与 Go 侧 kernelProvenanceMaxLen 对齐。
         assertEquals(1024, lanFieldLimit("kernelProvenance"))
+        // 字段集 33：与 Go 侧 selinuxVendorMaxLen 对齐。它目前等于通用上限，
+        // 但仍要显式写：哪天通用上限变动，这一条会静默跟着变。
+        assertEquals(512, lanFieldLimit("selinuxVendorEvidence"))
+        // 字段集 34：与 Go 侧 fileIntegrityMaxLen 对齐。
+        //
+        // 这条曾经写成 2048（比 Go 的 4096 小一半）。**Android 侧比 Go 侧小是危险方向**：
+        // 它会把 Go 本来愿意接受的合法值截断，截断后形状不合法 → 整份报告 400。
+        // 两侧数字必须相等或 Android 更大，绝不能更小。
+        assertEquals(4096, lanFieldLimit("fileIntegrity"))
+    }
+
+    @Test
+    fun `two segment field integrity survives its own ceiling`() {
+        // 真机两段式实测约 550 字符。这里造一条更长的，确认 4096 那条上限真的生效，
+        // 而不是「今天恰好装得下」。
+        val probe = "/vendor/etc/media_codecs_performance_c2.xml|fe09|2b7|4326|4326|fe09"
+        val sizes = "sizes=" + List(10) { probe }.joinToString(";")
+        val domain = "#domain=13|fe09|" + List(10) {
+            "/vendor/etc/media_codecs_performance_c2.xml:fe09"
+        }.joinToString(",")
+        val value = sizes + domain
+        assertTrue("用例本身要接近上限，否则测不到东西", value.length > 512)
+        assertEquals(value.length, lanFieldValue(value, "fileIntegrity")?.length)
     }
 
     @Test

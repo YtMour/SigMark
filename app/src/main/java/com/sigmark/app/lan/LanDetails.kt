@@ -39,9 +39,11 @@ private val diagnosticFields = mapOf(
         "keyguardSecure", "storageEncryption", "keyProtection",
         // 字段集 31：证明链与挑战值。它们是唯一能验的东西，不是摘要。
         "attestationChain", "attestationChallenge",
-        // 字段集 32：内核伪文件的身份。它不放大字段上限（见 lanFieldLimit），
-        // 因为它是 5 组短记录拼起来的，离通用上限还很远。
-        "kernelProvenance"),
+        // 字段集 32：内核伪文件的身份。
+        // 字段集 33：SELinux 策略里的厂商指纹（词表计数，不含策略本体）。
+        "kernelProvenance", "selinuxVendorEvidence",
+        // 字段集 34：stat 长度 vs 实际读出字节数。
+        "fileIntegrity"),
     "app" to setOf("version", "appDebuggable", "debuggerConnected","package","certSha256","channel"),
 )
 
@@ -158,9 +160,26 @@ internal const val lanAttestationChainLimit = 12288
  */
 internal const val lanKernelProvenanceLimit = 1024
 
+/**
+ * 与 Go 侧 fileIntegrityMaxLen 对齐。
+ *
+ * **这一条是被真机打回来的**：字段集 34 第一次上传时，值正好被截在 512 个字符，
+ * 后半截路径断在中间，服务端判形状不合法 → invalid_report，日志写着
+ * firstInvalid=environment.fileIntegrity。
+ *
+ * 这正是 AGENTS.md 第 11 条记的那次事故的翻版：Go 侧放宽了上限，Android 的
+ * lanFieldValue 仍按统一 512 截断。加了字段忘了加上限，报告就在真机上变成
+ * 一份形状不合法的东西——而本地测试、编译、单测全都绿。
+ *
+ * 两段式（sizes + domain）实测 512 个字符**装不下**：五个探针的路径加起来就超过 300，
+ * 再加 domain 段必然溢出。所以给 2048，是 Go 侧上限的一半，留足余量。
+ */
+internal const val lanFileIntegrityLimit = 4096
+
 internal fun lanFieldLimit(key: String): Int = when (key) {
     "attestationChain" -> lanAttestationChainLimit
     "kernelProvenance" -> lanKernelProvenanceLimit
+    "fileIntegrity" -> lanFileIntegrityLimit
     else -> 512
 }
 

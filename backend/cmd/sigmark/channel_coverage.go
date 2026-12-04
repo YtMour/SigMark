@@ -103,6 +103,14 @@ var coverageEvidenceChannels = []string{
 	"system.selinuxPolicy",
 	"environment.verifiedBoot",
 	"environment.selinuxDomain",
+	// 字段集 32–34 的三条：它们都是 hardware_declaration_conflict 的证据行，
+	// 缺了它们这份矩阵会说「不参与判定」，而那些通道恰恰能压到 band D。
+	//
+	// 这三条是**加字段时最容易漏登记**的一类：漏了不会让任何测试变红，
+	// 只会让运维看着矩阵以为「这三条不重要」。TestCoverageJudgedCoversEvidenceRows 钉住它。
+	"environment.kernelProvenance",
+	"environment.selinuxVendorEvidence",
+	"environment.fileIntegrity",
 }
 
 // coverageVerdict 是纯函数：给定四个计数，返回这一行该怎么读。

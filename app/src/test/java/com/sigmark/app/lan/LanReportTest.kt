@@ -73,7 +73,7 @@ class LanReportTest {
         // environment.attestationChain + attestationChallenge; the resource file, the Go allowlist, the Go dictionary and the
         // Go ceiling move with it, and a stale literal here is the cheapest possible warning that
         // one of them did not.
-        assertEquals(32,LanFieldSetVersion)
+        assertEquals(34,LanFieldSetVersion)
     }
 
     // The QEMU boot flag is an ordinary app-visible property: it is projected with its

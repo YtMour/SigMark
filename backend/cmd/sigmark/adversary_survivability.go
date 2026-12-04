@@ -133,6 +133,12 @@ func overlaySocToken(value string) string {
 
 // surviveOf 计算一份报告的通道明细与 S。纯函数，测试直接喂参数。
 func surviveOf(parameters []Parameter, model string) surviveReport {
+	// 先扣掉「文件不是它声称的那个」的读数，再算三条内核通道。
+	//
+	// 不做这一句的后果很具体：一台装了 libc 投影的机器，/proc/cpuinfo 报的核集
+	// 与声明的 SoC 完全自洽，于是 hardware.coreSet 记 agree —— S 被一条根本不是内核
+	// 给出的读数抬上去。那是这张表最不该出现的一件事：分数变高，证据变假。
+	parameters, _ = suppressProjectedKernelChannels(parameters)
 	read := surviveParams(parameters)
 	declaredID, profile, known := declaredSoc(read)
 	report := surviveReport{
@@ -297,6 +303,82 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		add(surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveUnread,
 			"这次采集没带证明链；设备自述信任根=" + orNone(attestation.Claimed) +
 				"，自述 boot state=" + orNone(attestation.ClaimedBootState)})
+	}
+
+	// 通道：内核伪文件的身份。
+	//
+	// 它和上面三条内核通道不是一回事：那三条问「值对不对」，这条问「值是不是内核给的」。
+	// 分开列的理由是它们会分裂——一台装了投影的机器，内容可以完全自洽（三条都 agree），
+	// 而身份一条都对不上。只有单列一条，读者才能看见「一致」这个词在这里指的是什么。
+	//
+	// 四种状态互不替代：
+	//   没带      → missing：字段集 32 之前没有这一项，那些报告确实没做这项核对
+	//   带了坏    → unread ：解析不了，绝不当成通过
+	//   带了不一致 → conflict
+	//   带了一致   → agree
+	provenance := kernelProvenanceOf(parameters)
+	switch {
+	case !provenance.Present:
+		add(surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveMissing,
+			"字段集 32 之前没有这一项，这次采集没做这项核对"})
+	case !provenance.Parsed:
+		add(surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveUnread,
+			"带了这一项但解析不了（形状不合法或没有可用探针）"})
+	case len(provenance.projected()) > 0:
+		bad := provenance.projected()
+		add(surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveConflict,
+			"内核伪文件的身份与它声称的不一致：" + bad[0].Path + "（" + bad[0].Basis() + "），" +
+				"这条读数不是内核给出的"})
+	default:
+		add(surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveAgree,
+			"探针的 dev/ino/size/blocks 与路径侧一致，读数确实来自内核"})
+	}
+
+	// 通道：SELinux 策略里的厂商指纹。
+	//
+	// 它和上面那条「内核伪文件身份」是一对，但问的不是同一件事：
+	// 内核身份问「读数是不是内核给的」，这条问「这个镜像属于哪个厂商」。
+	// 分开列的理由是它们会分裂——一台装了 libc 投影的机器可以让内核身份全红，
+	// 而策略文件动不了（改了 init 起不来）；反过来，一个刷了别家 vendor 分区的机器
+	// 内核身份可能全绿，策略指纹却是别家的。
+	//
+	// 四态与那份设计文档 §5.3 一致，沉默绝不等于通过。
+	sel := selinuxVendorEvidenceOf(parameters)
+	switch {
+	case !sel.Present:
+		add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveMissing,
+			"字段集 33 之前没有这一项，这次采集没做这项核对"})
+	case !sel.Parsed:
+		add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveUnread,
+			"带了这一项但解析不了（或一个文件都没读到）"})
+	default:
+		socID, family := declaredFamily(parameters)
+		switch {
+		case family == "":
+			add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveNoReference,
+				"声明的 SoC 未登记（" + orNone(socID) + "），没有家族可对"})
+		case len(sel.confirmedFamily(family)) > 0:
+			// 确认本家族：阈值 1，它不指控任何人。
+			add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveAgree,
+				"策略里命中本家族 token：" + strings.Join(sel.confirmedFamily(family), "/")})
+		default:
+			// 指控外家族：阈值 5，单个 token 的巧合不能定罪。
+			foreign := sel.foreignFamilies(family)
+			if len(foreign) > 0 {
+				name := sortedFamilyNames(foreign)[0]
+				add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveConflict,
+					"策略里命中 " + name + " 家族的 token（" + strings.Join(foreign[name], "/") +
+						"），与声明的 " + family + " 家族不符"})
+				break
+			}
+			reason := "读了 " + strconv.Itoa(sel.Files) + " 个文件、" + strconv.Itoa(sel.Bytes) +
+				" 字节，但没有命中任何厂商词"
+			if sel.anyTokenPresent() {
+				reason = "读了 " + strconv.Itoa(sel.Files) + " 个文件、" + strconv.Itoa(sel.Bytes) +
+					" 字节，出现了厂商词但次数低于指认下限（" + strconv.Itoa(selinuxVendorAttributionFloor) + "）"
+			}
+			add(surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveNoReference, reason})
+		}
 	}
 
 	if report.Evaluated == 0 {

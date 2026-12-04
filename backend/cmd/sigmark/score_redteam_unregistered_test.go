@@ -61,16 +61,47 @@ func TestRedteamUnregisteredSocNamesTheChannelsItSkipped(t *testing.T) {
 	}
 
 	want := []string{
-		"unregistered_soc:cpu_core_set",
-		"unregistered_soc:gpu_family",
-		"unregistered_soc:cpu_capacity",
-		"unregistered_soc:cma_total",
+		// 名字从通道名改成了**字段名**（2026-12-04）。
+		//
+		// 原来的四个名字是 `cpu_core_set` / `gpu_family` / `cpu_capacity` / `cma_total`。
+		// 它们能出现在 Basis 里，但下游 `basisKeys` 是按**证据行的 Key** 找行的，
+		// 而证据行的 Key 是 `cpu.cpuParts` / `runtime.glesRenderer` /
+		// `cpu.cpuCapacity` / `memory.cmaTotal`。两套名字永远匹配不上，于是：
+		//
+		//   - 这条测试是绿的（它只看 Basis 里有没有那个字符串）；
+		//   - 报告上却一条缺口都没有（basisKeys 找不到行）。
+		//
+		// 也就是说**这条测试自己掩盖了缺陷**：它断言的东西确实发生了，
+		// 但断言的东西没有用。现在改成字段名，并把「必须真的变成缺口」也一起断言（见下）。
+		"unregistered_soc:cpu.cpuParts",
+		"unregistered_soc:runtime.glesRenderer",
+		"unregistered_soc:cpu.cpuCapacity",
+		"unregistered_soc:memory.cmaTotal",
 	}
 	for _, basis := range want {
 		if !containsString(label.Basis, basis) {
 			t.Errorf("basis = %v, missing %q: a skipped channel must be named, not "+
 				"silently dropped", label.Basis, basis)
 		}
+	}
+
+	// 光有 Basis 不算数：必须真的变成一条能被阅卷人看见的缺口。
+	//
+	// 这一句是这次修补的重点。上面那段循环在改名前也是绿的，
+	// 而报告上什么都没有——「写了名字」与「名字到了读者手里」是两件事。
+	gaps := policyUndecidedGaps(axisDeclaration, label)
+	found := false
+	for _, gap := range gaps {
+		if gap.Reason != scoreReasonSocUnregistered {
+			continue
+		}
+		found = true
+		if len(gap.Keys) < 4 {
+			t.Errorf("SOC_UNREGISTERED 缺口只指向 %v，四条被跳过的通道都要在", gap.Keys)
+		}
+	}
+	if !found {
+		t.Fatalf("Basis 里有 unregistered_soc，但一条缺口都没有：读者看不到这次遗漏（gaps=%v）", gaps)
 	}
 }
 
@@ -145,16 +176,16 @@ func TestRedteamUnregisteredSocDoesNotPayTheChannelConflictPrice(t *testing.T) {
 		t.Fatalf("state = %q, want hit: fixture must produce a real conflict", label.State)
 	}
 
-	priced := nonOverlayBasis(label.Basis)
+	priced, _ := conflictBasisOf(label.Basis)
 	for _, basis := range priced {
 		if hasPrefix(basis, "unregistered_soc:") {
-			t.Fatalf("nonOverlayBasis = %v kept %q: an unregistered channel is not a "+
+			t.Fatalf("conflictBasisOf = %v kept %q: an unregistered channel is not a "+
 				"conflict and must never reach the 30-point deduction", priced, basis)
 		}
 	}
 	// The genuine conflict must survive the exclusion, or it is too broad.
 	if !containsString(priced, "ram_dispersion") {
-		t.Fatalf("nonOverlayBasis = %v dropped the real conflict ram_dispersion", priced)
+		t.Fatalf("conflictBasisOf = %v dropped the real conflict ram_dispersion", priced)
 	}
 
 	// The same exclusion on a registered device, where no gap marker exists at all.
@@ -167,8 +198,8 @@ func TestRedteamUnregisteredSocDoesNotPayTheChannelConflictPrice(t *testing.T) {
 		"system.device":                     "corot",
 		"environment.overlayDeviceCodename": "oriole",
 	})
-	if got := nonOverlayBasis(real.Basis); !containsString(got, "ram_dispersion") {
-		t.Fatalf("nonOverlayBasis dropped a real conflict: basis = %v", real.Basis)
+	if got, _ := conflictBasisOf(real.Basis); !containsString(got, "ram_dispersion") {
+		t.Fatalf("conflictBasisOf dropped a real conflict: basis = %v", real.Basis)
 	}
 }
 

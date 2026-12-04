@@ -113,4 +113,62 @@ internal object KernelProvenance {
         }
         return if (samples.isEmpty()) null else format(samples)
     }
+
+    internal enum class State { ABSENT, UNPARSEABLE, VERIFIED, PROJECTED }
+
+    /**
+     * 本机判定：与 Go 侧 `kernelProbe.verdict()` 同一套规则，逐条对应。
+     *
+     * 为什么本机也要判一遍：服务端的结论要等上传之后才有，而**采集当场**就该知道
+     * 这次读数可不可信。安全面板上写着「实测硬件与声明未发现冲突」而读数其实是被投影的，
+     * 那种误读发生在用户摘机之前，得当场拦住。
+     *
+     * 两边规则必须一致，否则会出现「本机说没问题、服务端说有问题」这种最难解释的分歧。
+     * 规则顺序也一样：先比 fd 与路径，再看文件系统，再看数据块，最后看 procfs 长度。
+     */
+    internal fun evaluate(raw: String?): State {
+        if (raw.isNullOrBlank()) return State.ABSENT
+        val samples = parse(raw) ?: return State.UNPARSEABLE
+        if (samples.isEmpty()) return State.UNPARSEABLE
+        return if (samples.any { problem(it) != null }) State.PROJECTED else State.VERIFIED
+    }
+
+    /** 第一个问题的原因码，用来在页面上说清「是哪种不对劲」。 */
+    internal fun firstProblem(raw: String?): String {
+        val samples = raw?.let { parse(it) } ?: return "unparseable"
+        return samples.firstNotNullOfOrNull { problem(it) } ?: "none"
+    }
+
+    private fun problem(sample: Sample): String? = when {
+        // 路径侧和 fd 侧必须是同一个对象。只拦 open() 的投影在这里必然对不上。
+        sample.fdDev != sample.statDev || sample.fdIno != sample.statIno -> "fd_stat_disagree"
+        // 同一个文件系统里 st_dev 必须一致。锚定参照目录而不是写死 13/14：
+        // 写死数字会在内核换编号时把诚实设备判红，而红方只要跟着改数字就能过。
+        sample.fdDev != sample.fsDev -> "foreign_filesystem"
+        sample.blocks != 0L -> "allocated_blocks"
+        // procfs 是动态生成的，内核口径的 st_size 恒为 0。sysfs 不是（通常 4096），
+        // 所以这条只对 /proc/ 生效——套到 sysfs 上会把每台诚实设备都判红。
+        sample.path.startsWith("/proc/") && sample.size != 0L -> "proc_size"
+        else -> null
+    }
+
+    /**
+     * 解析线上格式。任何一组字段不够或数字不是十六进制，就整体判成解析失败：
+     * 半份身份证据不能当成通过，也不能只信其中几条——那样红方只需要写坏一组就能绕过。
+     */
+    internal fun parse(raw: String): List<Sample>? {
+        val out = ArrayList<Sample>()
+        for (entry in raw.split(';')) {
+            val group = entry.trim()
+            if (group.isEmpty()) continue
+            val parts = group.split('|')
+            if (parts.size != 8) return null
+            val numbers = parts.subList(1, 8).map { cell ->
+                cell.toLongOrNull(16) ?: return null
+            }
+            if (!parts[0].startsWith("/")) return null
+            out.add(Sample(parts[0], numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[6]))
+        }
+        return out
+    }
 }

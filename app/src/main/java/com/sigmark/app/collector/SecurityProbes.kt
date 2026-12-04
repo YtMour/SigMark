@@ -435,6 +435,40 @@ internal fun SectionBuilder.securityEnvironment(context: Context) {
             KernelProvenance.probeAll()
         }.withNote("读数的出处，不是读数本身。用 memfd 冒充 /proc 时内容可以完全正确，" +
             "但 fstat 与 stat(path) 对不上。仍需经过 libc：只拦 open() 的投影挡得住，拦 fstat/stat 的要 native 探针。"))
+    // 字段集 33。SELinux 策略里的厂商指纹。
+    //
+    // 为什么这条和内核通道并列而不是并进它们：那三条已经能被 libc 投影掉，
+    // 而策略文件是编译进 vendor 分区的产物（类型名同时在 precompiled_sepolicy 与
+    // selinuxfs 里，改一处 init 就起不来）。防护成本在对方那边，这才是它的价值。
+    observation("selinuxVendorEvidence", "SELinux 策略厂商指纹",
+        SafeReader.read("FileInputStream(/vendor/etc/selinux/*_contexts)",
+            "T1 三个小文件：vendor_hwservice_contexts、vndservice_contexts、vendor_property_contexts，" +
+                "合计约 17 KB。按固定词表统计厂商 token 次数，并上报实读文件数与字节数。") {
+            com.sigmark.app.collector.SelinuxVendorEvidence.read()
+        }.withNote("只读 context 文本，不上传策略本体。词表里 mali 是 ARM GPU（三星与联发科都用），" +
+            "所以它只记数、不参与指认。文件读不到时是本项缺失，不代表策略干净。"))
+    // 字段集 34。stat 报的长度与实际读到的字节数交叉校验。
+    //
+    // 它抓的是一个很具体的失误：libc 在 open() 处换了内容，忘了改 stat() 报的 st_size。
+    // 成本是一次 stat + 一次读，实测在对方修复前 100% 命中、修复后归零——
+    // 所以它不是永久判据，而是「改内容没改元数据」这个失误的探测器。
+    //
+    // 绝不套到 /proc 和 /sys：那些文件的 st_size 恒为 0 而内容非零，那是正确行为。
+    observation("fileIntegrity", "文件长度与路径一致性",
+        SafeReader.read("Os.stat + 逐字节读到 EOF",
+            "5 个 vendor 静态文件的 stat 长度 vs 实际读出字节数；同时比 st_dev 是否与所在目录一致。") {
+            val sizes = com.sigmark.app.collector.FileIntegrity.probeAll()
+            val domains = com.sigmark.app.collector.FileIntegrity.probeDomains()
+            // 两段拼成一条值：长度交叉校验 + inode 域校验。
+            // 用 # 分隔而不是 ; 或 |：那两个已经是两段内部的字段分隔符。
+            when {
+                sizes == null && domains == null -> null
+                else -> "sizes=" + (sizes ?: "") + "#domain=" + (domains?.let {
+                    com.sigmark.app.collector.FileIntegrity.formatDomain(it)
+                } ?: "")
+            }
+        }.withNote("两侧不一致说明读到的不是 stat 描述的那个对象。读失败记成未核对，不算不一致。" +
+            "不含 /proc 与 /sys：那些文件长度恒为 0，套用会全体误报。"))
     observation("rootMountHints", "系统分区挂载线索",        SafeReader.node(SafeReader.Node.PROCESS_MOUNTINFO).map(::rootMountHints)
             .withNote("只识别 overlay 挂载到系统分区、/sbin 或 /debug_ramdisk 的 tmpfs、路径含 .magisk 的挂载；自定义 ROM 也可能出现 overlay。"))
     observation("rootManagerVisible", "可见的 Root 管理应用",

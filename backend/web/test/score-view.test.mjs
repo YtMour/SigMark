@@ -274,7 +274,11 @@ test('all five band labels map, and each band headlines its own label',()=>{
   }
   // 后端没给 bandLabel 时用本地五档映射兜底。
   assert.equal(scoreView({...payload(),bandLabel:undefined}).headline,'可疑');
-  assert.equal(undeterminedLead,'这些通道没读到，所以本次判断不覆盖它们。');
+  // 引导语不能说「没读到」：缺口有两族，第二族（PROFILE_UNSET / UNCLASSIFIED_BASIS /
+  // PROBE_FAILED…）是「读到了，问题在我们这边」。原来那句会把 UNCLASSIFIED_BASIS
+  // 读成「那条通道采集失败了」，把人送去重采一台采集完全正常的设备。
+  assert.equal(undeterminedLead,'这些项没有进入本次判断，所以结论不覆盖它们。');
+  assert.equal(undeterminedLead.includes('没读到'), false, '引导语不能断言「没读到」');
 });
 
 // 版本协商（§8.4）。升到 sigmark-score/10 之后阈值可能变，一个还停在 /9 的前端

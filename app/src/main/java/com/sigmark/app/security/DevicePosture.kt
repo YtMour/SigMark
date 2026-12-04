@@ -1,5 +1,7 @@
 package com.sigmark.app.security
 
+import com.sigmark.app.collector.KernelProvenance
+import com.sigmark.app.collector.SelinuxVendorEvidence
 import com.sigmark.app.collector.bootEvidence
 import com.sigmark.app.model.DeviceInfoItem
 import com.sigmark.app.model.DeviceSnapshot
@@ -135,6 +137,42 @@ internal fun devicePosture(fields: Map<String, DeviceInfoItem>, capturedAt: Long
     val keyIssue = if (keyProbe?.status == ValueStatus.ERROR) {
         row("environment.keyProtection", "密钥自测", Finding.REVIEW, "临时密钥自测未完成，建议重试。")
     } else null
+    // 字段集 32：内核伪文件的身份。这一行在**本机**就能给出结论，不用等服务端——
+    // 因为它比的是同一台机器自己的两次数（fstat 与 stat），不是与登记表比对。
+    //
+    // 为什么值得单列一行：一台装了 libc 投影的机器，下面"实测硬件与声明"那一行会显示
+    // 「未发现冲突」——因为内容编得和声明完全自洽。只有这一行能说出「那些读数不是内核给的」。
+    // 两行看起来矛盾，实际说的是两件事，而读者需要的正是这个区别。
+    val provenanceState = KernelProvenance.evaluate(value("environment.kernelProvenance"))
+    val provenanceRow = when (provenanceState) {
+        KernelProvenance.State.VERIFIED -> row("environment.kernelProvenance", "内核读数出处", Finding.OBSERVED,
+            "内核伪文件的 dev / ino / size / blocks 与路径侧一致，本次读到的内容确实来自内核。")
+        KernelProvenance.State.PROJECTED -> row("environment.kernelProvenance", "内核读数出处", Finding.PRIORITY,
+            "内核伪文件的身份与它声称的不一致（${KernelProvenance.firstProblem(value("environment.kernelProvenance"))}）。" +
+                "内容可能仍然自洽，但它不是内核给出的——上面「实测硬件与声明」那一行的结论在这条通道上不成立。")
+        KernelProvenance.State.UNPARSEABLE -> row("environment.kernelProvenance", "内核读数出处", Finding.UNKNOWN,
+            "取了这一项但解析不了，本次未核对内核读数的出处。")
+        else -> row("environment.kernelProvenance", "内核读数出处", Finding.UNKNOWN,
+            "本次采集没有这一项（字段集 32 之前），未核对内核读数的出处。")
+    }
+    // 字段集 33：SELinux 策略里的厂商指纹。与上面那条内核身份并列——
+    // 内核身份问「读数是不是内核给的」，这一条问「镜像属于哪个厂商」。
+    // 两者会分裂，所以各占一行：装了 libc 投影的机器内核身份全红、策略文件动不了；
+    // 刷了别家 vendor 分区的机器内核身份可能全绿、策略指纹却是别家的。
+    val policyState = SelinuxVendorEvidence.evaluate(value("environment.selinuxVendorEvidence"))
+    val policyRow = when (policyState.state) {
+        SelinuxVendorEvidence.State.ABSENT -> row("environment.selinuxVendorEvidence", "SELinux 策略厂商", Finding.UNKNOWN,
+            "本次采集没有这一项（字段集 33 之前），未核对策略里的厂商指纹。")
+        SelinuxVendorEvidence.State.UNREADABLE -> row("environment.selinuxVendorEvidence", "SELinux 策略厂商", Finding.UNKNOWN,
+            "取了这一项但解析不了，或一个策略文件都没读到；这次不算核对过。")
+        else -> when {
+            policyState.tokens.isEmpty() -> row("environment.selinuxVendorEvidence", "SELinux 策略厂商", Finding.UNKNOWN,
+                "读了 ${policyState.files} 个文件、${policyState.bytes} 字节，没有出现可指认的厂商词。")
+            else -> row("environment.selinuxVendorEvidence", "SELinux 策略厂商", Finding.OBSERVED,
+                "策略里出现的厂商特征：${policyState.tokens.joinToString(" / ") { "${it.first}×${it.second}" }}。" +
+                    "这些词来自编译进 vendor 分区的策略产物，与镜像同源；具体是否与声明相符由服务端判定。")
+        }
+    }
     return (listOf(
         PostureRow("boot", "启动完整性", boot.first, boot.second, "ro.boot.verifiedbootstate / vbmeta.device_state / flash.locked"),
         selinuxRow,
@@ -155,6 +193,6 @@ internal fun devicePosture(fields: Map<String, DeviceInfoItem>, capturedAt: Long
         },
         PostureRow("runtime_architecture", "运行架构一致性", architecture.first, architecture.second,
             "Process.is64Bit / Build.SUPPORTED_ABIS / Os.uname"),
-        romRow, hookRow, tracerRow, profileRow, identityRow, hardwareRow, overlayRow,
+        romRow, hookRow, tracerRow, profileRow, identityRow, hardwareRow, provenanceRow, policyRow, overlayRow,
     ) + listOfNotNull(keyIssue)).sortedBy { it.state.ordinal }
 }

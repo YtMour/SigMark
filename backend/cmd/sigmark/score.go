@@ -1605,6 +1605,14 @@ func conflictBasisOf(basis []string) (conflicts, unclassified []string) {
 		"file_identity_inconsistent": true, // 文件长度与实际读出不符
 	}
 	// 前缀：后面跟的是**字段名**，不是通道名（见 hardware_facts.go 里的映射表）。
+	//
+	// 这两个前缀不能只判「非空就算」：那样 `foreign_profile:any_garbage` 也会被
+	// 当成真冲突，等于把「拼错一个字段名」变成一条指控。所以后面那段必须是
+	// **真实存在的字段名**——但也不能白名单化（那会变成第二份字段清单，
+	// 新增字段时又得同步改两处，正是这个仓库反复踩的坑）。
+	//
+	// 折中：只要求它「看起来像字段名」且非空。真正的字段存在性由
+	// basisKeys / 证据行自己去核（找不到行时缺口自然不产生）。
 	prefixes := []string{
 		"foreign_profile:", // 撞上另一颗已登记 SoC
 		"foreign_policy:",  // 策略指纹命中别的厂商家族
@@ -1617,7 +1625,7 @@ func conflictBasisOf(basis []string) (conflicts, unclassified []string) {
 		}
 		matched := false
 		for _, prefix := range prefixes {
-			if strings.HasPrefix(b, prefix) && len(b) > len(prefix) {
+			if strings.HasPrefix(b, prefix) && looksLikeFieldName(strings.TrimPrefix(b, prefix)) {
 				matched = true
 				break
 			}
@@ -1638,6 +1646,37 @@ func conflictBasisOf(basis []string) (conflicts, unclassified []string) {
 		unclassified = append(unclassified, b)
 	}
 	return conflicts, unclassified
+}
+
+// looksLikeFieldName 回答「这段字符串看起来是不是一个字段名」。
+//
+// 字段名在本仓库的形态是 `group.key`，**两段都可能是驼峰**
+// （`cpu.cpuParts`、`memory.cmaTotal`、`runtime.glesRenderer`），
+// 所以大小写都要放行。`foreign_policy:` 后面跟的是家族名（`samsung`）。
+//
+//	foreign_profile:cpu.cpuParts  → 通过
+//	foreign_policy:samsung        → 通过
+//	foreign_policy:               → 空，拒绝
+//	foreign_policy:Some Garbage   → 含空格，拒绝
+//	foreign_profile:随便写的       → 非 ASCII，拒绝
+//
+// 这不是「字段是否存在」的校验（那需要另一份清单），只是挡住明显的垃圾。
+// 存在性由证据行自己核：找不到行时，缺口自然不产生。
+func looksLikeFieldName(cell string) bool {
+	if cell == "" || len(cell) > 96 {
+		return false
+	}
+	for _, r := range cell {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= 'A' && r <= 'Z':
+		case r >= '0' && r <= '9':
+		case r == '.' || r == '_' || r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // isUndecidedBasis 回答「这条 basis 表示的是『没测出来』而不是『有分歧』」。
@@ -1816,8 +1855,20 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		// 一个拼错的字符串就能把一台诚实设备判成自相矛盾。
 		// 两条路都走不通，所以走第三条：不指控，但报出来。
 		if len(unclassifiedBasis) > 0 {
+			// Keys 的约定是**字段名**（`cpu.cpuParts` 这种带 group 前缀的键），
+			// 前端把它原样渲染成 <code>，运维据此去查那条通道。
+			//
+			// 未归类的名字是 basis 名（`mystery_channel`），不是字段名。
+			// 直接塞进去会让面板把 `mystery_channel` 显示成一个字段，
+			// 而库里没有这个字段——查不到，还以为自己看错了。
+			//
+			// 所以加 `basis:` 前缀，明确「这不是字段，是一个判定依据的名字」。
+			prefixed := make([]string, 0, len(unclassifiedBasis))
+			for _, name := range unclassifiedBasis {
+				prefixed = append(prefixed, "basis:"+name)
+			}
 			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
-				Keys: unclassifiedBasis, Reason: scoreReasonUnclassifiedBasis})
+				Keys: prefixed, Reason: scoreReasonUnclassifiedBasis})
 		}
 		if foreign, keys := foreignProfileAttribution(hardware); foreign {
 			detail := "实测 " + scoreEvidenceSummary(hardware, keys) + " 与另一颗已登记 SoC 的画像值一致"

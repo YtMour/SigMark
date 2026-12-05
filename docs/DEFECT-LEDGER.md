@@ -430,3 +430,52 @@ am_dispersion gpu_family | 2 条 | 2 条 | — | **不变**（正确的真冲突
 
 这套对照的定位：它证明的是**行为**（同一输入两版怎么判），不是**正确性**
 （判得对不对最终仍要真机与对抗验证）。
+
+---
+
+## 六、收尾验收（2026-12-05 13:52）
+
+### 1. 三个从未在生产出现的原因码：已端到端验证
+
+用真实报告 body 作模板，构造三份合成报告（改 socModel 与 selinuxVendorEvidence），
+走完整上传链路（每份单独领挑战值），然后在 /device-profile 里读回：
+
+| 合成用例 | 期望原因码 | 线上实际 |
+| --- | --- | --- |
+| 声明 exynos9999（未登记） | SOC_UNREGISTERED | ✅ e779c8e |
+| 声明 sm8550，策略 exynos=3 | BELOW_ATTRIBUTION_FLOOR | ✅ 804f56b |
+| 声明 sm8550，策略 mali=7 | AMBIGUOUS_POLICY_TOKENS | ✅ 86cd5c0e |
+
+三份已移入回收站（合成批次按 AGENTS 规则 9 清理），活跃报告恢复 70 份。
+
+**这一步补的是之前最大的缺口**：这三个码此前只有单元测试覆盖，
+真机上从未出现过——「只有测试能产出它」等于没有端到端证据。
+
+### 2. 真机端到端：通过
+
+APK 1.27.8 (69) 在 OnePlus NE2213 上采集并上传：
+
+`
+报告 715ab81d | 字段集 34 | server-issued | 已绑定资产
+判定 D / 79 | 压档 DECISIVE_KERNEL_PROJECTION
+缺口：declaration UNAVAILABLE / behavior RESTRICTED / behavior UNAVAILABLE
+`
+
+### 3. 全量回归：全绿
+
+| 项 | 结果 |
+| --- | --- |
+| Go 单测（含 golden） | ok |
+| go vet | 干净 |
+| e2e_check | 37 PASS / 0 FAIL |
+| security_check | 32 PASS / 0 FAIL |
+| Web 单测 | 218 pass / 0 fail |
+| Web tsc | 干净 |
+| App 单测 | 255 / 0 |
+
+### 4. 仍未验证的（诚实清单）
+
+1. **「判得对不对」没有独立标准。** 上面证明的是「行为按预期变了」与「端到端跑通」，
+   不是「新判断在对抗条件下仍然正确」。后者需要红方配合做对抗验证。
+2. **诚实基准缺失。** 库里全是改装机样本，没有一台未改装设备作对照。
+3. **T2–T4 策略文件、inode 域交叉校验**未实现（属后续阶段，非缺陷）。

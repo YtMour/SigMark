@@ -935,6 +935,17 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 	return buildDeviceScoreGated(parameters, labels, capturedAt, scoreGate{})
 }
 
+// scoreReportDocument 是「一份归档报告 → 判定」的唯一入口。
+//
+// 2026-12-08 守卫审计发现的形状：device-profile / accuracy / baseline / 快照四个地方各自
+// 手写同一行 `buildDeviceScoreForFieldSet(doc.Parameters, profileSignals(...), doc.CapturedAt,
+// doc.FieldSetVersion)`，而快照测试的「同口径」断言又把这行**抄了第三遍**——于是它证明的是
+// 「同一行代码跑两次结果相同」，不是「两个入口同口径」。改成共用这个函数后，任何一处想换
+// 口径都必须改这里，四个入口一起动，漂移无处可藏。
+func scoreReportDocument(doc Report) deviceScore {
+	return buildDeviceScoreForFieldSet(doc.Parameters, profileSignals(doc.Parameters),
+		doc.CapturedAt, doc.FieldSetVersion)
+}
 // buildDeviceScoreForFieldSet 是报告入口：把报告的 fieldSetVersion 交给闸门。
 // fieldSetVersion 传报告里的原值（schemaVersion<4 的远古报告是 0，会被闸门拦住）；
 // 传 -1 表示「调用方没有字段集」，等同于 buildDeviceScore。

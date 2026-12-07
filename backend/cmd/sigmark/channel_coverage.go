@@ -306,11 +306,7 @@ func loadChannelCoverage(ctx context.Context, db coverageDB, filter coverageFilt
 		for _, entry := range entries {
 			seen := entry.Available + entry.Restricted + entry.Unavailable
 			entry.Seen = seen
-			entry.Missing = info.Reports - seen
-			if entry.Missing < 0 {
-				// 同一 key 在一份报告里出现两次时 seen 会大于报告数；缺失数不能是负数。
-				entry.Missing = 0
-			}
+			entry.Missing = clampMissing(info.Reports, seen)
 			entry.AvailabilityRate = availabilityRate(entry.Available, info.Reports)
 			entry.Verdict = coverageVerdict(entry.Available, seen, info.Reports)
 			weight, ok := judged[group+"."+entry.Key]
@@ -382,4 +378,17 @@ func (s server) fieldCoverage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, coverage)
+}
+
+// clampMissing 夹紧「缺失数」：同一 key 在一份报告里出现两次时 seen 会大于报告数，
+// 缺失数不能是负数（矩阵上会印出「尚无报告 -2」这种自相矛盾的格子）。
+//
+// 写成函数而不是内联，是因为它是这一层唯一一条**没有断言**的算术：2026-12-08 的守卫审计
+// 指出，把这三行删掉，`go test -run TestCoverage` 全绿。现在它有一个能失败的最小用例。
+func clampMissing(reports, seen int) int {
+	missing := reports - seen
+	if missing < 0 {
+		return 0
+	}
+	return missing
 }

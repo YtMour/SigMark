@@ -69,14 +69,43 @@ func TestRomArtifactIncrementalAloneSplitsBuildIdentity(t *testing.T) {
 	}
 }
 
-func TestRomArtifactEmptyBuildIdIsItsOwnIdentity(t *testing.T) {
+// 2026-12-08 改判据：没声明 build 身份 ≠ 另一种身份，也 ≠ 一致。
+//
+// 旧实现把它算成第二种身份 → 判 build-conflict，文案指控「至少有一份不是在它声称的产物上
+// 采集的」。那是**把没声明当成造假**。现在判 build-partial，并把「有几份没声明」写进说明。
+func TestRomArtifactEmptyBuildIdIsNotAConflict(t *testing.T) {
 	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 	groups := romArtifactGroups([]romArtifactCapture{
 		artifactCapture("r1", "asset-1", "M", artifactSha, "UP1A.231005.007", "A", at),
 		artifactCapture("r2", "asset-1", "M", artifactSha, "", "", at),
 	})
-	if groups[0].Verdict != romArtifactVerdictConflict {
-		t.Fatalf("「没报 buildId」与「报了某个 buildId」不能被并成一类，实际 %s", groups[0].Verdict)
+	if groups[0].Verdict != romArtifactVerdictPartial {
+		t.Fatalf("一份声明、一份没声明应判 %s，实际 %s：%s",
+			romArtifactVerdictPartial, groups[0].Verdict, groups[0].VerdictText)
+	}
+	if !strings.Contains(groups[0].VerdictText, "没有声明") {
+		t.Fatalf("说明里必须点出「没声明」这件事，而不是指控：%s", groups[0].VerdictText)
+	}
+}
+
+// 全都没声明 build 身份：一条身份都没有，**不许输出「一致」**。
+//
+// 旧实现这里只有一条空身份 → len==1 → consistent +「产物与镜像是一致的」，
+// 这是最糟的一种 B 类：一条 build 读数都没有，报告却给了正向结论。
+func TestRomArtifactAllSilentBuildIdentityIsNotConsistent(t *testing.T) {
+	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	groups := romArtifactGroups([]romArtifactCapture{
+		artifactCapture("r1", "asset-1", "M", artifactSha, "", "", at),
+		artifactCapture("r2", "asset-1", "M", artifactSha, "", "", at),
+	})
+	if groups[0].Verdict == romArtifactVerdictConsistent {
+		t.Fatalf("没有任何 build 身份时不许判「一致」：%s", groups[0].VerdictText)
+	}
+	if groups[0].Verdict != romArtifactVerdictBuildSilent {
+		t.Fatalf("应判 %s，实际 %s", romArtifactVerdictBuildSilent, groups[0].Verdict)
+	}
+	if !strings.Contains(groups[0].VerdictText, "没比过") {
+		t.Fatalf("说明里必须说清「没比过」：%s", groups[0].VerdictText)
 	}
 }
 

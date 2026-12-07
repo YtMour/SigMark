@@ -40,6 +40,16 @@ const (
 	romArtifactVerdictConsistent = "consistent"     // 一份产物，一种 build 身份
 	romArtifactVerdictConflict   = "build-conflict" // 一份产物，多种 build 身份
 	romArtifactVerdictUnbound    = "no-artifact"    // 报告没声明产物哈希
+	// 2026-12-08：把「没声明 build 身份」从「另一种身份」里拆出来。
+	//
+	// 旧实现把空的 buildId+incremental 当成**第二种身份**，于是：
+	//   - 同一份产物的报告全都没报 buildId → 只有一条空身份 → 判 `consistent`，
+	//     文案还是「产物与镜像是一致的」——**一条 build 读数都没有，却输出了正向结论**；
+	//   - 一半报了、一半没报 → 两条身份 → 判 `build-conflict`，文案指控
+	//     「至少有一份不是在它声称的那份产物上采集的」——**没声明不等于造假**。
+	// 现在分开：没声明 → 不参与身份比较，但也不许冒充「一致」。
+	romArtifactVerdictBuildSilent = "build-silent"  // 一份产物下没有任何 build 身份可对照
+	romArtifactVerdictPartial     = "build-partial" // 一部分报告有身份且一致，另一部分没声明
 )
 
 // romArtifactBuild 是一份产物下出现过的 build 身份。
@@ -170,23 +180,46 @@ func romArtifactGroups(captures []romArtifactCapture) []romArtifactGroup {
 
 // romArtifactVerdictOf 判「同一份产物下出现了几种 build 身份」。
 //
-// 判定标准只有一条：**多于一种就是矛盾**。这里不做「差得不多就算同一版」的宽容——
+// 判定标准只有一条：**多于一种（且都是真的声明过身份）就是矛盾**。这里不做「差得不多就算同一版」的宽容——
 // 产物哈希相同意味着字节相同，字节相同却报出两种 buildId，只能说明采集不在这份产物上。
 // 反过来，多种产物各自只有一种 build 身份是完全正常的：那是刷了很多版。
+//
+// 「没声明」与「声明了另一种」必须分开（2026-12-08 修正）：
+//   - 全都没声明 → `build-silent`：这里不是「一致」，是「没比过」；
+//   - 一部分有身份且一致、一部分没声明 → `build-partial`：说清有多少份没声明；
+//   - 有两种以上**声明过的**身份 → `build-conflict`：这才是矛盾。
 func romArtifactVerdictOf(builds []romArtifactBuild) (string, string) {
 	if len(builds) == 0 {
 		return romArtifactVerdictUnbound, "这份产物下还没有可用作对照的 build 身份。"
 	}
-	if len(builds) == 1 {
+	declared := make([]romArtifactBuild, 0, len(builds))
+	silent := 0
+	for _, build := range builds {
+		if strings.TrimSpace(build.BuildID) == "" && strings.TrimSpace(build.Incremental) == "" {
+			silent += build.Reports
+			continue
+		}
+		declared = append(declared, build)
+	}
+	switch {
+	case len(declared) == 0:
+		return romArtifactVerdictBuildSilent,
+			"这份产物下的报告都没有声明 build 身份，因此没有任何东西可作对照——" +
+				"这里不是「一致」，是「没比过」。"
+	case len(declared) == 1 && silent == 0:
 		return romArtifactVerdictConsistent,
 			"所有报告都指向同一个 build 身份，产物与镜像是一致的。"
+	case len(declared) == 1:
+		return romArtifactVerdictPartial,
+			"声明了 build 身份的报告都指向同一份（" + declared[0].BuildID + "），" +
+				"但另有 " + strconv.Itoa(silent) + " 份报告没有声明 build 身份。" +
+				"没声明的那几份既不算一致，也不构成矛盾——它们什么都没说。"
+	default:
+		return romArtifactVerdictConflict,
+			"同一份产物哈希下出现了 " + strconv.Itoa(len(declared)) +
+				" 种 build 身份。字节相同的产物不该报出不同的 buildId / incremental，" +
+				"至少有一份报告不是在它声称的那份产物上采集的。"
 	}
-	// 空 buildId 单独算一类：它是「没有声明」，不是「另一种身份」，
-	// 但也不能并进有值的那一类——否则「一半报告没报 buildId」会被判成一致。
-	return romArtifactVerdictConflict,
-		"同一份产物哈希下出现了 " + strconv.Itoa(len(builds)) +
-			" 种 build 身份。字节相同的产物不该报出不同的 buildId / incremental，" +
-			"至少有一份报告不是在它声称的那份产物上采集的。"
 }
 
 func sortedKeys(set map[string]bool) []string {

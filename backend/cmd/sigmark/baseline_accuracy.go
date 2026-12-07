@@ -186,8 +186,7 @@ func (s server) loadBaselineVerdicts(ctx context.Context, assetIDs []string) (ma
 		if err := rows.Scan(&assetID, &verdict.ReportID, &doc); err != nil {
 			return nil, err
 		}
-		labels := profileSignals(doc.Parameters)
-		score := buildDeviceScoreForFieldSet(doc.Parameters, labels, doc.CapturedAt, doc.FieldSetVersion)
+		score := scoreReportDocument(doc)
 		verdict.Band = score.Band
 		verdict.Value = score.Value
 		out[assetID] = verdict

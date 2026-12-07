@@ -202,8 +202,7 @@ func (s server) loadTruthVerdicts(ctx context.Context, reportIDs []string) (map[
 		if err := rows.Scan(&reportID, &doc); err != nil {
 			return nil, err
 		}
-		labels := profileSignals(doc.Parameters)
-		score := buildDeviceScoreForFieldSet(doc.Parameters, labels, doc.CapturedAt, doc.FieldSetVersion)
+		score := scoreReportDocument(doc)
 		out[reportID] = truthVerdict{ReportID: reportID, Band: score.Band, Value: score.Value}
 	}
 	return out, rows.Err()

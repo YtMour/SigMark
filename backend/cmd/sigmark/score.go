@@ -1958,6 +1958,14 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		}
 	case "not_observed":
 		decided++
+		// 「这一标签没有冲突」不等于「每条通道都比过」。某条通道读不到、另一条通道给了确认时，
+		// 聚合状态就是 not_observed，而缺口的出口原来只在 hit 分支——于是「GPU 族从没比过」
+		// 在报告里一个字都没有。实测：5 份 glesRenderer、6 份 cpuCapacity 正是这个形状
+		// （2026-12-08 审计）。这里补上同一个出口，原因码用现成的字段四态，不动分数。
+		if gaps, reason := scoreUnreadableKeys(hardware); len(gaps) > 0 {
+			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+				Keys: gaps, Reason: reason})
+		}
 	default:
 		undetermined = append(undetermined, scoreUndeterminedFor(axis.Code, hardware))
 	}
@@ -2409,8 +2417,15 @@ func declarationFreqTable(parameters []Parameter) (*scoreDeduction, *scoreUndete
 	case "ERROR":
 		return nil, &scoreUndetermined{Axis: axisDeclaration,
 			Keys: []string{"cpu.cpufreqTable"}, Reason: "ERROR"}
+	case "UNAVAILABLE":
+		// 问了、没读到。与「这一行根本不存在」（字段集更旧）是两件事：
+		// 前者必须说出来，后者一个字都不说——同一条纪律在 RESTRICTED 上早就遵守了
+		// （上面那条分支），在 UNAVAILABLE 上却漏了，于是语料里 17 份报告本通道问了没答，
+		// 报告上却像「没这条通道」。2026-12-08 审计发现的 B 类形状。
+		return nil, &scoreUndetermined{Axis: axisDeclaration,
+			Keys: []string{"cpu.cpufreqTable"}, Reason: "UNAVAILABLE"}
 	default:
-		// "" (absent) and UNAVAILABLE: the field set predates this row.
+		// "" (absent)：这一行根本不在档，说明字段集比这条通道更旧。不发缺口。
 		return nil, nil
 	}
 

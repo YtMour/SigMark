@@ -133,6 +133,16 @@
     {
       "axis": "declaration",
       "keys": [
+        "cpu.cpuCapacity",
+        "cpu.cpuParts",
+        "environment.overlayDeviceCodename",
+        "memory.cmaTotal"
+      ],
+      "reason": "UNAVAILABLE"
+    },
+    {
+      "axis": "declaration",
+      "keys": [
         "environment.overlayDeviceCodename"
       ],
       "reason": "UNAVAILABLE"

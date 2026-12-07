@@ -101,6 +101,15 @@
     {
       "axis": "declaration",
       "keys": [
+        "cpu.cpuCapacity",
+        "environment.overlayDeviceCodename",
+        "system.socModel"
+      ],
+      "reason": "UNAVAILABLE"
+    },
+    {
+      "axis": "declaration",
+      "keys": [
         "environment.overlayDeviceCodename"
       ],
       "reason": "UNAVAILABLE"

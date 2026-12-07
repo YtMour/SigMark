@@ -946,6 +946,7 @@ func scoreReportDocument(doc Report) deviceScore {
 	return buildDeviceScoreForFieldSet(doc.Parameters, profileSignals(doc.Parameters),
 		doc.CapturedAt, doc.FieldSetVersion)
 }
+
 // buildDeviceScoreForFieldSet 是报告入口：把报告的 fieldSetVersion 交给闸门。
 // fieldSetVersion 传报告里的原值（schemaVersion<4 的远古报告是 0，会被闸门拦住）；
 // 传 -1 表示「调用方没有字段集」，等同于 buildDeviceScore。
@@ -2140,6 +2141,12 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// itself about its boot chain — see the guard's argument in attestationConflict.
 	if deduction := attestationConflict(parameters, evidence, virtualEvidenceConfirmed(labels, parameters, gate)); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
+	} else if gap := attestationGap(parameters, evidence); gap != nil {
+		// 没扣分不等于「核过了」：认证材料有值、而 environment.verifiedBoot 这一侧读不到时，
+		// 旧实现一声不响（attestationConflict 直接 return nil，注释还写着「由轴自己的覆盖率
+		// 记账」——可 verifiedBoot 不在任何 label 的 Evidence 里，根本没有谁替它记账）。
+		// 2026-12-08 审计发现的 B 类：不扣分，只进缺口。
+		undetermined = append(undetermined, *gap)
 	}
 	// The attestation gap is recorded whenever nothing was submitted for verification, and it is
 	// keyed on the field the report would carry once the client transports it — that is
@@ -3396,4 +3403,35 @@ func scoreReasonOr(status, fallback string) string {
 		return fallback
 	}
 	return status
+}
+
+// attestationGap 回答「认证通道这次到底核过没有」。
+//
+// 只在**认证材料侧有值、而属性侧（environment.verifiedBoot）读不到**时出声：
+// 那是「一条证据在那儿，另一条没读到」，读者必须知道它没比成。
+//
+// 两种情况仍然保持沉默，因为它们是诚实的：
+//   - 没有任何认证材料（绝大多数报告没带链）：这条通道压根没得比，
+//     层级字段（evidenceTier=SELF_REPORTED）已经说清，再报一条缺口只是噪音；
+//   - 两侧都有值：那由 attestationConflict 负责，比得上就扣分、比不上的情形它也自己覆盖。
+func attestationGap(parameters []Parameter, evidence AttestationEvidence) *scoreUndetermined {
+	if evidence.VerifiedBootState == "" && evidence.ClaimedBootState == "" {
+		return nil
+	}
+	keys := []string{"environment.verifiedBoot"}
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != "environment.verifiedBoot" {
+			continue
+		}
+		if p.Status == "AVAILABLE" && p.Value != nil && strings.TrimSpace(*p.Value) != "" {
+			return nil
+		}
+		reason := p.Status
+		if reason == "" || reason == scoreReasonNotArchived {
+			reason = scoreReasonNotArchived
+		}
+		return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: reason}
+	}
+	// 行根本不在档：认证材料有值却没有对照物——同样是「没比成」，写清是哪一侧缺席。
+	return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: scoreReasonNotArchived}
 }

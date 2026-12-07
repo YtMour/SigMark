@@ -909,6 +909,14 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 		// 两类不一致共用一个通道：它们回答同一个问题（读到的对象是不是这个路径该有的那个），
 		// 分开列会让同一台机器因为同一件事扣两次分。
 		channels = append(channels, channel{conflict: true, basis: "file_identity_inconsistent"})
+	case (fi.Present && !fi.Parsed && domain.Parsed) || (domain.Present && !domain.Parsed && fi.Parsed):
+		// 一半读懂了、另一半**带了却读不懂**：已解析的那一半确实核过（confirmed），
+		// 但另一半必须单独记成 unparseable，让缺口把它点出来。
+		//
+		// 2026-12-08 审计：旧实现落进下面那个 `fi.Parsed || domain.Parsed` 分支，只留了一条
+		// confirmed —— 半份证据被当成了整条通道「核过且一致」。
+		channels = append(channels, channel{confirmed: true, basis: "file_integrity"})
+		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + fileIntegrityParameter})
 	case fi.Parsed || domain.Parsed:
 		channels = append(channels, channel{confirmed: true, basis: "file_integrity"})
 	}

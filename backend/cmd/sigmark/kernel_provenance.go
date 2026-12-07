@@ -7,7 +7,7 @@ package main
 // 蓝方原来把 `/proc/cpuinfo`、`cpu_capacity`、`/proc/meminfo` 当成「红方碰不到的内核层」。
 // 这个判断已经被推翻：自定义 ROM 在 bionic 的 `open()` 处按 uid 拦截，
 // 就能让应用进程读到编造的内容，而 `adb shell`（uid 2000）读到真值。
-// 实测见 docs/disguise/已勘误结论清单.md §1。
+// 实测见 本地专题文档 已勘误结论清单.md（不进版本库） §1。
 //
 // 也就是说：**内容是可以被编的**。继续用内容比对，红方只需要编得更像。
 //

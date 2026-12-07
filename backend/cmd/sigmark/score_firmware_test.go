@@ -232,7 +232,7 @@ func TestFirmwareChannelsConfirmVirtualisationForTheUsageAxis(t *testing.T) {
 // These two reads succeed on every honest handset — /sys/module is -r-xr-xr-x and
 // /sys/class/dmi is absent rather than denied — so RESTRICTED is anomalous and must leave a
 // trace. Before this rule it left none, which made closing the door cheaper than answering.
-// Measured in docs/disguise/erasure-experiment.md §4.3: chmod 000 /sys/module on LDPlayer 9
+// Measured in 本地专题文档 erasure-experiment.md（不进版本库） §4.3: chmod 000 /sys/module on LDPlayer 9
 // produced RESTRICTED and the verdict did not move.
 //
 // The tests below pin all three states of both channels, the weight ceiling, and the two

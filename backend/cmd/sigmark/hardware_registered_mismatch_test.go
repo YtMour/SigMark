@@ -1,6 +1,6 @@
 // Regression tests for the "registered SoC with a complete registry entry goes silent" defect.
 //
-// Found by the 2026-11-26 downgrade audit (docs/disguise/downgrade-audit.md defect 1).
+// Found by the 2026-11-26 downgrade audit (本地专题文档 downgrade-audit.md（不进版本库） defect 1).
 //
 // The switch in hardwareFactsLabel had three arms per channel:
 //

@@ -715,7 +715,7 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// belong to some SoC we *do* have on file. Without this, an adversary could claim an
 	// unregistered SoC and then forge cpuCapacity/cmaTotal to non-registry values, leaving
 	// every hardware channel silent — the residual attack surface documented in
-	// docs/disguise/downgrade-attack-surface.md §2.
+	// 本地专题文档 downgrade-attack-surface.md（不进版本库） §2.
 	//
 	// This is a positive identification, so it fires the same conflict arm as a foreign
 	// capacity match. It deliberately requires a *complete* subset relationship: every
@@ -913,7 +913,7 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// 「这个镜像属于哪个厂商」。它之所以单独一条，是因为它能答出内核通道答不出的
 	// 一件事——**当内容已经被投影、值又编得完全自洽时，镜像里还有没被编的东西**。
 	//
-	// 四种状态（见 docs/disguise/SELinux策略采集设计建议.md §5.3）：
+	// 四种状态（见 本地专题文档 SELinux策略采集设计建议.md（不进版本库） §5.3）：
 	//   CONFIRMED      声明家族在策略里命中 → confirmed
 	//   FOREIGN_POLICY 命中的是**别的**家族  → conflict，决定性
 	//   AMBIGUOUS      只有歧义词（mali 之类）命中 → unset，不指认

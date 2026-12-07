@@ -1,7 +1,7 @@
 // Verification of the erasure experiment's central claim, reproduced from the code rather
 // than taken from the document.
 //
-// docs/disguise/erasure-experiment.md reports that on LDPlayer 9, erasing any single
+// 本地专题文档 erasure-experiment.md（不进版本库） reports that on LDPlayer 9, erasing any single
 // virtualization channel leaves the verdict untouched (71/D/decisive), and that erasing all
 // five removes the decisive cap so the device rises to 80/B and stops being decisive.
 //

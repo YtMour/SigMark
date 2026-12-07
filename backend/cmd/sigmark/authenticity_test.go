@@ -541,7 +541,7 @@ func TestAuthenticityLeavesBandAndValueAlone(t *testing.T) {
 //
 // Every value below is from a real capture, not invented — the report the design docs call
 // the "SM-S911B" sample (docs/DEVICE-LIBRARY.md §「一份真实的自定义 ROM 自测报告」,
-// docs/disguise/README.md): declared Samsung Galaxy S23 (SM-S911B / dm1q / SM8550 /
+// 本地专题文档 README.md（不进版本库）): declared Samsung Galaxy S23 (SM-S911B / dm1q / SM8550 /
 // kalama / Adreno 740) while the kernel reports a Tensor G1 core set, Pixel 6 compute
 // weights and Pixel 6 CMA, and the overlay file inside the image is still named oriole.
 //

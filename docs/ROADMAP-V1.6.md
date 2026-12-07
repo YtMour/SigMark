@@ -214,6 +214,17 @@ GET /api/admin/adversary/accuracy
 4. 确认注入了**非法值**时上报 `INVALID_VALUE`（这条要真跑一次：故意传一个短串，
    构建脚本应当直接失败——这本身就是守卫）
 
+**这四步里已经做到两步（2026-12-07 深夜，不需要真机的那两步）**
+
+| 步 | 状态 | 实测记录 |
+| --- | --- | --- |
+| 4 | ✅ 已实测 | `.\gradlew.bat :app:help -PSIGMARK_ROM_ARTIFACT_SHA256=abc123` → `BUILD FAILED`，`app/build.gradle.kts` 第 22 行报 `SIGMARK_ROM_ARTIFACT_SHA256 must be 64 lowercase hex characters or empty` |
+| 1 的前半 | ✅ 已实测（合成值，未发版） | `:app:generateDebugBuildConfig -PSIGMARK_ROM_ARTIFACT_SHA256=<64 位>` → `BuildConfig.ROM_ARTIFACT_SHA256` 等于注入值；**随后立刻以不带参数重建还原为空串**，没有产出、没有发布任何带合成哈希的 APK |
+| 1 的后半、2、3 | ⏳ 等真实哈希 + 真机 | 一键命令：[backend/scripts/rom-artifact-release.ps1](../backend/scripts/rom-artifact-release.ps1)（构建 → 核对 BuildConfig → 发布 → 核对 version/versionCode/sha256 三项） |
+
+`INVALID_VALUE` 那条的状态码走不到构建期（构建先失败），它防的是「有人绕过 gradle 直接改 `BuildConfig`」；
+`RomArtifactTest` 三条断言钉着三种取值（空 / 合法 / 非法）各自的声明。
+
 **验收**
 
 - 真实报告带该声明（不是合成）
@@ -291,39 +302,38 @@ GET /api/admin/adversary/accuracy
 3. 未登记 SoC 的判定准确性 —— 没有登记就没有参照，只能报缺口
 
 ---
+## 零、当前进度（2026-12-07 深夜）
 
-## 零、当前进度（2026-12-07 晚）
+> 本节表格曾被一次错误的写入打断：`|` 行被硬换行劈开，个别行首字符被吃掉（`baseline_devices` → `aseline_devices`、`report_truth` → `eport_truth`、`virtualModules` → `irtualModules`、`romArtifactSha256` → `omArtifactSha256`），`ro:` 段的行内代码也丢了反引号。2026-12-07 深夜逐行重写：**表格每行必须是一整行**，行内不再出现裸换行。
 
 | 交付项 | 状态 | 证据 |
 | --- | --- | --- |
-| 1 诚实基准集 | **已交付** | aseline_devices + GET /api/admin/baseline/accuracy + 前端面板；已入库 1 台原版 Pixel 6（band **A/100**）；端点如实报「样本少于 3 台，不构成误报率」 |
-| 2 盲测集准确率 | **已交付** | 
-eport_truth + GET /api/admin/adversary/accuracy；已标注 2 份，线上读数 n=2、抓到 1、误报 0、没结论 0；说明如实写「样本少于 10 份，不是准确率估计」 |
-| 3 ROM 产物绑定 | **仅差一次构建参数** | 代码全就位（gradle 注入 / 投影 / 白名单 / 服务端聚合）；线上 16 份 
-omArtifactSha256 全部 OPTIONAL_UNSET，因为没有任何 APK 传过 -PSIGMARK_ROM_ARTIFACT_SHA256；**没有真实哈希，不编造** |
+| 1 诚实基准集 | **已交付** | `baseline_devices` + `GET /api/admin/baseline/accuracy` + 前端面板；已入库 1 台原版 Pixel 6（band **A/100**）；端点如实报「样本少于 3 台，不构成误报率」 |
+| 2 盲测集准确率 | **已交付** | `report_truth` + `GET /api/admin/adversary/accuracy`；已标注 2 份，线上读数 n=2、抓到 1、误报 0、没结论 0；说明如实写「样本少于 10 份，不是准确率估计」；前端混淆矩阵面板已随镜像发布（2026-12-07 核对线上 bundle 里确有该面板） |
+| 3 ROM 产物绑定 | **只差一份真实 ROM 哈希** | 代码全就位（gradle 注入 / 投影 / 白名单 / 服务端聚合）。2026-12-07 深夜补做两项不依赖真机的验证：**非法值守卫**——传 `abc123` 构建，在 `app/build.gradle.kts:22` 直接失败并打印原因；**注入落地**——传一个 64 位值，`BuildConfig.ROM_ARTIFACT_SHA256` 逐字等于注入值（验证后已还原为空串，没有产出、更没有发布任何带合成哈希的 APK）。一键命令 `backend/scripts/rom-artifact-release.ps1` 已就位：构建 → 核对 BuildConfig → 发布 → 核对 `version / versionCode / sha256` 三项。线上 16 份 `romArtifactSha256` 仍全部 `OPTIONAL_UNSET`：**没有真实哈希就不编造** |
 
 ### 诚实基准第一次跑就抓出三条误报（P 类，见缺陷总账）
 
 | # | 缺陷 | 影响 |
 | --- | --- | --- |
-| P1 | irtualModules 在原版机上也 RESTRICTED，却按「拒绝读取=可疑」扣 10 分 | 61/71 份全被扣；修后 band A 由 2 升到 7，6 份 B→A |
+| P1 | `virtualModules` 在原版机上也 RESTRICTED，却按「拒绝读取=可疑」扣 10 分 | 61/71 份全被扣；修后 band A 由 2 升到 7，6 份 B→A |
 | P2 | 时间线容差只有 1 天 | 原版 Pixel 6 差 21 天（build id 里的补丁日期 vs 编译时间），每台原厂机扣 5 分 |
-| P3 | overlay 正则硬要求 _user__（Android 8–11 的命名） | 诚实设备该通道恒为 NOT_REPORTED；修后原版机报出 oriole，伪装机报出 lemonadep 且与自述一致 |
+| P3 | overlay 正则硬要求 `__user__`（Android 8–11 的命名） | 诚实设备该通道恒为 NOT_REPORTED；修后原版机报出 `oriole`，伪装机报出 `lemonadep` 且与自述一致 |
 
 ### 两台设备的当前对照（可复现）
 
-`
+```
 cd backend
-python -B scripts/compare_reports.py --label-a 原版 --label-b 伪装 <ID-A> <ID-B>
-`
+python -B scripts/compare_reports.py --label-a 原版 --label-b 伪装 5a03dfbc-21ff-4296-a7d0-35460e5c63f1 f99d9b6c-cf64-4fe3-8f00-65792892cb93
+```
 
-原版 Pixel 6：band A/100、零扣分、overlay 三条路径全一致（
-ro:oriole / vendor_dir:oriole / product_dir:oriole）。
-伪装 NE2213：band D/82、扣分 = 通道冲突 30 + 认证冲突 15、overlay 
-ro:lemonadep / product_dir:ym / conflict:。
+原版 Pixel 6：band **A/100**、零扣分、overlay 三条路径全一致（`rro:oriole / vendor_dir:oriole / product_dir:oriole`）。
+
+伪装 NE2213：band **D/76**、扣分 = 通道冲突 30 + 认证冲突 15 + **overlay 路径冲突 15（2026-12-07 新增）**；证据串 `rro:lemonadep / vendor_dir:unknown / product_dir:ym / conflict:rro:lemonadep!=product_dir:ym`。改判前后 **band 没动**（都是 D）：动的是账本和那 15 分，而这条通道抓的是那台机器身上唯一**不是属性**的痕迹。
 
 ### 仍然做不到的（诚实清单）
 
 - **准确率不等于准确**：n=2，两个样本都是我们自己挑的，不是随机抽样。
 - **n=1 校准不是统计**：90 天时间线容差只保证不误报已知那一台。
+- **overlay 路径冲突只在一个 OEM 上验证过**：唯一的诚实样本是 Pixel 6（三条路径全一致）。GSI 或跨机型移植会让**诚实**手机也冲突，那时它会落 94/B「有疑点」——这是愿意付的价，但必须说清。
 - **对抗条件下没测过**：红方知道我们的检测手段时会怎样，这两台机答不了。

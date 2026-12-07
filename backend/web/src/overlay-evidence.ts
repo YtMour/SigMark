@@ -26,8 +26,11 @@ const notes:Record<string,string>={
 };
 
 // A conflict channel means the image's own paths disagree, which is stronger than one
-// codename. It is still a reason to re-check the sample, not a verdict about the device.
-const conflictNote='镜像内多条路径给出的代号不一致（conflict:），比单个代号更强的信号；先核对 overlay 目录来源与采样条件，不据此判定设备真伪。';
+// codename. It is still a reason to re-check the sample, not a verdict about the device —
+// but since 2026-12-07 it is *priced* (OVERLAY_PATH_CONFLICT, 15 points on the declaration
+// axis, non-decisive): the reader must be able to see the same fact in the ledger that this
+// note explains, otherwise the note and the score tell two different stories.
+const conflictNote='镜像内多条路径给出的代号不一致（conflict:），比单个代号更强的信号；先核对 overlay 目录来源与采样条件，不据此判定设备真伪。这条证据在服务端计入 15 分扣分（不压档）。';
 
 export function overlayNote(key:string,value:string|null|undefined):OverlayNote|undefined{
   const text=notes[key];

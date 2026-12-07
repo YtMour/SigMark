@@ -1,11 +1,11 @@
-﻿# 缺陷总账（Defect Ledger）
+# 缺陷总账（Defect Ledger）
 
 > **这份表存在的唯一理由**：防止「改了一处」被当成「这一类修完了」。
 >
 > 每一行都要能回答三个问题：**改在哪里、凭什么说它改好了、什么才算真的改完**。
 > 拿不出第二、第三项的，不许标「已修」。
 
-最后更新：2026-12-07 晚｜APK 1.28.1 (72)｜线上 72 份报告复算通过｜未修 = 0
+最后更新：2026-12-07 深夜｜APK 1.28.1 (72)｜线上 75 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动）｜未修 = 0
 
 ---
 
@@ -173,6 +173,11 @@
 | I3 | `UNMAPPED_SDK_LEVEL` 既没中文文案，**也没登记进 Go 的词表** | 已修·有守卫 | 同上 + `TestUndeterminedReasonVocabularyIsClosedAndDistinct` |
 | I4 | 通道名 vs 字段名的两套命名（E 类）本质是同一类 | 已修·有守卫 | 见 E 类 |
 | I5 | 两侧清单同步的**通用机制** | **已修·有守卫** | TestEveryBackendReasonCodeHasAFrontendLabel + TestFrontendLabelsHaveNoOrphanCodes |
+| I6 | App 侧 `DevicePosture` 把 overlay 的 `conflict:` 标成 REVIEW，服务端账本一分不扣 —— 同一件事，两个面给两个结论 | **已修·有守卫** | `TestOverlayPathConflictPricesReadableDisagreement` + `TestOverlayPathConflictIsFreeOnAConsistentImage` |
+
+**I6 的形状与本类其它条目略有不同**：不是两份「清单」不一致，而是两份**结论**不一致 —— 一台机器在本机提示上写着「镜像内多条路径给出的代号不一致，先核对改机/移植 ROM」，服务端却给它 100/A「一致」。这种不一致比清单漂移更难发现，因为两个面各自都自洽，没人会同时看两处。
+
+发现路径：问「这台伪装机身上哪条痕迹是属性改不掉的」时，逐字段过了一遍 `conflict:rro:lemonadep!=product_dir:ym`，才发现它从来没进过账本。修法与守卫见 [SECURITY-SCORE.md](SECURITY-SCORE.md) §2.3；`unknown` 不计价这条边界由 `TestOverlayPathConflictDoesNotPriceUnreadablePaths` 钉住（那是 P1 的错误形状）。
 
 **I5 说明**：现在的做法是「两侧各写一份相同清单」（`LIMIT-PAIRS.md`、`reasonLabels` 测试）。它能在改一侧不改另一侧时变红，但**新增**一个码时不会自动出现 —— 必须先有人想到「该加进清单了」。
 

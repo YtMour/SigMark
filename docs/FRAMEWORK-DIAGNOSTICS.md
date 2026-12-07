@@ -212,6 +212,8 @@ AOSP 按构建产品名生成 framework RRO，文件名形如 `framework-res__<p
 
 **比对规则。** 抽取三级冗余：本进程 `maps` 里的 framework RRO → `maps` 里其它 `<target>__<product>_user__auto_generated_rro` 的 idmap 转义名 → 四个分区 overlay 目录扫描。任一级命中即可给出代号；多级冲突时**以 `maps` 为准**（它反映本进程实际加载的镜像资源），并把冲突写进 `conflict:<a>=<x>!=<b>=<y>` 段，不做"多数票"。`sku:` 与 `soc:` 只是**旁证**，不参与代号判定。`overlay_codename` 行的判定口径不变（`system.device` 与 `overlayDeviceCodename` 比较）。画像规则在字段集 25 落地时仍是 `sigmark-profile/7`，**1.21.2 因新增 `sdm845` 登记升到 `/8`**（与本字段无关，是登记表变化）。
 
+**`conflict:` 段现在计价（2026-12-07 起）。** 采集侧只负责写出「哪两条可读路径不一致」，判定侧由 `OVERLAY_PATH_CONFLICT`（15 分、声明轴、不压档）接手；`unknown` / `denied` **不计价**——那是「目录里没有 AOSP 命名的文件」与「列举被拒」，不是矛盾。理由、上限与边界见 [SECURITY-SCORE.md](SECURITY-SCORE.md) §2.3。这条修正的来历值得留一笔：本文件与 [OVERLAY-ROBUSTNESS.md](OVERLAY-ROBUSTNESS.md) §5.4 此前都写着「不改变判定状态」，而 App 侧 `DevicePosture` 早已把同一件事标成 `REVIEW` —— 两个面各说各的，直到有第一份真实冲突样本才暴露。
+
 **真机观察 A（Pixel 6，被改写为 Xiaomi 23078PND5G）。** 实测读数：
 
 - `environment.overlayEvidence = AVAILABLE · rro:oriole / vendor_dir:oriole / product_dir:oriole / sku:g9s9b,gb7n6,gr1yh / soc:gs101 · /proc/self/maps + /vendor|product|system_ext|odm/overlay`

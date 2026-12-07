@@ -1358,6 +1358,13 @@ func scoreUndeterminedFor(axis string, label profileLabel) scoreUndetermined {
 // through to showing the raw code, which is the safe direction.
 const scoreReasonProfileUnset = "PROFILE_UNSET"
 
+// scoreReasonModelCodenameMismatch 是「型号与代号对不上」的缺口原因码。
+//
+// 它只报缺口、不扣分：判它需要一张 `型号 → 代号` 表，而那张表覆盖不全（手抄或公开数据），
+// 用不全的表扣分就是「单厂商证据」那个毛病。判据是单向的——表里没这个型号就一个字都不说，
+// 表里有且实测代号不在允许集合里才出声。见 model_codenames.go 的长注释。
+const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
+
 // scoreReasonAttestationUnsubmitted is documented but deliberately NOT emitted as a gap
 // reason, because undetermined[].reason is pinned to a closed set: the four field states plus
 // PROFILE_UNSET and SOC_FREQ_UNCOMPARABLE, each with a hand-written sentence in the frontend's
@@ -2077,6 +2084,11 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// 不扣分——它们的意义是让沉默现形，而不是给设备加罪。2026-12-08 普查：77 份活跃报告里
 	// 18 份只有一条可读路径、12 份该行 UNAVAILABLE，此前账本一个字都没说。
 	if gap := overlayReading.gap(); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 型号 ↔ 代号：只报缺口、不扣分。判它要一张覆盖不全的表，所以判据是单向的
+	// （表里没这个型号就一个字都不说）。见 model_codenames.go。
+	if gap := modelCodenameMismatch(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 

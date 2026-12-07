@@ -231,6 +231,46 @@ class SecurityProbesTest {
         assertEquals(listOf("conflict:rro:oriole!=vendor_dir:corot"), reading.conflicts)
     }
 
+    /**
+     * 截断不许吃掉冲突行（2026-12-08）。
+     *
+     * 冲突行按设计排在证据串**最后**，而截断发生在**末尾**——最坏情况（六个通道全命中、
+     * 代号都很长）下，最先被切掉的正是「镜像内部矛盾」这条唯一的硬证据，报告会看上去
+     * 「三条路径都一致」。所以拼串时必须先给冲突行腾地方：优先优掉 sku / soc 旁证。
+     */
+    @Test fun overlayReadingKeepsConflictRowsWhenTheStringWouldOverflow() {
+        // 六个通道全部命中，代号各 30 字符（上限 32）——这是能把串撑过 200 的真实形状。
+        val winner = "a".repeat(30)
+        val loser = "b".repeat(30)
+        val maps = mapsOf(
+            "/data/resource-cache/product@overlay@framework-res__${winner}_user__auto_generated_rro_product.apk@idmap",
+            "/product/overlay/SettingsOverlayGB7N6.apk",
+        )
+        val reading = overlayReading(maps, mapOf(
+            OverlayDir.VENDOR to DirScan.Names(listOf("Settings__${loser}_user__auto_generated_rro_vendor.apk")),
+        ))
+        val evidence = reading.evidence!!
+        assertTrue("串必须留在协议上限之内：${evidence.length}", evidence.length <= 200)
+        // 这条是整组断言的要点：冲突行**必须还在**。
+        assertTrue("冲突行被截掉了：$evidence", evidence.contains("conflict:rro:${winner}!=vendor_dir:$loser"))
+        // 而让位的是旁证：sku / soc 可以被优掉，通道行不行。
+        assertTrue("通道行不该被优掉：$evidence", evidence.contains("rro:$winner"))
+        assertTrue("通道行不该被优掉：$evidence", evidence.contains("vendor_dir:$loser"))
+    }
+
+    @Test fun overlayReadingStillDropsSideEvidenceLast() {
+        // 反过来证一次：串装得下时，sku / soc 一个都不许少。
+        val maps = mapsOf(
+            "/data/resource-cache/product@overlay@framework-res__oriole_user__auto_generated_rro_product.apk@idmap",
+            "/product/overlay/SettingsOverlayGB7N6.apk",
+            "/product/overlay/YmRecentsGs101Overlay/YmRecentsGs101Overlay.apk",
+        )
+        val reading = overlayReading(maps)
+        val evidence = reading.evidence!!
+        assertTrue("sku 旁证被无故优掉了：$evidence", evidence.contains("sku:gb7n6"))
+        assertTrue("soc 旁证被无故优掉了：$evidence", evidence.contains("soc:gs101"))
+    }
+
     @Test fun overlayReadingAgreesAcrossEveryCodenamePath() {
         val maps = mapsOf(
             "/data/resource-cache/product@overlay@framework-res__oriole_user__auto_generated_rro_product.apk@idmap",

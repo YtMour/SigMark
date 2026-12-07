@@ -56,6 +56,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File backend\scripts\dev-loop.ps1
 - **快照里 `band` 为空要记 `null`，不能记成看起来像「干净」的值**。`<no-band>` 那一栏就是
   给这个用的；出现它时脚本退出码是 2。
 
+## 三个刚踩过的坑（2026-12-08，写下来省下一次）
+
+1. **debug APK 不是字节可复现的。** 同一份源码、同一组 `-P`、连跑两次 `assembleDebug`，
+   sha256 可能不同（实测：发布时 `5d9c9e0b…`，事后重建得到 `5c8ab47c…`）。
+   所以「重建再比 sha」**不是**有效的核对方法。正确的核对是：发布时比对
+   `/api/downloads/current.sha256` 与你**刚上传的那个文件**，然后把那个文件本身装到设备上
+   （先 `Copy-Item` 留一份，别指望重建出来）。
+2. **`androidTest` APK 会把 `BuildConfig` 的常量内联进去。** `BuildConfig.LAN_ORIGIN` 是
+   `static final String`，Kotlin 在编译测试包时就把它**写成字面量**了。所以：
+   只给 app 带 `-PSIGMARK_LAN_URL`、给 `assembleDebugAndroidTest` 不带，冒烟测试仍然会喊
+   「This build has no LAN origin」。**每一次 gradle 调用都要带同一个 `-P`**——
+   包括 `assembleDebugAndroidTest` 和 `testDebugUnitTest`。
+3. **`powershell -File script.ps1 -Ids a,b` 不会把逗号拆成数组**，`$Ids` 会变成单个
+   `"a,b"`，被服务端当非法 id 拒掉。`capture_scores.ps1` 现在自己拆一次。
+   同理 `docker rm -f <不存在的容器>` 退出码是 1，在 Windows PowerShell 5.1 里会以
+   ErrorRecord 形式触发 `$ErrorActionPreference='Stop'` —— `dev-loop.ps1` 里所有 docker
+   调用都走一个吞掉 stderr 的包装。
+
 ## dev 回路不替代部署
 
 它跑的是 host 上临时起来的容器，只绑 `127.0.0.1`，用完即删；web 资源没有打进它的 embed

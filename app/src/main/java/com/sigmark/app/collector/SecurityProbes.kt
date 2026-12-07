@@ -330,22 +330,37 @@ internal fun overlayReading(
     }
     val soc = socCandidates.sorted().joinToString(",").ifEmpty { null }
 
-    val parts = mutableListOf<String>()
-    if (rro != null) parts += "rro:$rro"
-    if (idmap != null) parts += "idmap:$idmap"
+    // 通道行与旁证行分开：**拼串时要能给冲突行腾位置**。
+    //
+    // 之前是 parts += ... 一路拼完再 take(200)：而 conflict 行排在最后、截断又从末尾切，
+    // 所以撞上限时**最先被丢掉的正是冲突记录**——报告看上去「三条路径都一致」。
+    // 现在先算必需部分（通道 + 冲突），放不下时先优掉 sku / soc 这两条旁证
+    // （设计文档 §3.2 明确说它们「不进代号」），最后才允许硬截。
+    val channelParts = mutableListOf<String>()
+    if (rro != null) channelParts += "rro:$rro"
+    if (idmap != null) channelParts += "idmap:$idmap"
     for (dir in OverlayDir.entries) {
         when {
-            dirValues.containsKey(dir) -> parts += "${dir.channel}:${dirValues[dir] ?: "unknown"}"
-            dir.channel in denied -> parts += "${dir.channel}:denied"
+            dirValues.containsKey(dir) -> channelParts += "${dir.channel}:${dirValues[dir] ?: "unknown"}"
+            dir.channel in denied -> channelParts += "${dir.channel}:denied"
         }
     }
-    if (sku != null) parts += "sku:$sku"
-    if (soc != null) parts += "soc:$soc"
-    parts += conflicts
+    // 顺序固定为 sku → soc：丢的时候从末尾丢，所以先丢 soc（更弱的那条旁证）。
+    val sideParts = mutableListOf<String>()
+    if (sku != null) sideParts += "sku:$sku"
+    if (soc != null) sideParts += "soc:$soc"
+
+    fun compose(sides: List<String>): String = (channelParts + sides + conflicts).joinToString(" / ")
+    var evidence = compose(sideParts)
+    while (evidence.length > overlayEvidenceMaxChars && sideParts.isNotEmpty()) {
+        sideParts.removeAt(sideParts.lastIndex)
+        evidence = compose(sideParts)
+    }
+    if (evidence.length > overlayEvidenceMaxChars) evidence = evidence.take(overlayEvidenceMaxChars)
 
     return OverlayReading(
         codename = codename?.second,
-        evidence = parts.joinToString(" / ").take(overlayEvidenceMaxChars).ifEmpty { null },
+        evidence = evidence.ifEmpty { null },
         conflicts = conflicts,
         denied = denied,
         available = codename != null,

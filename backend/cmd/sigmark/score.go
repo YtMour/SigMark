@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"encoding/base64"
@@ -2074,7 +2074,7 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 			Keys: pathConflict.Keys, Detail: detail})
 	}
 	// 「没核成」的三种形状各说一句：只有一条可读路径、行本身没读到、证据串被截断。
-	// 不扣分——它们的意义是让沉默现形，而不是给设备加罪。2026-12-08 普查：75 份活跃报告里
+	// 不扣分——它们的意义是让沉默现形，而不是给设备加罪。2026-12-08 普查：77 份活跃报告里
 	// 18 份只有一条可读路径、12 份该行 UNAVAILABLE，此前账本一个字都没说。
 	if gap := overlayReading.gap(); gap != nil {
 		undetermined = append(undetermined, *gap)

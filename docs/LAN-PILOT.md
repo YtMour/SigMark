@@ -263,3 +263,37 @@ sigmark.exe romcheck            report.json
 - [ROM 复核接口](ROM-REVIEW-API.md)
 - [测试·压力·安全](TESTING-STRESS-SECURITY.md)
 - [MCP server](../backend/cmd/sigmark-mcp/README.md)：把上述只读接口暴露给智能体（stdio + JSON-RPC）
+
+## 逐字段对比两台设备（compare_reports.py）
+
+排查「为什么这台判 A、那台判 D」时，逐字段对比比读代码快得多。
+2026-12-07 就是靠这个比对挖出三条对诚实设备的误报（P1/P2/P3，见
+[缺陷总账](DEFECT-LEDGER.md)）。手工比对每次都要重写查询、重新判断
+「哪条差异是噪音」，所以固定成脚本：
+
+`
+cd backend
+python -B scripts/compare_reports.py <报告ID-A> <报告ID-B>
+python -B scripts/compare_reports.py --label-a 原版 --label-b 伪装 <ID-A> <ID-B>
+python -B scripts/compare_reports.py --values <ID-A> <ID-B>   # 连值差异也列
+python -B scripts/compare_reports.py --json   <ID-A> <ID-B>   # 机器可读
+`
+
+输出分三档，按「值得查」排序：
+
+| 档 | 含义 | 怎么读 |
+| --- | --- | --- |
+| 1 状态倒挂 | A 没读到、B 读到了 | 最可疑，但**必须去真机用 
+un-as 复核**再下结论 |
+| 2 反向倒挂 | A 读到了、B 没读到 | 可能是伪装在藏东西，也可能是分区差异 |
+| 3 同状态值不同 | 两边都读到但值不同 | 大量是正常差异（时间戳、序列号、电量） |
+
+**它不做判定，也不折分。** 脚本不知道谁是诚实设备——那是调用方声明的。
+
+两个容易踩的坑（第一版都踩了）：
+
+- id 是服务端主键，
+equestId 是**客户端生成**的提交编号，两者不同；
+- /api/admin/reports/{id} 的 
+eport 里**没有** device 字段，设备代号在
+  parameters 的 system.device 行里。

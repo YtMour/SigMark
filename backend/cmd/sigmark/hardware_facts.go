@@ -749,7 +749,12 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// 语料里 18 个取值都是真渲染器串，所以至今没炸；但一条诚实设备的驱动返回 `unknown`
 	// 就会被判成「换了芯片」。判据与 identity 一致：占位词归一为空 → 这条通道不参与。
 	renderer := strings.ToLower(strings.TrimSpace(read("runtime.glesRenderer")))
-	if known && usableIdentity(renderer) != "" {
+	// 一个渲染器串里连一个 ASCII 字母都没有（纯数字、纯标点）时，它不是 GPU 名字，
+	// 而是探针读到的垃圾。旧实现把它当「不在登记族里」→ 身份级冲突 → 直接压 D。
+	// 认不出与「换了芯片」不是一件事：这条记为 unparseable，由缺口说出来。
+	if known && usableIdentity(renderer) != "" && !hasASCIILetter(renderer) {
+		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + "runtime.glesRenderer"})
+	} else if known && usableIdentity(renderer) != "" {
 		hit := false
 		for _, gpu := range profile.gpus {
 			if strings.Contains(renderer, gpu) {
@@ -1115,4 +1120,18 @@ func foreignCores(declaredID string, parts map[string]bool) (string, bool) {
 		return "", false
 	}
 	return found, true
+}
+
+// hasASCIILetter 判断一个串里有没有 ASCII 字母。
+//
+// 用它把「渲染器串」与「探针垃圾」分开：`Mali-G78`、`Adreno (TM) 730`、`PowerVR Rogue GE8320`
+// 都有字母；纯数字或纯标点的输出（`12345`、`---`）没有——那不是 GPU 名字，不该被当成
+// 「换了芯片」，否则一条诚实设备的驱动返回垃圾就会判 D。
+func hasASCIILetter(s string) bool {
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
 }

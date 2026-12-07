@@ -29,8 +29,10 @@ func TestScoreSnapshotMatchesThePerReportPath(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("行数 = %d，想要 1", len(rows))
 	}
-	direct := buildDeviceScoreForFieldSet(doc.Parameters, profileSignals(doc.Parameters),
-		doc.CapturedAt, doc.FieldSetVersion)
+	// 走**页面那个入口**，不再手抄同一行 buildDeviceScoreForFieldSet。
+	// 2026-12-08 守卫审计：旧的写法证明的是「同一行代码跑两次结果相同」，
+	// 而不是「快照与 device-profile 同口径」——把接口那一侧改坏，这条测试照样绿。
+	_, direct := deviceProfileOf(doc)
 	row := rows[0]
 	if row.Band != direct.Band {
 		t.Fatalf("band = %q，逐条路径给的是 %q", row.Band, direct.Band)

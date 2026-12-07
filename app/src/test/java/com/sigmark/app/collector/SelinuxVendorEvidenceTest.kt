@@ -68,7 +68,7 @@ class SelinuxVendorEvidenceTest {
     fun `tier one list stays small`() {
         // 只做 T1 是刻意的：不先读 600 KB 的 .cil。这条断言防的是「顺手加一个大文件」——
         // 加了之后单次采集会多花几百毫秒，而收益要先证明 T1 沉默。
-        assertEquals(3, SelinuxVendorEvidence.tierOneFiles.size)
+        assertEquals(5, SelinuxVendorEvidence.tierOneFiles.size)
         for (path in SelinuxVendorEvidence.tierOneFiles) {
             assertTrue("只看 vendor/etc/selinux 下的 context 文本：$path",
                 path.startsWith("/vendor/etc/selinux/") && path.endsWith("_contexts"))

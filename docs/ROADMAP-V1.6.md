@@ -289,3 +289,41 @@ GET /api/admin/adversary/accuracy
 1. 对抗条件下（红方知道我们的检测手段）准确率是多少 —— 需要对抗实验，不在这阶段
 2. 「这台机器是欺诈」——判定输出始终是可疑度与证据，不是法律结论
 3. 未登记 SoC 的判定准确性 —— 没有登记就没有参照，只能报缺口
+
+---
+
+## 零、当前进度（2026-12-07 晚）
+
+| 交付项 | 状态 | 证据 |
+| --- | --- | --- |
+| 1 诚实基准集 | **已交付** | aseline_devices + GET /api/admin/baseline/accuracy + 前端面板；已入库 1 台原版 Pixel 6（band **A/100**）；端点如实报「样本少于 3 台，不构成误报率」 |
+| 2 盲测集准确率 | **已交付** | 
+eport_truth + GET /api/admin/adversary/accuracy；已标注 2 份，线上读数 n=2、抓到 1、误报 0、没结论 0；说明如实写「样本少于 10 份，不是准确率估计」 |
+| 3 ROM 产物绑定 | **仅差一次构建参数** | 代码全就位（gradle 注入 / 投影 / 白名单 / 服务端聚合）；线上 16 份 
+omArtifactSha256 全部 OPTIONAL_UNSET，因为没有任何 APK 传过 -PSIGMARK_ROM_ARTIFACT_SHA256；**没有真实哈希，不编造** |
+
+### 诚实基准第一次跑就抓出三条误报（P 类，见缺陷总账）
+
+| # | 缺陷 | 影响 |
+| --- | --- | --- |
+| P1 | irtualModules 在原版机上也 RESTRICTED，却按「拒绝读取=可疑」扣 10 分 | 61/71 份全被扣；修后 band A 由 2 升到 7，6 份 B→A |
+| P2 | 时间线容差只有 1 天 | 原版 Pixel 6 差 21 天（build id 里的补丁日期 vs 编译时间），每台原厂机扣 5 分 |
+| P3 | overlay 正则硬要求 _user__（Android 8–11 的命名） | 诚实设备该通道恒为 NOT_REPORTED；修后原版机报出 oriole，伪装机报出 lemonadep 且与自述一致 |
+
+### 两台设备的当前对照（可复现）
+
+`
+cd backend
+python -B scripts/compare_reports.py --label-a 原版 --label-b 伪装 <ID-A> <ID-B>
+`
+
+原版 Pixel 6：band A/100、零扣分、overlay 三条路径全一致（
+ro:oriole / vendor_dir:oriole / product_dir:oriole）。
+伪装 NE2213：band D/82、扣分 = 通道冲突 30 + 认证冲突 15、overlay 
+ro:lemonadep / product_dir:ym / conflict:。
+
+### 仍然做不到的（诚实清单）
+
+- **准确率不等于准确**：n=2，两个样本都是我们自己挑的，不是随机抽样。
+- **n=1 校准不是统计**：90 天时间线容差只保证不误报已知那一台。
+- **对抗条件下没测过**：红方知道我们的检测手段时会怎样，这两台机答不了。

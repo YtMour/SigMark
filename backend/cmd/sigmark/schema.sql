@@ -245,3 +245,26 @@ CREATE TABLE IF NOT EXISTS attestation_challenges (
 );
 CREATE INDEX IF NOT EXISTS attestation_challenges_expires
   ON attestation_challenges (expires_at) WHERE consumed_at IS NULL;
+
+-- 诚实基准集：**唯一**能让误报率有分母的东西。
+--
+-- 为什么单独建表而不是在 reports 上加一列：诚实与否是**采集者的声明**，
+-- 不是报告自身的属性。放进 reports 会让判定链有机会读到它——读了就等于
+-- 用答案改答案。这里用 asset_id 外键单向引用，判定路径只读 reports。
+--
+-- expected_band 只允许 A/B：诚实设备被判成 C/D 是**误报**，不是「另一种诚实」。
+-- 如果允许写 C/D，这张表就变成「我们会把诚实机器判成可疑，而且我们承认了」，
+-- 那么它衡量的就不再是准确率。
+CREATE TABLE IF NOT EXISTS baseline_devices (
+  asset_id      uuid PRIMARY KEY REFERENCES device_assets(id) ON DELETE CASCADE,
+  device_model  text NOT NULL,
+  soc           text NOT NULL,
+  rom_kind      text NOT NULL CHECK (rom_kind IN ('stock', 'custom')),
+  expected_band text NOT NULL CHECK (expected_band IN ('A', 'B')),
+  note          text NOT NULL DEFAULT '',
+  collected_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 同一个 SoC 只允许一台诚实基准？不限制。
+-- 理由：同一颗芯片的两台设备可以都是诚实的，限制成一台会让「n」永远等于 SoC 种类数，
+-- 而误报率需要的是**设备台数**做分母。

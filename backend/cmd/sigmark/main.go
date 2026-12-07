@@ -260,6 +260,9 @@ func (s server) routes() http.Handler {
 				s.mountRomArtifactRoutes(read)
 				// 对抗看板 + 台账 + 盲测集：红蓝双向攻坚共用的一块记分板。
 				s.mountAdversaryRoutes(read)
+				// 诚实基准：误报率的**分母**。没有它，「把诚实机器判成可疑」的概率
+				// 无法估计，也无法发现回归。只读；基准表的写入走单独录入路径。
+				read.Get("/baseline/accuracy", s.baselineAccuracyHandler)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

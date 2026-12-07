@@ -37,11 +37,44 @@ import java.io.FileInputStream
  */
 internal object SelinuxVendorEvidence {
 
-    /** T1 三个文件。顺序即读取顺序，也即证据顺序。 */
+    /**
+     * T1 五个文件。顺序即读取顺序，也即证据顺序。
+     *
+     * ## 为什么是五个而不是三个（2026-12-07 实测补上后两个）
+     *
+     * `/vendor/etc/selinux/` 在真机上有 15 个文件，SELinux 标签**全都是
+     * `vendor_configs_file`**。SELinux 按标签判访问，所以标签相同的文件
+     * 可达性也相同——既然原来那三个读得到，这一批就读得到。
+     * 已用 `adb shell run-as com.sigmark.app cat <path>`（应用域，不是 root）
+     * 逐个复核过，不是从权限位推的。
+     *
+     * 加进来的是**同一命名空间里更靠上游**的两个：
+     *  - `vendor_file_contexts`：路径 → 类型的映射，厂商类型名最完整的来源；
+     *  - `vendor_seapp_contexts`：seapp 的 seinfo 与类型名。
+     *
+     * ### 实测的收益与代价（OnePlus NE2213，Android 14）
+     *
+     * | 文件集 | 读入字节 | token 命中 |
+     * | --- | --- | --- |
+     * | 原有 3 个 | 16,956 | 26 |
+     * | 加这 2 个 | 80,604 | 50 |
+     *
+     * 命中翻倍，字节 4.75 倍。**密度在降**（1.53 → 0.63 命中/KB），
+     * 但绝对值才是归属下限要用的量，所以值得。
+     *
+     * ### `vendor_sepolicy.cil` 为什么不在这批里
+     *
+     * 它命中最多（105），但 **599 KB**，是单文件上限（64 KB）的 9 倍多。
+     * 为它把上限抬到 600 KB，等于让一次采集读 600 KB ——原设计里那句
+     * 「一上来读 1.6 MB 会给低内存设备制造一个我们自己的故障」同样适用于它。
+     * **命中密度只有 0.21/KB**，是这五分之一。等有真机证明需要再看。
+     */
     internal val tierOneFiles = listOf(
         "/vendor/etc/selinux/vendor_hwservice_contexts",
         "/vendor/etc/selinux/vndservice_contexts",
         "/vendor/etc/selinux/vendor_property_contexts",
+        "/vendor/etc/selinux/vendor_file_contexts",
+        "/vendor/etc/selinux/vendor_seapp_contexts",
     )
 
     /**

@@ -1384,6 +1384,13 @@ const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 // 语料里还没有这个形状，但它是「四份内存读数一起被改成 0.1」那条进路的唯一出口。
 const scoreReasonImplausibleRam = "IMPLAUSIBLE_RAM_VALUE"
 
+// scoreReasonUnparseableValue 是字段无关的「值读不懂」。
+//
+// 与 UNPARSEABLE_RAM 分开的理由是**文案指路**：UNPARSEABLE_RAM 说「读到内存值」，
+// 而这条出口也覆盖 cpu.cpuCapacity / memory.cmaTotal / glesRenderer 之类的垃圾值。
+// 把非内存字段报成「内存解析不了」，会让运维去查一个根本不存在的那条解析器。
+const scoreReasonUnparseableValue = "UNPARSEABLE_VALUE"
+
 // scoreReasonAttestationUnsubmitted is documented but deliberately NOT emitted as a gap
 // reason, because undetermined[].reason is pinned to a closed set: the four field states plus
 // PROFILE_UNSET and SOC_FREQ_UNCOMPARABLE, each with a hand-written sentence in the frontend's
@@ -2019,8 +2026,26 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// 「读了策略但没能指认」的两种状态：单列原因码，否则它们一个字都不出现在报告里。
 	undetermined = append(undetermined, policyUndecidedGaps(axis.Code, hardware)...)
 	if keys := basisKeys(hardware, unparseableBasisPrefix); len(keys) > 0 {
-		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
-			Keys: keys, Reason: scoreReasonUnparseable})
+		// 按字段分流：UNPARSEABLE_RAM 的文案是「读到内存值，但按它声明的单位读不出数」。
+		// 但这条出口覆盖的不只是内存——cpu.cpuCapacity / memory.cmaTotal / glesRenderer 的
+		// 垃圾值也走这里。把它们一起报成 UNPARSEABLE_RAM，会让运维去查解析器里根本不存在的那条。
+		// 2026-12-08 审计（原因码错名）。
+		memKeys, otherKeys := []string{}, []string{}
+		for _, key := range keys {
+			if strings.HasPrefix(key, "memory.") {
+				memKeys = append(memKeys, key)
+				continue
+			}
+			otherKeys = append(otherKeys, key)
+		}
+		if len(memKeys) > 0 {
+			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+				Keys: memKeys, Reason: scoreReasonUnparseable})
+		}
+		if len(otherKeys) > 0 {
+			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+				Keys: otherKeys, Reason: scoreReasonUnparseableValue})
+		}
 	}
 
 	// 单位读懂了、数值却不可能是它声称的那个量（例如 memory.totalRam = 0.10 GiB）。

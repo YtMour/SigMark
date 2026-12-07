@@ -579,6 +579,7 @@ func undeterminedBookkeepingReasons() []string {
 		// 型号 ↔ 代号 对不上。只报缺口、不扣分：判它要一张覆盖不全的表。
 		scoreReasonModelCodenameMismatch,
 		scoreReasonImplausibleRam,
+		scoreReasonUnparseableValue,
 	}
 }
 
@@ -665,6 +666,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// UNPARSEABLE_VALUE：非内存字段的值读不懂（cpu.cpuCapacity 是垃圾串）。
+		{values: map[string]string{"environment.fileIntegrity": "garbage"}},
 		// IMPLAUSIBLE_RAM_VALUE：单位读懂了、数值不可能是 RAM（0.10 GiB）。
 		{values: map[string]string{"memory.totalRam": "0.10 GiB"}},
 		// OVERLAY_EVIDENCE_TRUNCATED：证据串正好撞到长度上限。

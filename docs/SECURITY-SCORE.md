@@ -155,6 +155,7 @@
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `HARDWARE_CHANNEL_CONFLICT` | 30 | 否（**但身份级通道会另起一条 cap**，见 §6.1 `DECISIVE_PROFILE_UNMATCHED`） |
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `OVERLAY_CODENAME_MISMATCH` | 15 | 否 |
 | 布尔标签 10（字段集 25 第二通道） | `hardware_declaration_conflict` | declaration | `OVERLAY_PATH_CONFLICT` | 15 | 否 |
+| 布尔标签 11（2026-12-08） | `model_codename_conflict`（`MODEL_CODENAME_CONFLICT`） | declaration | — | 10 | 否 |
 | 派生 | `fresh_boot_on_aged_rom` | usage | `FRESH_BOOT_ON_AGED_ROM` | 12 | 否 |
 | **非标签通道**（`/4` 新增） | —（不走 `profileSignals`） | behavior | `STRUCTURAL_VIRTUAL_EVIDENCE` | 35 | **是** |
 | **非标签通道**（字段集 26） | —（不走 `profileSignals`） | behavior | `QEMU_BOOT_FLAG` | 35 | **是** |
@@ -165,6 +166,10 @@
 | **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_TABLE_MISMATCH` | 12 | 否 |
 | **派生**（字段集 28 新增） | —（不走 `profileSignals`） | declaration | `SOC_FREQ_UNCOMPARABLE` | 0 | 否 |
 | ~~`UNCONFINED_CAPABILITY_SET`~~ | 已撤回 | — | — | — | — |
+
+**型号 ↔ 代号（2026-12-08，R1 结案）**：`system.model` 与 `system.device` 各自都在登记表里、
+却属于**两台不同的机型**时 —— 10 分、不压档。判据是「两个已知事实互相矛盾」，不是「表里没有」。
+表里认不出的代号只报 `MODEL_CODENAME_MISMATCH` 缺口（0 分）；表里没有这个型号则一个字都不说。
 
 **字段集 29 的 `environment.capBnd` 不产生任何扣分码。它只记录、不判定。**
 

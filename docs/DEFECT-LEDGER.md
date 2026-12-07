@@ -5,7 +5,7 @@
 > 每一行都要能回答三个问题：**改在哪里、凭什么说它改好了、什么才算真的改完**。
 > 拿不出第二、第三项的，不许标「已修」。
 
-最后更新：2026-12-08 凌晨｜APK **1.28.2 (73)**｜线上 77 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动；新增两条 overlay 缺口原因码，不改分数）｜未修 = 0（R1 改为半修：缺口已落地、定分待第二台 OEM）
+最后更新：2026-12-08 凌晨｜APK **1.28.2 (73)**｜线上 77 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动；新增两条 overlay 缺口原因码，不改分数）｜未修 = 0（R1 已修：两侧都是已登记机型时扣 10 分、不压档；表里认不出的代号只报缺口）
 
 ---
 
@@ -630,12 +630,12 @@ select count(*) from regexp_matches(value, '(?:rro|idmap|vendor_dir|...):([a-z0-
 
 | # | 实例 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| R1 | **型号 ↔ 代号 没有任何交叉校验**：自定义机报 `system.model=NE2213`（一加 10 Pro）却报 `system.device=lemonadep`（一加 9 Pro），三对同义读数各自自洽，于是零扣分 | **半修·有守卫** | 报告 `e5f42e59`（1.28.2）：`identity_conflict` 不命中（model↔propertyModel、device↔propertyDevice、sku↔hardwareSku 全一致）；`hardware_declaration_conflict` 只按 SoC 画像比（SM8450 的核集/GPU 都对得上）；overlay 通道比的是「声明代号 vs 镜像路径」，两边都是 `lemonadep` |
+| R1 | **型号 ↔ 代号 曾经没有交叉校验（2026-12-08 已修）**：自定义机报 `system.model=NE2213`（一加 10 Pro）却报 `system.device=lemonadep`（一加 9 Pro），三对同义读数各自自洽，于是零扣分 | **已修·有守卫** | 报告 `e5f42e59`（1.28.2）：`identity_conflict` 不命中（model↔propertyModel、device↔propertyDevice、sku↔hardwareSku 全一致）；`hardware_declaration_conflict` 只按 SoC 画像比（SM8450 的核集/GPU 都对得上）；overlay 通道比的是「声明代号 vs 镜像路径」，两边都是 `lemonadep` |
 
 **R1 为什么值得记**：它现在是**最便宜的洗白路径**——只要把 `device` / `propertyDevice` 抄成同族另一台机器的代号，
 所有既有通道都不会说话；而真实机型（`model`）本来就是公开信息，红队没有理由改错它。
 
-**已经补上的那一半（2026-12-08 夜）：缺口，不是扣分。**
+**已修（2026-12-08）：两档口径——矛盾扣 10 分，认不出只报缺口。**
 `model_codenames.go` 拿一张**故意很小**的 `型号 → 代号` 表做单向判据：
 表里有这个型号、且实测代号不在允许集合里 → 报一条 `MODEL_CODENAME_MISMATCH` **缺口**；
 表里没这个型号、或任一侧读不到 → **一个字都不说**。

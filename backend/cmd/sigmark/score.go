@@ -2021,6 +2021,13 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// twelfth label name that no profile emits and no document lists — the ledger then
 	// showed a label the reader could not look up anywhere else.
 	overlayState, overlayKeys, overlayDetail, overlayReason := overlayCodenameState(hardware)
+	// 同一条计量单位的第二条通道：镜像内部的路径互相矛盾（overlayPathConflictIn）。
+	//
+	// 它刻意**不开第四个单元**：分母是「这台机器上能问几个问题」，不是「我们有几个检测
+	// 手段」。分母从 3 变 4 会让一台三个问题都回答了的设备覆盖率掉到 0.75，契约
+	// （TestScoreDeclarationAxisHasExactlyThreeUnits）与所有历史报告的覆盖率都会跟着动，
+	// 而这第二条通道回答的仍然是同一个问题——「镜像里的 overlay 证据自洽吗」。
+	pathConflict := overlayPathConflictOf(parameters)
 	total++
 	switch overlayState {
 	case "hit":
@@ -2031,7 +2038,23 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	case "not_observed":
 		decided++
 	default:
-		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code, Keys: overlayKeys, Reason: overlayReason})
+		// 代号对读不到，但路径冲突是一条**正断言**：采集端已经把两条可读路径比过了。
+		// 有结论就不该再报「这一格没判」——同一件事既扣了分又算作未定，读者只会得出
+		// 「扣分是猜的」。不可比的那一侧改写进扣分明细，免得读者以为代号对也核过。
+		if pathConflict.Hit {
+			decided++
+		} else {
+			undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code, Keys: overlayKeys, Reason: overlayReason})
+		}
+	}
+	if pathConflict.Hit {
+		detail := pathConflict.Detail
+		if overlayState == "insufficient" {
+			detail += "（" + strings.Join(overlayKeys, "、") + " 不可比，本条只依据镜像内路径）"
+		}
+		axis.Deductions = append(axis.Deductions, scoreDeduction{Code: "OVERLAY_PATH_CONFLICT",
+			Label: overlayLabelName, Axis: axis.Code, Points: overlayPathConflictPoints,
+			Keys: pathConflict.Keys, Detail: detail})
 	}
 
 	// virtual_build_markers belongs to the behavior axis and is deducted there, so the

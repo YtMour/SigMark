@@ -64,6 +64,11 @@ test('both overlay rows explain themselves and only a conflict channel adds the 
   const hit=overlayNote('environment.overlayEvidence',conflicted);
   assert(hit.conflict.includes('conflict:'));
   assert(hit.conflict.includes('不据此判定设备真伪'));
+  // 文案必须说出「这条证据在服务端是计价的」。2026-12-07 之前它只提示不扣分，
+  // 而 App 侧 DevicePosture 早就按 REVIEW 展示——两个面各说各的（缺陷总账 I6）。
+  // 这句断言钉住的是「提示与账本不再说两件事」。
+  assert(hit.conflict.includes('15 分'),'the note must name the price the ledger charges');
+  assert(hit.conflict.includes('不压档'),'the note must say it cannot decide the band alone');
 
   assert.equal(overlayNote('environment.other','x'),undefined);
 });

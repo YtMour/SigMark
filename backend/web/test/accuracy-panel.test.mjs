@@ -12,7 +12,9 @@ import {readFileSync} from 'node:fs';
 const source = readFileSync(new URL('../src/honest-baseline.tsx', import.meta.url), 'utf8');
 
 // 从源码里取出纯函数。必须做大括号配对——函数体里嵌了 if/return 块。
-function loadFunction(name) {
+// arg 是包一层要用的参数名：源码里的形参可能不叫 payload（例如 accuracyItems 收的是
+// 一个格 cell），写死 payload 会让整段函数体在运行时报 ReferenceError。
+function loadFunction(name, arg = 'payload') {
   const marker = `export function ${name}`;
   const start = source.indexOf(marker);
   assert.ok(start > 0, `找不到 ${name}`);
@@ -30,10 +32,11 @@ function loadFunction(name) {
   }
   assert.ok(end > open, `${name} 函数体没闭合`);
   const body = source.slice(open + 1, end - 1);
-  return new Function(`return function(payload){${body}};`)();
+  return new Function(`return function(${arg}){${body}};`)();
 }
 
 const accuracyVerdict = loadFunction('accuracyVerdict');
+const accuracyItems = loadFunction('accuracyItems', 'cell');
 
 const payload = (over = {}) => ({
   schema: 'sigmark-accuracy/1',
@@ -105,3 +108,28 @@ test('面板文案把「判定链不读真值」说出来', () => {
   assert.match(source, /report_truth/);
   assert.match(source, /TestJudgmentPathNeverReadsGroundTruth/);
 });
+
+// 只给计数时，运维的下一步只能是 curl —— 那正是这个面板要取代的动作。
+// 所以每一格必须能看见「是哪几份」，而不是「有几份」。
+test('每一格都点名到报告，不只给计数', () => {
+  const one = accuracyItems({n: 1, items: ['5a03dfbc-21ff-4296-a7d0-35460e5c63f1']});
+  assert.deepEqual(one.shown, ['5a03dfbc-21ff-4296-a7d0-35460e5c63f1']);
+  assert.equal(one.hidden, 0);
+
+  // 空的格子不显示任何 ID，也不显示 0。
+  assert.deepEqual(accuracyItems({n: 0, items: null}), {shown: [], hidden: 0});
+  assert.deepEqual(accuracyItems(undefined), {shown: [], hidden: 0});
+
+  // 多到一定程度就折叠：面板是概览，不是清单页；但「还剩几份」必须说出来，
+  // 否则读者会把 6 当全部。
+  const many = accuracyItems({n: 9, items: Array.from({length: 9}, (_, i) => `id-${i}`)});
+  assert.equal(many.shown.length, 6);
+  assert.equal(many.hidden, 3);
+});
+
+test('报告 ID 在面板里真的被渲染出来', () => {
+  assert.match(source, /accuracyItems\(value\)/, '计数格必须走 accuracyItems');
+  assert.match(source, /items\.shown\.map/, 'shown 必须渲染，不许只算不画');
+  assert.match(source, /items\.hidden>0&&/, '折叠后必须说明还剩几份');
+});
+

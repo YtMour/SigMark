@@ -457,6 +457,7 @@ func (g scoreGate) environmentUnknown() bool {
 // 起就有：一份 fs=25 的报告会同时收到两条互相矛盾的缺口——
 //   - 声明轴：「overlay 证据只有一条可读路径」（这条通道真的读了，只是没法比对）；
 //   - 行为轴：「环境通道不存在：environment.overlayEvidence」（其实存在）。
+//
 // 读者看到同一字段两句话，只能怀疑其中一条在撒谎。闸门的职责是点出**缺席**的通道，
 // 不是复述一组写死的名字。bootQemu 自 26 起才有，所以 fs=24 时两个都缺席、fs=25 时只剩它。
 func environmentGateKeys(gate scoreGate) []string {
@@ -3164,12 +3165,10 @@ func attestationConflict(parameters []Parameter, evidence AttestationEvidence, a
 
 	// green/orange/yellow are the ro.boot.verifiedbootstate vocabulary; the certificate side
 	// uses Verified/SelfSigned/Unverified/Failed.
-	claimsLocked := claimed == "green"
-	claimsOpen := claimed == "orange" || claimed == "yellow"
-	certifiedLocked := certified == "VERIFIED" || certified == "Verified"
-	certifiedOpen := certified == "UNVERIFIED" || certified == "Unverified" ||
-		certified == "SELF_SIGNED" || certified == "SelfSigned" ||
-		certified == "FAILED" || certified == "Failed"
+	claimsLocked, claimsOpen, _ := propertyBootVocabulary(claimed)
+
+	certifiedLocked, certifiedOpen, certificateKnown := certificateBootVocabulary(certified)
+	_ = certificateKnown
 
 	switch {
 	case claimsLocked && certifiedOpen:
@@ -3455,6 +3454,14 @@ func scoreReasonOr(status, fallback string) string {
 //     层级字段（evidenceTier=SELF_REPORTED）已经说清，再报一条缺口只是噪音；
 //   - 两侧都有值：那由 attestationConflict 负责，比得上就扣分、比不上的情形它也自己覆盖。
 func attestationGap(parameters []Parameter, evidence AttestationEvidence) *scoreUndetermined {
+	// (c) 双方都有值、但证书那侧的取值落在词表之外：`attestationConflict` 认不出它，
+	// 于是两个 case 都不命中、返回 nil —— 报告上既无扣分也无缺口，读者只能认为「比过了」。
+	// 认不出的取值不是「一致」，得说出来。词表用 certificateBootVocabulary（唯一一份定义）。
+	if _, _, known := certificateBootVocabulary(evidence.VerifiedBootState); evidence.VerifiedBootState != "" && !known {
+		return &scoreUndetermined{Axis: axisDeclaration,
+			Keys:   []string{"environment.keyProtection"},
+			Reason: scoreReasonUnparseableValue}
+	}
 	if evidence.VerifiedBootState == "" && evidence.ClaimedBootState == "" {
 		return nil
 	}
@@ -3474,4 +3481,36 @@ func attestationGap(parameters []Parameter, evidence AttestationEvidence) *score
 	}
 	// 行根本不在档：认证材料有值却没有对照物——同样是「没比成」，写清是哪一侧缺席。
 	return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: scoreReasonNotArchived}
+}
+
+// propertyBootVocabulary / certificateBootVocabulary 是两个词表的**唯一一份**定义。
+//
+// 2026-12-08 抽出来的理由：attestationConflict 里原本是四行内联字面量比较，而
+// attestationGap 需要回答「证书那侧的取值认不认识」。若在缺口那边再抄一份词表，
+// 就是第二份实现——本仓库 J 类缺陷的典型进路。现在两边共用同一份。
+//
+// 词表不同源：属性侧是 ro.boot.verifiedbootstate 的 green/orange/yellow/red；
+// 证书侧是 Verified/Unverified/SelfSigned/Failed 的多种拼写。两套不能混用。
+func propertyBootVocabulary(state string) (locked, open, known bool) {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "green":
+		return true, false, true
+	case "orange", "yellow":
+		return false, true, true
+	case "red":
+		// red = 验证失败。既不是「已锁」也不是「未锁」，但它是**认识**的取值，
+		// 所以 known=true、locked/open 都为 false，交给上层决定怎么用。
+		return false, false, true
+	}
+	return false, false, false
+}
+
+func certificateBootVocabulary(state string) (locked, open, known bool) {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "verified":
+		return true, false, true
+	case "unverified", "self_signed", "selfsigned", "failed":
+		return false, true, true
+	}
+	return false, false, false
 }

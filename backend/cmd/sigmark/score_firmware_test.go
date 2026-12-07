@@ -278,11 +278,15 @@ func TestFirmwareReadDeniedIsSilentOnACleanHandsetReading(t *testing.T) {
 	}
 }
 
-// The two channels are independent doors; either one being shut is a finding.
+// 2026-12-07：这条规则现在只剩一个门。
+//
+// `system.virtualModules` 被删除——原版 Pixel 6 上 /sys/module 对 untrusted_app
+// 就是 Permission denied（DAC 644 但被 SELinux 拒绝），所以 RESTRICTED 在诚实设备上
+// 必然出现，那个门对诚实设备是 -10 分的误报。删掉之后只有 dmiIdentity 这一个门：
+// 「有 DMI 表但拒绝读」仍然可疑，「没有 DMI 表」是原厂机的正常状态（App 记 AVAILABLE）。
 func TestFirmwareReadDeniedOnEitherChannelLeavesATrace(t *testing.T) {
 	for _, c := range []struct{ name, key string }{
 		{"dmiIdentity", "system.dmiIdentity"},
-		{"virtualModules", "system.virtualModules"},
 	} {
 		params := firmwareRow(firmwareReport("none", "none"), c.key, "RESTRICTED")
 		axis, caps, _ := behaviorAxis(nil, params)
@@ -443,11 +447,10 @@ func TestFirmwareReadDeniedEndToEndOnARealHandset(t *testing.T) {
 			"baseline to measure against", clean.Value, clean.Band)
 	}
 
-	// The erasure experiment, on a handset: both firmware doors shut.
+	// The erasure experiment, on a handset: the firmware door shut.
+	// 2026-12-07：只有 dmiIdentity 这一个门了，virtualModules 已删除（见规则处的注释）。
 	values["system.dmiIdentity"] = ""
 	statuses["system.dmiIdentity"] = "RESTRICTED"
-	values["system.virtualModules"] = ""
-	statuses["system.virtualModules"] = "RESTRICTED"
 	denied := scoreDevice(values, statuses)
 
 	codes := behaviorDeductionCodes(denied)

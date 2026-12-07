@@ -35,3 +35,6 @@ backend/.sqlcheck.sql
 !/output/imagegen/
 !/output/device-evidence-20261125/
 !/output/device-evidence-20261125-118/
+# 本地临时脚本（不进版本库）
+local-tools/
+

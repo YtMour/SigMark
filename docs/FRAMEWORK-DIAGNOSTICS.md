@@ -230,4 +230,4 @@ AOSP 按构建产品名生成 framework RRO，文件名形如 `framework-res__<p
 
 设计与多路径抽取的完整推导见 [overlay 代号多路径冗余抽取](OVERLAY-ROBUSTNESS.md)。
 
-完整的伪装可覆盖面与盲区清单见 [机型伪装可覆盖面与盲区](DEVICE-DISGUISE-SURFACE.md)。
+完整的伪装可覆盖面与盲区清单见 机型伪装可覆盖面与盲区（本地文档，不进版本库）。

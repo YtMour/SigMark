@@ -14,7 +14,7 @@
 
 ### 1.2 这条缺口的位置比文档写的更宽
 
-`docs/disguise/downgrade-attack-surface.md` §二点五（`:130-146`）与 `docs/disguise/pixel6-score-roadmap.md` §四（`:136-158`）都把它写成**一格**：声明的是已登记 SoC，实测画像既不是它、也不是别人。
+`本地专题文档 downgrade-attack-surface.md（不进版本库）` §二点五（`:130-146`）与 `本地专题文档 pixel6-score-roadmap.md（不进版本库）` §四（`:136-158`）都把它写成**一格**：声明的是已登记 SoC，实测画像既不是它、也不是别人。
 
 本轮把两份真实报告原文分别重放（不构造新 fixture），发现它是**两格**，两格走的是**完全不同的两个分支**：
 
@@ -47,7 +47,7 @@
 | **T4r** | T3r + 同上 | **85** | **D** | 70 | 30 + 10 | 同上 |
 | **T5** | T3 + `cpu.cpuParts` 也伪造成 `0xd4e/0xd4d/0xd46` | **95** | **B** | 88 | `SOC_FREQ_TABLE_MISMATCH(12)` | **无** |
 
-T3r / T4r 与 `docs/disguise/pixel6-score-roadmap.md` §四（`:140-141`）表里的 `80 / B`、`85 / D` **逐位一致**，说明文档那两个数字是对的，本文复现路径与它等价。
+T3r / T4r 与 `本地专题文档 pixel6-score-roadmap.md（不进版本库）` §四（`:140-141`）表里的 `80 / B`、`85 / D` **逐位一致**，说明文档那两个数字是对的，本文复现路径与它等价。
 
 T3 与 T3r 差 3 分，差在 `FIRMWARE_READ_DENIED(10)`：T3 把 `system.selinux`、`system.virtualModules` 也修了。两个数字都对，只是起点不同，引用时要带起点。
 
@@ -338,7 +338,7 @@ ab9f4a8  安全指纹检测添加   (2026-11-26 14:57:24 +0800)
 | --- | --- | --- |
 | `docs/SECURITY-SCORE.md:153` | 契约表：`HARDWARE_CHANNEL_CONFLICT \| 30 \| 否` | 描述现状，无理由 |
 | `docs/SECURITY-SCORE.md:701` | 「反向（声明 gs101、实测像别的芯片）不会触发 foreign，只会走 `HARDWARE_CHANNEL_CONFLICT`（30 分、非决定性）… §13 F7 给出两条修法」 | **明确把它列为已知限制**，说明作者当时知道这是缺口 |
-| `docs/SCORE-REDTEAM.md:699` | 「`HARDWARE_CHANNEL_CONFLICT` 且含 `ram_dispersion` \| 无 \| **可以有** \| 三个独立 RAM 通道互相差 > 8%，意味着框架在 RAM 上撒谎——这不是『疑点』」 | **红队审计时已经提出「可以有 cap」**，且限定在 `ram_dispersion` 变体 |
+| `本地 SCORE-REDTEAM.md（不进版本库）:699` | 「`HARDWARE_CHANNEL_CONFLICT` 且含 `ram_dispersion` \| 无 \| **可以有** \| 三个独立 RAM 通道互相差 > 8%，意味着框架在 RAM 上撒谎——这不是『疑点』」 | **红队审计时已经提出「可以有 cap」**，且限定在 `ram_dispersion` 变体 |
 
 也就是说：**「非决定性」从一开始就是一个被记录下来的、已知的保守选择，不是遗漏。** 但它保守在**错误的通道上** —— 事后回看，`ram_dispersion`（红队建议加 cap 的那条）恰恰是唯一**不能**加 cap 的通道，因为它在诚实设备上大量命中。
 
@@ -364,7 +364,7 @@ ab9f4a8  安全指纹检测添加   (2026-11-26 14:57:24 +0800)
 三条理由：
 
 1. **触发源已经分离。** `cpu_core_set`（`hardware_facts.go:609`）与 `gpu_family`（`:636`）是 2026-11-26 之后的批次加进来的**身份级**通道，当年写那三行 `else if` 时并不存在「一类需要区分轻重的冲突通道」。今天 basis 字符串已经把通道名逐条发布，分层不需要新的实现。
-2. **缺口已经被实测证明可被利用。** `docs/disguise/pixel6-score-roadmap.md:145` 的红队结论是「把画像改成『谁也不是』，比留着『明明是 Pixel 6』判得轻」，`:140-141` 是它的两行实测表。这不是理论风险，是 T0/T3 两次重放的 74/D → 80/B。
+2. **缺口已经被实测证明可被利用。** `本地专题文档 pixel6-score-roadmap.md（不进版本库）:145` 的红队结论是「把画像改成『谁也不是』，比留着『明明是 Pixel 6』判得轻」，`:140-141` 是它的两行实测表。这不是理论风险，是 T0/T3 两次重放的 74/D → 80/B。
 3. **代价可控且可验证。** A′ 只碰 `hit` 分支的 `else if`，五份黄金文件零 diff，全库 30 份里只有 2 份改判（§3.4 与 §八）。对照 `docs/SECURITY-SCORE.md:1450` 的总结——「三条都不是『提高分数门槛』，而是**改变『什么算证据』**」——A′ 属于同一类：它没有提高门槛，它把「谁在说话」这件事从 basis 里读了出来。
 
 
@@ -380,7 +380,7 @@ basis    = [ram_dispersion cpu_core_set gpu_family overlay_codename
 cap       = 无
 ```
 
-**A′ 对这一格完全无效**：没有冲突、没有 cap、连那 30 分都不再收。这与 `docs/disguise/downgrade-attack-surface.md` §二点七（`:150-162`）的「三条路同时伪造」是同一件事，只是把「三条」换成了「改内核」。
+**A′ 对这一格完全无效**：没有冲突、没有 cap、连那 30 分都不再收。这与 `本地专题文档 downgrade-attack-surface.md（不进版本库）` §二点七（`:150-162`）的「三条路同时伪造」是同一件事，只是把「三条」换成了「改内核」。
 
 设计上必须写清楚它的位置：**A′ 把门槛从「改两个属性值」提高到「改两个属性值 + `/proc/cpuinfo` 的 MIDR」，不是提高到「做不到」。** 能读 `/proc` 的伪装工具做不到，能写内核的做得到。
 

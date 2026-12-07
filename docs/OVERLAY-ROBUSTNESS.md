@@ -645,7 +645,7 @@ backend/cmd/sigmark/protocol.go:527-529                    if p.FieldSetVersion 
 
 | # | 路径 | 备注 |
 | --- | --- | --- |
-| 17 | `docs/DEVICE-DISGUISE-SURFACE.md` | 已含 `overlayDeviceCodename`（第 66、73 行），需补 `overlayEvidence` |
+| 17 | `本地 DEVICE-DISGUISE-SURFACE.md（不进版本库）` | 已含 `overlayDeviceCodename`（第 66、73 行），需补 `overlayEvidence` |
 | 18 | `docs/FRAMEWORK-DIAGNOSTICS.md` | 同上（第 155、163 行） |
 | 19 | `docs/DEVICE-VALIDATION.md` / `docs/HANDOFF.md` / `docs/ROADMAP.md` / `README.md` | Lead 正在改，**本轮不碰** |
 
@@ -669,7 +669,7 @@ cd backend; go test ./...
 3. **不跑测试**：不执行 `./gradlew.bat`、不执行 `go test`、不 `am instrument`。
 4. **不安装、不上传、不修改设备**：本轮只用只读 `adb shell`（`ls`/`cat`/`getprop`/`dumpsys`）与 `adb exec-out ... cat` 到本机临时目录。
 5. **不 git commit / push / 清理仓库**。
-6. **不碰**：`docs/DEVICE-DISGUISE-SURFACE.md`、`docs/HANDOFF.md`、`docs/ROADMAP.md`、`docs/FRAMEWORK-DIAGNOSTICS.md`、`docs/DEVICE-VALIDATION.md`、`README.md`。
+6. **不碰**：`本地 DEVICE-DISGUISE-SURFACE.md（不进版本库）`、`docs/HANDOFF.md`、`docs/ROADMAP.md`、`docs/FRAMEWORK-DIAGNOSTICS.md`、`docs/DEVICE-VALIDATION.md`、`README.md`。
 7. 只写本文件：`docs/OVERLAY-ROBUSTNESS.md`。
 
 ---

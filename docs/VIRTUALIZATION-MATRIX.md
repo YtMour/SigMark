@@ -1,7 +1,7 @@
 # 虚拟化平台实测台账
 
 本文件只记录**实测数据**，不写推测。每条都标明设备、时间、命令与原始输出。
-用途：给 `docs/SECURITY-SCORE.md` 与 `docs/SCORE-REDTEAM.md` 提供可复现的现场依据，
+用途：给 `docs/SECURITY-SCORE.md` 与 `本地 SCORE-REDTEAM.md（不进版本库）` 提供可复现的现场依据，
 并界定「哪些判据在一个第三方模拟器上还有效」。
 
 最后更新：2026-11-26。

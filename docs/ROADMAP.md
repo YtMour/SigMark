@@ -71,15 +71,15 @@
 
 ### 机型伪装专题（单独目录）
 
-伪装是唯一一类「判据本身会被对手主动改写」的问题，所以单独收在 [`disguise/`](disguise/README.md)：
+伪装是唯一一类「判据本身会被对手主动改写」的问题，所以单独收在 `disguise/`（本地专题文档，不进版本库）：
 
 | 文档 | 内容 |
 | --- | --- |
-| [索引](disguise/README.md) | 与其它文档的分工、目录结构 |
-| [Pixel 6 伪装三星实测](disguise/pixel6-samsung-disguise.md) | 18 个属性 13 个分裂、内核层铁证、时间线矛盾 |
-| [逐 UID 分裂](disguise/per-uid-split.md) | 为什么 `adb shell` 和 App 读到不同值，三条产品约束 |
-| [覆盖盲区](disguise/blind-spots.md) | 三层结构、五通道擦除成本、DMI 双向 vs virtio 单向 |
-| [后续路线](disguise/roadmap.md) | 传感器指纹、isolated process、时间线自洽、登记表扩充 |
+| 索引（本地专题文档，不进版本库） | 与其它文档的分工、目录结构 |
+| Pixel 6 伪装三星实测（本地专题文档，不进版本库） | 18 个属性 13 个分裂、内核层铁证、时间线矛盾 |
+| 逐 UID 分裂（本地专题文档，不进版本库） | 为什么 `adb shell` 和 App 读到不同值，三条产品约束 |
+| 覆盖盲区（本地专题文档，不进版本库） | 三层结构、五通道擦除成本、DMI 双向 vs virtio 单向 |
+| 后续路线（本地专题文档，不进版本库） | 传感器指纹、isolated process、时间线自洽、登记表扩充 |
 
 **其中一条已经验证完可以直接实现**：`system.patch > system.buildTime` 判「时间线矛盾」。三台设备实测，两台非伪装设备零误报，三星伪装机精确命中（patch 比 build 晚 23 个月）。零新采集成本。
 
@@ -95,7 +95,7 @@
 | P0 | 字段集 25 overlay 证据串（已完成） | `latestFieldSet=25`、词典 `sigmark-lan-fields/16`（235 项）、`maxFields` 分档 `>=25 → 259` 生效，`/readyz` ready；Pixel 6 上传 v25 报告（`745264e0-3227-452b-bb87-65f9bd314fe9`，归档 207 项，`state=hit`）；MI 8 上传 v25 报告（`77e577c1-c84b-4c5e-bb53-a9fe882be7bf`，归档 204 项，`state=not_observed`）；两台 `assetLinked=true`。 |
 | P0 | 字段集 24 后台闭环（已完成） | 构建 1.20.0（47）并在 Pixel 6 复测；`latestFieldSet=24`、词典 `sigmark-lan-fields/15`（234 项）；真机上传 v24 报告（`c0f517f1-5bc6-4766-a7ae-3c507bf4c07d`，归档 206 项）；后台 `/device-profile` 返回 `ruleVersion=sigmark-profile/7`，`hardware_declaration_conflict` 的 **10 条证据全部 `AVAILABLE`**。 |
 | P1 | 字段集 24 的两条内核口径通道（已交付） | `cpu.cpuCapacity`（`/sys/devices/system/cpu/cpu{N}/cpu_capacity`，内核按实际核心类型写入的算力权重，按核心顺序去重，`160/498/1024`）与 `memory.cmaTotal`（`/proc/meminfo` 的 `CmaTotal`，启动预留连续内存池，`652 MiB`）；判定用「登记表反查」。剩余：登记表只有 `gs101` 有这两项，`mt6985`／`sm8550`／`sm8450`／`sm8250` 待补，`sdm845` 故意留空；补之前对非 Tensor 机型只能判未确认。 |
-| P1 | 第二通道扩面 | 已用 MI 8（API 29、未改装）拿到第一台非 Tensor 对照：`cpu.cpuParts = 0x51:0x802×4 / 0x51:0x803×4`、`glesRenderer = Adreno (TM) 630`、`memory.cmaTotal = 200 MiB`，`cpuCapacity`／`overlayEvidence` 诚实降级为 `UNAVAILABLE`。下一步：API 26–28 与其它非 AOSP ROM 复核同样的降级路径；把三簇 `cpuinfo_max_freq` 作为下一条通道；传感器改为 `type+name+vendor` 指纹比对。**相机指纹明确不做**——通道已被改机层注入的假 HAL provider 接管，理由见 [伪装面与盲区](DEVICE-DISGUISE-SURFACE.md) 第三节第 6 小节。 |
+| P1 | 第二通道扩面 | 已用 MI 8（API 29、未改装）拿到第一台非 Tensor 对照：`cpu.cpuParts = 0x51:0x802×4 / 0x51:0x803×4`、`glesRenderer = Adreno (TM) 630`、`memory.cmaTotal = 200 MiB`，`cpuCapacity`／`overlayEvidence` 诚实降级为 `UNAVAILABLE`。下一步：API 26–28 与其它非 AOSP ROM 复核同样的降级路径；把三簇 `cpuinfo_max_freq` 作为下一条通道；传感器改为 `type+name+vendor` 指纹比对。**相机指纹明确不做**——通道已被改机层注入的假 HAL provider 接管，理由见 伪装面与盲区（本地文档，不进版本库） 第三节第 6 小节。 |
 | P2 | 可选的独立设备证明与运维 | 前者另立策略和验收，不并入普通采集；后者验证发布与回滚兼容、备份、恢复。新字段仅在真机用例证明有价值后评估。 |
 
 ### 1.18.0 已完成的判断（2026-11-25）

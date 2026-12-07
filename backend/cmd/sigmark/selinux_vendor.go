@@ -7,7 +7,7 @@ package main
 // 策略文件里的类型名同时存在于 precompiled_sepolicy 与内核的 selinuxfs 里，
 // 改一处就加载失败、init 起不来。改 context 文本则会破坏「路径 → 类型」映射。
 //
-// 设计输入见 docs/disguise/SELinux策略采集设计建议.md。本文只记**实现取舍**，
+// 设计输入见 本地专题文档 SELinux策略采集设计建议.md（不进版本库）。本文只记**实现取舍**，
 // 不重复那份文档的实测数据。
 
 import (

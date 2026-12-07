@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"strings"
@@ -575,6 +575,9 @@ func undeterminedBookkeepingReasons() []string {
 		// 而普查 77 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE）。
 		overlayPathsUncorroborated,
 		overlayEvidenceTruncated,
+
+		// 型号 ↔ 代号 对不上。只报缺口、不扣分：判它要一张覆盖不全的表。
+		scoreReasonModelCodenameMismatch,
 	}
 }
 
@@ -654,6 +657,12 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.device":                     "lemonadep",
 			"environment.overlayDeviceCodename": "lemonadep",
 			"environment.overlayEvidence":       "rro:lemonadep / vendor_dir:unknown / product_dir:unknown",
+		}},
+		// MODEL_CODENAME_MISMATCH：型号与代号对不上（自定义 ROM 的真实形状：
+		// 报 NE2213 却抄了 lemonadep）。只报缺口、不扣分。
+		{values: map[string]string{
+			"system.model": "NE2213",
+			"system.device": "lemonadep",
 		}},
 		// OVERLAY_EVIDENCE_TRUNCATED：证据串正好撞到长度上限。
 		// 用重复段拼到 200 字符——`conflict:` 行排在最后，最先被截掉的就是它，

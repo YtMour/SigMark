@@ -1,4 +1,4 @@
-﻿// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
+// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
 // 纯函数、无 React、无 DOM，node:test 可以直接 import 这个 .ts 跑断言（不连后端）。
 // 契约：GET /api/admin/reports/{id}/device-profile 顶层新增 score（version=sigmark-score/1）。
 
@@ -401,6 +401,10 @@ const reasonLabels: Record<string, string> = {
   // 而此前账本一个字都没说。
   OVERLAY_PATHS_UNCORROBORATED: 'overlay 证据串只有一条可读路径，没有第二条可比对（不等于一致）',
   OVERLAY_EVIDENCE_TRUNCATED: 'overlay 证据串撞到长度上限，末尾的冲突行可能已被截掉',
+  // 型号与代号对不上：型号一栏写一加 10 Pro（NE2213），代号却是 9 Pro 的 lemonadep。
+  // **不扣分**——判它要一张「型号 → 代号」表，而那张表覆盖不全，拿不全的表扣分等于
+  // 把「我们没登记」当成「设备有问题」。它存在的意义是把这类自相矛盾摆到台面上。
+  MODEL_CODENAME_MISMATCH: '型号与设备代号对不上（依据：型号→代号对照表，表未全覆盖）',
   // 判定依据里出现了判据不认识的名字。**不扣分**——这是我们自己的登记问题，
   // 不是设备的错。它存在的意义是：白名单默认「不指控」，若漏登记一个真冲突，
   // 后果是漏判；这条缺口让那个名字现形，避免漏判无人可见。

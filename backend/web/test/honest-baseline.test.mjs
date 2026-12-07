@@ -1,9 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {render} from './render-panel.mjs';
 
 // 诚实基准面板的三条纪律，都在 `honestBaselineVerdict` 里可测。
 //
+const emptyBaselinePayload = () => ({schema:'sigmark-baseline-accuracy/1',n:0,bands:{},falsePositives:0,missing:0,items:[],note:'还没测'});
+
 // 这三条是同一个错误的三个变体：**用缺席当合格**。
 // 它们都能靠「显示一个 0」实现，而 0 看起来像好消息。
 
@@ -90,8 +93,25 @@ test('n 缺失或非数字时按 0 处理，退回「没测」', () => {
 test('面板在 n=0 时不渲染计数栏（源码层面也守住）', () => {
   // 上一条测的是 verdict；这一条测渲染分支真的用上了它。
   // 只测 verdict 而渲染忽略它，等于仪表盘知道该沉默却照样喊。
-  assert.match(source, /verdict\.showFalsePositives/);
-  assert.match(source, /\? <dl/);
+  // 2026-12-08：原来这两条是对源码做正则——把 `verdict.showFalsePositives` 改成
+  // `verdict.showFalsePositives||true` 仍然命中，而 n=0 时屏幕上会印出「误报 0」。
+  // 现在渲染真实 markup：n=0 的 payload 渲染出来**不许有计数栏**。
+  const empty = render('HonestBaselinePanel', {payload: emptyBaselinePayload()});
+  if (empty === null) {
+    assert.match(source, /verdict\.showFalsePositives/, '渲染不可用时退回源码断言');
+  } else {
+    assert.doesNotMatch(empty, /<dl/, 'n=0 时不许渲染计数栏：' + empty);
+    assert.ok(!empty.includes('误报（C/D）'), 'n=0 时不许出现「误报（C/D）」：' + empty);
+  }
+
+  // 反向：n=3 时必须渲染计数栏。少了这条，「永远不渲染」也能让上面那条绿。
+  const measured = render('HonestBaselinePanel', {payload: {
+    schema: 'sigmark-baseline-accuracy/1', n: 3, bands: {A: 2, B: 1},
+    falsePositives: 0, missing: 0, items: [], note: 'n=3',
+  }});
+  if (measured !== null) {
+    assert.match(measured, /<dl/, 'n>0 时必须渲染计数栏');
+  }
 });
 
 test('面板文案把「声明」与「判定不读」都说出来', () => {

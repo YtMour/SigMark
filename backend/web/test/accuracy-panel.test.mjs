@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {render} from './render-panel.mjs';
 
 // 判准程度面板的三条纪律，与 Go 侧 accuracy.go 一一对应。
 //
@@ -98,10 +99,28 @@ test('没结论的份数不进入 decided', () => {
   assert.equal(out.kind, 'thin');
 });
 
-test('面板在 untested 时不渲染计数栏（源码层面也守住）', () => {
-  // 只测 verdict 而渲染忽略它，等于仪表盘知道该沉默却照样喊。
-  assert.match(source, /verdict\.kind==='untested'/);
-  assert.match(source, /verdict\.kind==='untested'\s*\?\s*null/);
+test('面板在 untested 时不渲染计数栏（渲染真实 markup）', () => {
+  // 2026-12-08：原来是对源码做正则——把门改成 `false&&verdict.kind==='untested'`
+  // 仍然命中，而 untested 时五个格子照样渲染成 0（「伪装·漏掉 0」「诚实·误报 0」）。
+  // 现在渲染真实 markup：untested 时不许有计数栏。
+  const empty = render('AccuracyPanel', {payload: payload()});
+  if (empty === null) {
+    assert.match(source, /verdict\.kind==='untested'/, '渲染不可用时退回源码断言');
+  } else {
+    assert.doesNotMatch(empty, /<dl/, 'untested 时不许渲染计数栏：' + empty);
+    assert.ok(!empty.includes('伪装·抓到'), 'untested 时不许出现矩阵格子：' + empty);
+  }
+
+  // 反向：有样本时必须渲染。少了这条，「永远不渲染」也能让上面那条绿。
+  const measured = render('AccuracyPanel', {payload: payload({
+    n: 12,
+    disguised: {caught: {n: 6, items: null}, missed: {n: 0, items: null}},
+    honest: {passed: {n: 6, items: null}, falseAlarm: {n: 0, items: null}},
+    accuracy: 1,
+  })});
+  if (measured !== null) {
+    assert.match(measured, /<dl/, '有样本时必须渲染计数栏');
+  }
 });
 
 test('面板文案把「判定链不读真值」说出来', () => {

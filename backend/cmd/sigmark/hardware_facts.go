@@ -727,8 +727,13 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 			_ = candidate
 		}
 	}
+	// 占位词不是「换了一块 GPU」的证据：`unknown` 是驱动没给出字符串，不是另一片芯片。
+	// 2026-12-08 审计发现的 A 类反向缺陷：任何不在登记族里的字符串都走 `conflict: true`，
+	// 而 gpu_family 是身份级通道 → 直接 DECISIVE_PROFILE_UNMATCHED 压 D。
+	// 语料里 18 个取值都是真渲染器串，所以至今没炸；但一条诚实设备的驱动返回 `unknown`
+	// 就会被判成「换了芯片」。判据与 identity 一致：占位词归一为空 → 这条通道不参与。
 	renderer := strings.ToLower(strings.TrimSpace(read("runtime.glesRenderer")))
-	if known && renderer != "" {
+	if known && usableIdentity(renderer) != "" {
 		hit := false
 		for _, gpu := range profile.gpus {
 			if strings.Contains(renderer, gpu) {
@@ -774,7 +779,8 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// decisive FOREIGN_PROFILE cap. Measured on 2026-11-26: the same Pixel 6 scored band D
 	// while disguised as an unregistered Xiaomi, then band B after being disguised as an
 	// equally unregistered Samsung, with identical measured hardware in both reports.
-	if capacity := strings.TrimSpace(read("cpu.cpuCapacity")); capacity != "" {
+	// 同上：`unknown` 这类占位值不是「算力权重改过」，它只是没读到。
+	if capacity := strings.TrimSpace(read("cpu.cpuCapacity")); usableIdentity(capacity) != "" {
 		switch {
 		case known && profile.capacities == capacity:
 			channels = append(channels, channel{confirmed: true, basis: "cpu_capacity"})

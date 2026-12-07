@@ -127,3 +127,98 @@ export function HonestBaselinePanel(){
     </p>
   </section>;
 }
+
+
+/* ───────────────────────── 准确率（混淆矩阵） ─────────────────────────
+
+   与诚实基准的分工：诚实基准回答「诚实设备有没有被冤枉」，一块矩阵回答
+   「伪装有没有被抓到、诚实有没有被放过」。两个数字合起来才是准确率的样子。
+
+   三条纪律，和 Go 侧 accuracy.go 一一对应：
+     1. accuracy 为 null 时显示「没测」，不显示 0；
+     2. 没结论的报告单列，不并进任何一格；
+     3. 样本少于 10 份时不许把它叫「准确率」。                              */
+
+export type AccuracyCell = {n:number; items:string[]|null};
+export type AccuracyPayload = {
+  schema:string; n:number;
+  disguised:{caught:AccuracyCell; missed:AccuracyCell};
+  honest:{passed:AccuracyCell; falseAlarm:AccuracyCell};
+  undecided:number;
+  accuracy:number|null;
+  note:string;
+};
+
+export const accuracyEndpoint='/api/admin/adversary/accuracy';
+
+// accuracyHeadline 是给人看的一句话。
+//
+// 刻意不返回百分比：调用方要先把「能不能报比例」这件事决定掉，
+// 再决定显示什么。把 null 当 0 显示、把 n=2 说成「准确率 100%」都是骗人。
+export type AccuracyVerdict = {kind:'untested'|'thin'|'measured'; headline:string};
+
+export function accuracyVerdict(payload:AccuracyPayload):AccuracyVerdict{
+  const n=Number(payload.n)||0;
+  const decided=(Number(payload.disguised?.caught?.n)||0)
+    +(Number(payload.disguised?.missed?.n)||0)
+    +(Number(payload.honest?.passed?.n)||0)
+    +(Number(payload.honest?.falseAlarm?.n)||0);
+  if(n===0)return {kind:'untested',headline:'还没有带真值标注的报告：准确率**没测**'};
+  if(decided===0)return {kind:'untested',
+    headline:`已标注 ${n} 份，但都没有产生结论，准确率算不出来`};
+  if(decided<10)return {kind:'thin',
+    headline:`已标注 ${n} 份，其中有结论 ${decided} 份（样本太少，不能叫准确率）`};
+  const caught=Number(payload.disguised?.caught?.n)||0;
+  const passed=Number(payload.honest?.passed?.n)||0;
+  return {kind:'measured',headline:`有结论 ${decided} 份，判对 ${caught+passed} 份`};
+}
+
+export function AccuracyPanel(){
+  const [payload,setPayload]=useState<AccuracyPayload|null>(null);
+  const [error,setError]=useState('');
+  const [loading,setLoading]=useState(true);
+
+  useEffect(()=>{
+    const control=new AbortController();
+    setError('');setLoading(true);
+    request<AccuracyPayload>(accuracyEndpoint,{signal:control.signal}).then(data=>{
+      if(!control.signal.aborted)setPayload(data);
+    }).catch(error=>{if(!control.signal.aborted)setError(errorMessage(error));})
+      .finally(()=>{if(!control.signal.aborted)setLoading(false);});
+    return()=>control.abort();
+  },[]);
+
+  if(loading)return <section className="panel" aria-label="判准程度"><p className="muted">正在读取混淆矩阵…</p></section>;
+  if(error)return <section className="panel" aria-label="判准程度"><p className="error">{error}</p></section>;
+  if(!payload)return null;
+
+  const verdict=accuracyVerdict(payload);
+  const cell=(label:string,value:AccuracyCell|undefined,bad:boolean)=>{
+    const count=Number(value?.n)||0;
+    return <div>
+      <dt>{label}</dt>
+      <dd className={bad&&count>0?'error':''}>{count}</dd>
+    </div>;
+  };
+
+  return <section className="panel" aria-label="判准程度">
+    <h3>判准程度（混淆矩阵）</h3>
+    <p><b>{verdict.headline}</b></p>
+    {/* n=0 时不显示任何 0：那会被读成「都错」或「都对」，而事实是「没测」。 */}
+    {verdict.kind==='untested'
+      ? null
+      : <dl className="honest-baseline-counts">
+          {cell('伪装·抓到',payload.disguised?.caught,false)}
+          {cell('伪装·漏掉',payload.disguised?.missed,true)}
+          {cell('诚实·通过',payload.honest?.passed,false)}
+          {cell('诚实·误报',payload.honest?.falseAlarm,true)}
+          {cell('没结论',{n:payload.undecided,items:null},false)}
+        </dl>}
+    <p className="muted">{payload.note}</p>
+    <p className="muted">
+      真值存在 report_truth，判定每次实时算；判定链**不读**真值
+      （TestJudgmentPathNeverReadsGroundTruth 扫源码守着）。
+      没结论的报告不计入任何一格，也不计入分母。
+    </p>
+  </section>;
+}

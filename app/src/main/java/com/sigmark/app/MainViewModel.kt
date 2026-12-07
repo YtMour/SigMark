@@ -28,12 +28,36 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * captureProgressText 把「第几个采集组」折成给人看的一句话。
+ *
+ * **1-based**：`done` 是已完成数，界面要说「第 1/12 组」而不是「第 0/12 组」。
+ * 这个 off-by-one 很容易写错，而错了之后界面会一直显示「第 0/12 组」——
+ * 看起来像还没开始，正好与这次修复要解决的「以为卡死」同一个方向。
+ *
+ * `coerceAtMost(total)`：若将来采集组数变化而回调顺序有偏差，
+ * 宁可显示 12/12，也不要显示 13/12。
+ */
+internal fun captureProgressText(done: Int, total: Int, title: String): String {
+    val current = (done + 1).coerceAtMost(total)
+    return "第 $current/$total 组：$title"
+}
+
 data class MainUiState(
     val snapshot: DeviceSnapshot? = null,
     val refreshing: Boolean = false,
     val testingKey: Boolean = false,
     val error: String? = null,
     val fullStage: Int = 0,
+    // progress 是**采集组级**的进度文案（「第 8/12 组：环境」），只在 fullStage=1 时有值。
+    //
+    // 加它的理由：fullStage 只有 5 档，而整次采集里最慢的是 12 个采集组的循环
+    // （275 项、约半分钟），全程停在「阶段 1」不动。用户无法区分「在干活」和「卡死」。
+    // 阶段粒度与耗时分布不匹配，进度条就成了摆设。
+    val progress: String? = null,
+    // captureStartedAt 让界面能显示「已用 N 秒」——时间在走，是「没卡死」最直接的证据。
+    // 用墙钟而不是单调钟：这里只用来显示给人看，不做时间差判断。
+    val captureStartedAt: Long = 0,
     val saving: Boolean = false,
     val captureSecurityReady: Boolean = false,
 )
@@ -137,9 +161,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // 挑战值优先用**服务端下发**的那个：领到之后这条链才真正绑定到「这一次采集」。
         // 领不到（服务端没开、断网、解码失败）就退回本地随机数 —— 报告照发，
         // 只是服务端会把这条证据标成 self-issued。**可选增强不该阻断主功能。**
+        // 2026-12-07：这一段实测是**整次采集里最慢的**，而且原来只显示一句
+        // 「正在检查」，用户看不出在等什么。
+        //
+        // 两台真机实测（1.28.1，从点击到完成）：
+        //   原版 Pixel 6：约 5 秒
+        //   伪装 NE2213：约 18 秒，其中 14 秒卡在这一段
+        //
+        // 拆成两个可见子步骤，并如实说 TEE 可能慢。这不是「加个动画」——
+        // 用户原来的原话是「以为卡死了」，而 14 秒不动的一句话和卡死没有区别。
+        mutableState.value = mutableState.value.copy(progress = "正在向服务端领取挑战值")
         val attestation = withContext(Dispatchers.IO) {
             val issued = endpoint?.let { AttestationChallenge.issue(it) }
             val challenge = issued?.let { AttestationChallenge.decode(it.challengeBase64) }
+            // TEE 自测单独报一次进度：它在部分设备上要十几秒（实测伪装机 14 秒），
+            // 而它内部是一次不可分割的 KeyMint 调用，没法再细分。
+            // 能做的是**把话说清楚**，让用户知道该等多久，而不是以为死了。
+            //
+            // 这里不加 NonCancellable：写一行进度文案是瞬时操作，
+            // 而把探测本身包成不可取消会让用户退出时白等十几秒。
+            mutableState.value = mutableState.value.copy(
+                progress = "正在做 TEE 密钥自测（部分设备要十几秒）",
+            )
             runCatching {
                 if (challenge != null) AttestationProbe.probe(challenge) else AttestationProbe.probe()
             }.getOrNull()
@@ -179,21 +222,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal fun collectAll(decorate: (DeviceSnapshot) -> DeviceSnapshot, plan: CapturePlan = CapturePlan.FULL, route: RouteCheck? = null, usb: UsbCheck? = null, gnss: GnssCheck? = null) {
         if (plan == CapturePlan.GNSS && gnss == null) return
         if (busy()) return
-        mutableState.value = mutableState.value.copy(refreshing = true, fullStage = 1, error = null)
+        val startedAt = System.currentTimeMillis()
+        mutableState.value = mutableState.value.copy(
+            refreshing = true, fullStage = 1, error = null,
+            progress = "准备中", captureStartedAt = startedAt,
+        )
         viewModelScope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) { repository.collect(refreshRadio = true) }
+                val fresh = withContext(Dispatchers.IO) {
+                    repository.collect(refreshRadio = true) { done, total, title ->
+                        // 从 IO 线程写 StateFlow 是安全的（它是线程安全的）。
+                        // 这里只更新文案，不碰其它字段：采集中途改 snapshot 会让界面闪。
+                        mutableState.value = mutableState.value.copy(
+                            fullStage = 1,
+                            progress = captureProgressText(done, total, title),
+                        )
+                    }
+                }
                 val tested = if (plan.runsKeyCheck) {
-                    mutableState.value = mutableState.value.copy(fullStage = 2)
+                    mutableState.value = mutableState.value.copy(fullStage = 2, progress = "正在自测签名密钥")
                     withKey(fresh)
                 } else fresh
                 val result = captureLocalExperiments(tested, plan,
                     decode = {
-                        mutableState.value = mutableState.value.copy(fullStage = 3)
+                        mutableState.value = mutableState.value.copy(fullStage = 3, progress = "正在测视频解码")
                         withContext(Dispatchers.IO) { probeMediaDecode(getApplication()) }
                     },
                     graphics = {
-                        mutableState.value = mutableState.value.copy(fullStage = 4)
+                        mutableState.value = mutableState.value.copy(fullStage = 4, progress = "正在测图形栈")
                         withContext(Dispatchers.IO) { probeGraphics() }
                     })
                 val complete = decorate(when {
@@ -202,7 +258,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     route != null -> routeEvidence(result,route)
                     else -> result
                 })
-                mutableState.value = mutableState.value.copy(fullStage = 5)
+                mutableState.value = mutableState.value.copy(fullStage = 5, progress = "正在保存报告")
                 val saveError = try {
                     saveSample(complete)
                     null

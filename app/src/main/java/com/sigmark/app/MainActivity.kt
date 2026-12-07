@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -341,11 +342,31 @@ private fun SigMarkScreen(
                                 Text("上传报告")
                             }
                         }
-                        if (state.fullStage > 0) Text(when (state.fullStage) {
-                            1 -> "正在采集"
-                            5 -> "正在保存报告"
-                            else -> "正在检查"
-                        }, color = Muted, fontSize = 12.sp)
+                        // 采集中显示三样东西：在做什么、到第几组、已经用了多少秒。
+                        //
+                        // 为什么必须显示秒数：整次采集约 30 秒，而最慢的一段是 12 个采集组
+                        // 的循环。只显示「正在采集」时，用户看到的是半分钟不变的四个字，
+                        // 无法区分「在干活」和「卡死了」。秒数在跳，本身就是活着的证据。
+                        if (state.fullStage > 0) {
+                            val startedAt = state.captureStartedAt
+                            var elapsed by remember(startedAt) { mutableStateOf(0L) }
+                            LaunchedEffect(startedAt) {
+                                if (startedAt <= 0L) return@LaunchedEffect
+                                while (true) {
+                                    elapsed = (System.currentTimeMillis() - startedAt) / 1000
+                                    kotlinx.coroutines.delay(500)
+                                }
+                            }
+                            val stageText = state.progress ?: when (state.fullStage) {
+                                1 -> "正在采集"
+                                5 -> "正在保存报告"
+                                else -> "正在检查"
+                            }
+                            Text(
+                                if (startedAt > 0L) "$stageText · 已用 $elapsed 秒" else stageText,
+                                color = Muted, fontSize = 12.sp,
+                            )
+                        }
                         if (state.captureSecurityReady && !busy) {
                             CaptureSecuritySummary(snapshot, onDetails = { showSecurity = true })
                         }

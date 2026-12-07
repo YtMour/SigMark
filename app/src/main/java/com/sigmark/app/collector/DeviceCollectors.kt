@@ -554,12 +554,27 @@ class DeviceRepository(private val context: Context) {
         RuntimeCollector, MediaCollector, EnvironmentCollector, AppCollector,
     )
 
-    suspend fun collect(refreshRadio: Boolean = false): DeviceSnapshot {
+    // onProgress 在**每个采集组开始之前**回调一次：(已完成数, 总数, 该组标题)。
+    //
+    // 为什么需要它：整次采集里最慢的就是这个循环（12 个组、275 项），而调用方原来只有
+    // 「阶段 1」这一个粗粒度状态，全程不动。用户看到的是界面停在「正在采集」半分钟，
+    // 无法区分「在干活」和「卡死了」——这是真实的可用性缺陷，不是美观问题。
+    //
+    // 回调放在 try 外面、循环体内第一句：某个采集器抛异常时，进度也要继续往下走，
+    // 否则界面会停在那个组上，反而更像卡死。
+    suspend fun collect(
+        refreshRadio: Boolean = false,
+        onProgress: ((done: Int, total: Int, title: String) -> Unit)? = null,
+    ): DeviceSnapshot {
         // One getprop call per collection; individual reads fall back to their key.
         PropertySnapshot.refresh()
         val capturedAt = System.currentTimeMillis()
         val access = collectionContext(com.sigmark.app.CollectionAccess.read(context))
+        val total = collectors.size
+        var done = 0
         return DeviceSnapshot(capturedAt, collectors.map { collector ->
+        onProgress?.invoke(done, total, collector.title)
+        done += 1
         try {
             if (collector === CellularCollector && refreshRadio)
                 CellularCollector.collect(context, CellularCollector.requestUpdate(context))

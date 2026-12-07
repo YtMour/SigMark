@@ -944,8 +944,16 @@ func buildDeviceScore(parameters []Parameter, labels []profileLabel, capturedAt 
 // 「同一行代码跑两次结果相同」，不是「两个入口同口径」。改成共用这个函数后，任何一处想换
 // 口径都必须改这里，四个入口一起动，漂移无处可藏。
 func scoreReportDocument(doc Report) deviceScore {
-	return buildDeviceScoreForFieldSet(doc.Parameters, profileSignals(doc.Parameters),
-		doc.CapturedAt, doc.FieldSetVersion)
+	return scoreReportDocumentWithLabels(doc, profileSignals(doc.Parameters))
+}
+
+// scoreReportDocumentWithLabels 是同一个入口，但接受调用方已经算好的标签。
+//
+// device-profile 需要把 labels 一起输出，所以它不能在这里重算一遍（那会让
+// 「输出的标签」与「算分用的标签」变成两次独立计算）。它走这个变体：
+// 一份 doc + 一份标签 = 一份判定。四个入口全部经过上面那个函数，漂移无处可藏。
+func scoreReportDocumentWithLabels(doc Report, labels []profileLabel) deviceScore {
+	return buildDeviceScoreForFieldSet(doc.Parameters, labels, doc.CapturedAt, doc.FieldSetVersion)
 }
 
 // buildDeviceScoreForFieldSet 是报告入口：把报告的 fieldSetVersion 交给闸门。

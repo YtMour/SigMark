@@ -397,11 +397,10 @@ func (s server) deviceProfile(w http.ResponseWriter, r *http.Request) {
 			out.ReportID = rid
 			out.Linked = linked
 			out.CapturedAt = doc.CapturedAt
-			out.Labels = profileSignals(doc.Parameters)
+			out.Labels, out.Score = deviceProfileOf(doc)
 			// 判定入口必须带字段集：字段集决定这份报告有没有决定 actor 的通道
 			// （<24 不出结论）以及有没有环境通道（<26 环境记 unknown）。不带字段集的
 			// buildDeviceScore 只留给内部与单测，见 score.go 的 scoreGate。
-			out.Score = buildDeviceScoreForFieldSet(doc.Parameters, out.Labels, doc.CapturedAt, doc.FieldSetVersion)
 			out.recordIdentity(rid, doc)
 		} else {
 			out.recordHistory(rid, doc)
@@ -417,4 +416,14 @@ func (s server) deviceProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	out.sortIdentity()
 	send(w, 200, out)
+}
+
+// deviceProfileOf 是「一份归档报告 → 标签 + 判定」的唯一入口。
+//
+// 判定必须与快照端点同口径：两边都经过 scoreReportDocumentWithLabels，
+// 任何一侧想换算法都得改这里，另一侧跟着动。2026-12-08 守卫审计指出，
+// 原来的快照测试把这一行**手抄了一遍**当作对照，证明的只是「同一行跑两次相同」。
+func deviceProfileOf(doc Report) ([]profileLabel, deviceScore) {
+	labels := profileSignals(doc.Parameters)
+	return labels, scoreReportDocumentWithLabels(doc, labels)
 }

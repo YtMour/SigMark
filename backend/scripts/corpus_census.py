@@ -137,8 +137,10 @@ def main() -> int:
             meaning = "该行没读到（字段四态），路径通道没跑"
         elif row["has_conflict"]:
             meaning = "两条可读路径互相矛盾 → 计 15 分"
-        elif row["readable_paths"] >= 2:
-            meaning = "≥2 条路径且一致 → 这条通道真的核过"
+        elif row["readable_paths"] >= 3:
+            meaning = "≥3 条路径且一致 → 这条通道真的核过"
+        elif row["readable_paths"] == 2:
+            meaning = "恰好 2 条路径且一致 → 也核过，但只有两条"
         else:
             meaning = "只有 1 条路径 → 没有可比对的对象（缺口）"
         readable = "-" if row["readable_paths"] < 0 else str(row["readable_paths"])
@@ -148,12 +150,17 @@ def main() -> int:
 
     available = sum(row["n"] for row in rows if row["status"] == "AVAILABLE")
     corroborated = sum(row["n"] for row in rows if row["status"] == "AVAILABLE" and not row["has_conflict"] and row["readable_paths"] >= 2)
+    corroborated_many = sum(row["n"] for row in rows if row["status"] == "AVAILABLE" and not row["has_conflict"] and row["readable_paths"] >= 3)
+    corroborated_two = corroborated - corroborated_many
     uncorroborated = sum(row["n"] for row in rows if row["status"] == "AVAILABLE" and row["readable_paths"] < 2)
     conflicts = sum(row["n"] for row in rows if row["has_conflict"])
     unavailable = total - available
     print("-" * 78)
+    # 拆开写：上一版把「3 条路径一致」和「2 条路径一致」印成同一句话，
+    # 于是有人（包括我自己）把「核过 44」和「核过 45」混着读。数字必须能一行对一行地复现。
     print(f"该行 AVAILABLE {available} / UNAVAILABLE {unavailable}；"
-          f"其中核过 {corroborated}、没核成 {uncorroborated}、冲突 {conflicts}")
+          f"核过 {corroborated}（≥3 条路径 {corroborated_many} + 恰好 2 条 {corroborated_two}）、"
+          f"没核成 {uncorroborated}、冲突 {conflicts}")
     print("（文档里引用的份数必须与这张表一致；不一致就是文档过期，改文档，不要改表）")
     return 0
 

@@ -94,6 +94,18 @@ adb -s <serial-custom> shell "am instrument -w -r -e lanUpload live com.sigmark.
 （a）只有一侧可读时它说什么？（b）两侧都不可读时说什么？（c）两侧可读但值不可解析时说什么？
 这三问答不上来的，就是下一条 B6。
 
+### 4.3 2026-12-08 三路只读探查的实测结论（团队跑的，写下来免得重查）
+
+| 结论 | 证据 |
+| --- | --- |
+| 仓库里**没有** `twin` / 双胞胎检测：全仓仅 1 处命中，是 `foreignCores` 测试里的一个英文比喻 | `backend/cmd/sigmark/hardware_foreign_cores_test.go:70` |
+| 「声明 ↔ 实测」的比对有四套（`foreignCores` / `foreignProfile` / 真伪轴 `coresPair` / 存活率 `surviveOf`），**没有一套是「型号 ↔ 代号」** | [DEFECT-LEDGER.md](DEFECT-LEDGER.md) R1 |
+| `report-facets` 与 `field-coverage` 是**两个**端点；`channel_coverage` 是后者的内部实现名，不是第三个接口 | `main.go` 只挂了 `/report-facets` 与 `/field-coverage`；`channel-coverage.tsx` 打的是 `field-coverage` |
+| 对抗页实际是 **8 块**（4 组 GET + 2 组 POST），其中「按机器看存活率」复用 `survivability` 的数据、不额外请求 | `backend/web/src/adversary.tsx:262-460` |
+| `report-facets` 那段 disjunctive 计数 SQL **没有断言**（只有参数校验与 401 两条测试） | `report_facets_test.go` |
+| `AdversaryPage` 没有任何前端测试（`backend/web/test/` 里没有 `adversary.test.mjs`） | 目录清单 |
+| 出口流量会被代理挡住一次：`git push` 首次 `Failed to connect to github.com port 443`，重试即成功（本机走 mihomo TUN） | 2026-12-08 实测 |
+
 ---
 
 ## 五、明确不做（避免下次重新讨论）

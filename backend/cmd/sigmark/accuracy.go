@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"sort"
+	"strconv"
+	"time"
+)
+
+// 盲测集准确率：把「判得对不对」从形容词变成一个带分母的数字。
+//
+// ## 为什么需要它
+//
+// 在此之前，SigMark 能说的只有「同一份输入，判定是稳定的」，说不了「判定是对的」。
+// 诚实基准（baseline_accuracy.go）补上了误报的分母，这个文件补上**混淆矩阵**：
+// 已知是伪装的有没有抓到、已知是诚实的有没有冤枉。
+//
+// ## 一条纪律：判定链不许读这张表
+//
+// 真值存在 `report_truth`，判定路径只读 `reports`，两边没有 join。
+// 读了真值等于用答案改答案，而且**表面上更准**——这比明显报错危险得多。
+// `TestJudgmentPathNeverReadsGroundTruth` 扫源码把这条钉死（它同时看
+// baseline_devices 与 report_truth 两个标识）。
+//
+// ## 三种「没结论」不许并进任何一格
+//
+//   - band 为空或 "?"：判定链没出结论（字段集太旧、通道全缺口）
+//   - 标注了但报告被删/不存在：数据没了
+//
+// 把它们算进「抓到」会让准确率虚高，算进「漏掉」会让它虚低。两者都是撒谎，
+// 所以单独计 `undecided`，并且**不进入 accuracy 的分母**。
+
+// reportTruth 是一份报告的已知真值。
+type reportTruth struct {
+	ReportID    string `json:"reportId"`
+	GroundTruth string `json:"groundTruth"`
+	Note        string `json:"note"`
+	LabelledAt  string `json:"labelledAt"`
+}
+
+// truthVerdict 是这份报告在**当前代码**下的判定结果（实时算，不落库）。
+type truthVerdict struct {
+	ReportID string
+	Band     string
+	Value    *int
+}
+
+// confusionCell 是混淆矩阵的一格，附带样本明细——只给数字的矩阵没法复核。
+type confusionCell struct {
+	N     int      `json:"n"`
+	Items []string `json:"items"`
+}
+
+// accuracyReport 是端点的返回体。
+//
+// Accuracy 用 *float64：n=0 时它必须是 null，不能是 0。
+// 0 会被读成「准确率零」，而事实是「没测」。
+type accuracyReport struct {
+	Schema    string `json:"schema"`
+	N         int    `json:"n"`
+	Disguised struct {
+		Caught confusionCell `json:"caught"`
+		Missed confusionCell `json:"missed"`
+	} `json:"disguised"`
+	Honest struct {
+		Passed     confusionCell `json:"passed"`
+		FalseAlarm confusionCell `json:"falseAlarm"`
+	} `json:"honest"`
+	Undecided int      `json:"undecided"`
+	Accuracy  *float64 `json:"accuracy"`
+	Note      string   `json:"note"`
+}
+
+// truthIsDisguisedBand 回答「这个 band 算不算认定可疑」。
+//
+// C 与 D 都算：C 是「有明确扣分但未到决定性」，对一份**已知伪装**的样本，
+// 把它算成漏掉是错的——它已经被标记出来了。
+func truthIsDisguisedBand(band string) bool {
+	return band == "C" || band == "D"
+}
+
+// truthIsDecidedBand 回答「这个 band 是不是一个结论」。
+func truthIsDecidedBand(band string) bool {
+	return band == "A" || band == "B" || band == "C" || band == "D"
+}
+
+// accuracyOf 计算混淆矩阵。
+//
+// 纯函数：输入标签与判定，输出矩阵与说明。不碰数据库，所以单测能直接钉住形状。
+func accuracyOf(truths []reportTruth, verdicts map[string]truthVerdict) accuracyReport {
+	report := accuracyReport{Schema: "sigmark-accuracy/1", N: len(truths)}
+	for _, truth := range truths {
+		verdict, ok := verdicts[truth.ReportID]
+		// 报告不存在或判定没出结论：单独计，不进任何一格。
+		if !ok || !truthIsDecidedBand(verdict.Band) {
+			report.Undecided++
+			continue
+		}
+		disguisedBand := truthIsDisguisedBand(verdict.Band)
+		switch truth.GroundTruth {
+		case "disguised":
+			if disguisedBand {
+				report.Disguised.Caught.N++
+				report.Disguised.Caught.Items = append(report.Disguised.Caught.Items, truth.ReportID)
+			} else {
+				report.Disguised.Missed.N++
+				report.Disguised.Missed.Items = append(report.Disguised.Missed.Items, truth.ReportID)
+			}
+		case "honest":
+			if disguisedBand {
+				report.Honest.FalseAlarm.N++
+				report.Honest.FalseAlarm.Items = append(report.Honest.FalseAlarm.Items, truth.ReportID)
+			} else {
+				report.Honest.Passed.N++
+				report.Honest.Passed.Items = append(report.Honest.Passed.Items, truth.ReportID)
+			}
+		default:
+			// CHECK 约束挡住了别的值；走到这里说明有人改了表结构而没改代码。
+			report.Undecided++
+		}
+	}
+	sort.Strings(report.Disguised.Caught.Items)
+	sort.Strings(report.Disguised.Missed.Items)
+	sort.Strings(report.Honest.Passed.Items)
+	sort.Strings(report.Honest.FalseAlarm.Items)
+
+	decided := report.Disguised.Caught.N + report.Disguised.Missed.N +
+		report.Honest.Passed.N + report.Honest.FalseAlarm.N
+	if decided > 0 {
+		correct := report.Disguised.Caught.N + report.Honest.Passed.N
+		value := float64(correct) / float64(decided)
+		report.Accuracy = &value
+	}
+	report.Note = accuracyNote(report, decided)
+	return report
+}
+
+// accuracyNote 把「这个数字能说明什么」写进响应，而不是留给读者猜。
+//
+// 三档，因为结论强度完全不同。措辞刻意避开「准确率 92%」这种没有 n 的说法。
+func accuracyNote(report accuracyReport, decided int) string {
+	if report.N == 0 {
+		return "还没有任何带真值标注的报告。准确率无法计算——这不是「零准确率」，是「没测」。"
+	}
+	if decided == 0 {
+		return "已标注 " + strconv.Itoa(report.N) + " 份，但都没有产生结论（字段集太旧或通道全缺口），" +
+			"所以准确率算不出来。"
+	}
+	base := "已标注 " + strconv.Itoa(report.N) + " 份，其中有结论 " + strconv.Itoa(decided) + " 份"
+	if report.Undecided > 0 {
+		base += "，另有 " + strconv.Itoa(report.Undecided) + " 份没有结论（不计入分母）"
+	}
+	if decided < 10 {
+		return base + "。样本少于 10 份，这个比例只能说明流程跑通，不是准确率估计。"
+	}
+	return base + "。这是**已标注样本内**的比例，不是总体准确率：样本是挑出来的，不是随机抽的。"
+}
+
+// loadReportTruth 读真值表。
+func (s server) loadReportTruth(ctx context.Context) ([]reportTruth, error) {
+	rows, err := s.db.Query(ctx, `
+		select report_id::text, ground_truth, note,
+		       to_char(labelled_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+		from report_truth
+		order by labelled_at, report_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]reportTruth, 0, 16)
+	for rows.Next() {
+		var truth reportTruth
+		if err := rows.Scan(&truth.ReportID, &truth.GroundTruth, &truth.Note, &truth.LabelledAt); err != nil {
+			return nil, err
+		}
+		out = append(out, truth)
+	}
+	return out, rows.Err()
+}
+
+// loadTruthVerdicts 给每一份被标注的报告实时算一次判定。
+//
+// 与 baseline 那条路径同样的坑：判定不落库，必须读 body 再过
+// buildDeviceScoreForFieldSet。直接 `select score_band` 会查到一列不存在的字段。
+func (s server) loadTruthVerdicts(ctx context.Context, reportIDs []string) (map[string]truthVerdict, error) {
+	out := map[string]truthVerdict{}
+	if len(reportIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `
+		select id::text, body from reports
+		where id = any($1::uuid[]) and trashed_at is null`, reportIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var reportID string
+		var doc Report
+		if err := rows.Scan(&reportID, &doc); err != nil {
+			return nil, err
+		}
+		labels := profileSignals(doc.Parameters)
+		score := buildDeviceScoreForFieldSet(doc.Parameters, labels, doc.CapturedAt, doc.FieldSetVersion)
+		out[reportID] = truthVerdict{ReportID: reportID, Band: score.Band, Value: score.Value}
+	}
+	return out, rows.Err()
+}
+
+// accuracyHandler 只读。真值的写入走单独的录入路径（目前是 SQL）。
+func (s server) accuracyHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	truths, err := s.loadReportTruth(ctx)
+	if err != nil {
+		log.Printf("report truth query failed: %v", err)
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	ids := make([]string, 0, len(truths))
+	for _, truth := range truths {
+		ids = append(ids, truth.ReportID)
+	}
+	verdicts, err := s.loadTruthVerdicts(ctx, ids)
+	if err != nil {
+		log.Printf("truth verdict query failed: %v", err)
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	send(w, 200, accuracyOf(truths, verdicts))
+}

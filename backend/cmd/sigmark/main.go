@@ -263,6 +263,9 @@ func (s server) routes() http.Handler {
 				// 诚实基准：误报率的**分母**。没有它，「把诚实机器判成可疑」的概率
 				// 无法估计，也无法发现回归。只读；基准表的写入走单独录入路径。
 				read.Get("/baseline/accuracy", s.baselineAccuracyHandler)
+				// 盲测集准确率：混淆矩阵。真值在 report_truth，判定实时算。
+				// 判定链不读这张表（TestJudgmentPathNeverReadsGroundTruth 守着）。
+				read.Get("/adversary/accuracy", s.accuracyHandler)
 				read.Get("/reports/{id}/lab", s.labReport)
 				read.Get("/summary", s.summary)
 			})

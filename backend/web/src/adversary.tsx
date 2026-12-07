@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request,RequestError} from './console-api';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
+import {HonestBaselinePanel} from './honest-baseline';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -301,6 +302,10 @@ export function AdversaryPage(){
     {fleet?.weakestChannel&&<p className="muted">最弱通道：<strong>{fleet.weakestChannel}</strong>。红方看这个知道往哪打，蓝方看这个知道哪里薄。</p>}
     {fleet?.gaps?.length?<p className="muted">通道缺口：{fleet.gaps.map(gap=><span key={gap} className="tag warn">{gap}</span>)}</p>:null}
     {error&&<p className="tag warn" role="alert">{error}</p>}
+
+    {/* 诚实基准是 S 看板的**分母**：S 只说「一台机器自己前后一致吗」，
+        说不了「诚实机器会不会被判成可疑」。没有那一栏，误报率算不出来。 */}
+    <HonestBaselinePanel/>
 
     <section className="panel" aria-labelledby="survive-table">
       <div className="pane-title"><h2 id="survive-table">按机器看存活率</h2>

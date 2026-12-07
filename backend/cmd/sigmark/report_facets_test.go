@@ -6,12 +6,31 @@ import (
 	"testing"
 )
 
+// 参数顺序是**位置契约**：SQL 用 $3..$7 按名绑定，顺序错一位就是「每个筛选都错列」，
+// 而且不会报错。2026-12-08 之前这条测试只钉住 args[5]（api）——把 readFacets 的键序
+// 改成 {brand,model,device,api,android} 仍然绿，而 $5 会拿到 device 的值、$7 拿到 android。
+// 现在把 7 个位置逐个钉住，键序一动就红。
 func TestFacetParameters(t *testing.T) {
+	query := "?brand=Brand&model=Model&android=14&api=29&device=Device&q=hello&batch=lan"
+	r := httptest.NewRequest("GET", "/"+query, nil)
+	args, ok := reportScope(httptest.NewRecorder(), r)
+	if !ok {
+		t.Fatal("合法筛选被拒")
+	}
+	if len(args) != 7 {
+		t.Fatalf("参数个数 = %d，想要 7（batch, query, brand, model, android, api, device）", len(args))
+	}
+	want := []any{"lan", "hello", "Brand", "Model", "14", "29", "Device"}
+	for i, expected := range want {
+		if args[i] != expected {
+			t.Fatalf("args[%d] = %v，想要 %v —— 位置契约被改了（SQL 是按 $n 绑的，错位不会报错，只会错列）",
+				i, args[i], expected)
+		}
+	}
 	for _, suffix := range []string{"", "?api=29", "?api=~missing", "?brand=Example&model=Example+One&device=example"} {
 		r := httptest.NewRequest("GET", "/"+suffix, nil)
-		args, ok := reportScope(httptest.NewRecorder(), r)
-		if !ok || len(args) != 7 || args[5] != r.URL.Query().Get("api") {
-			t.Fatalf("scope %q: %v, %t", suffix, args, ok)
+		if _, ok := reportScope(httptest.NewRecorder(), r); !ok {
+			t.Fatalf("scope %q 被拒", suffix)
 		}
 	}
 	for _, suffix := range []string{"api=-1", "api=01", "api=NaN", "api=1000", "device=%00", "brand=" + strings.Repeat("x", 513)} {

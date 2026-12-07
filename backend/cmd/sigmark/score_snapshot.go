@@ -58,8 +58,7 @@ type scoreSnapshotInput struct {
 func scoreSnapshotOf(inputs []scoreSnapshotInput) []scoreSnapshotRow {
 	out := make([]scoreSnapshotRow, 0, len(inputs))
 	for _, input := range inputs {
-		score := buildDeviceScoreForFieldSet(input.Report.Parameters,
-			profileSignals(input.Report.Parameters), input.Report.CapturedAt, input.Report.FieldSetVersion)
+		score := scoreReportDocument(input.Report)
 		deductions := []string{}
 		for _, axis := range score.Axes {
 			for _, deduction := range axis.Deductions {

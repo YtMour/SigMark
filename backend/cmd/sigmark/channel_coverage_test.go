@@ -143,3 +143,19 @@ func TestCoverageRankPutsBlockedFirst(t *testing.T) {
 		t.Fatal("healthy 必须排在最后")
 	}
 }
+
+// 缺失数夹紧：这是这一层唯一一条没有断言的算术。删掉实现里的 if，这条会红。
+//
+// 真实形状：同一 key 在一份报告里出现两次（重复参数行），seen 就大于报告数；
+// 不夹紧的话矩阵会印出「尚无报告 -2」——一个自相矛盾的格子，读者只会以为统计坏了。
+func TestCoverageMissingCountIsClampedAtZero(t *testing.T) {
+	if got := clampMissing(1, 3); got != 0 {
+		t.Fatalf("seen 大于报告数时缺失数 = %d，想要 0（不许是负数）", got)
+	}
+	if got := clampMissing(3, 1); got != 2 {
+		t.Fatalf("正常情形缺失数 = %d，想要 2", got)
+	}
+	if got := clampMissing(2, 2); got != 0 {
+		t.Fatalf("全看到时缺失数 = %d，想要 0", got)
+	}
+}

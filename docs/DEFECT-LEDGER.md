@@ -640,7 +640,7 @@ select count(*) from regexp_matches(value, '(?:rro|idmap|vendor_dir|...):([a-z0-
 2. 服务端一条新通道：`model` 与 `device` 在表里对不上 → 一条扣分（建议 10 分、**不压档**，
    因为这张表本身不可能全，且二手机/工程机存在跨型号代号）；
 3. 守卫：一台诚实机的 fixture + 一台"型号与代号矛盾"的 fixture，两条都钉住；
-4. 与它同一张表还能顺手补 overlay 的 `product_dir`（见 [RED-TEAM.md](RED-TEAM.md) §4.4）。
+4. 与它同一张表还能顺手补 overlay 的 `product_dir`（见 RED-TEAM.md（本地文档，不进版本库） §4.4）。
 
 **为什么现在不修**：这张表要么从厂商公开数据里抓（需要一份可复核的来源），要么手抄——
 手抄一张不知道全不全的表去定 10 分，就是「单厂商证据」那个毛病再犯一次。

@@ -1,4 +1,4 @@
-﻿# 设备安全打分（sigmark-score/8）设计与实现
+# 设备安全打分（sigmark-score/8）设计与实现
 
 > ## 铁律：SigMark 是 App
 >
@@ -172,7 +172,7 @@
 
 所以任何以 App 进程 `CapBnd` 位数为输入的判据都**永远不会触发**。
 
-**为什么要留这一笔**：那条判据曾有 11 条测试全绿、五份黄金文件零变动。但测试喂的是手工构造的 `0x1ffffffffff`——一个只会出现在 shell / init 的值。绿的原因不是阈值保守，是判据不可能动。**一条永远返回「正常」的检测，和一条永远不跑的检测，在报告里长得一模一样。** 详见 [hardware-fingerprint-candidates.md](disguise/hardware-fingerprint-candidates.md) 第八节。
+**为什么要留这一笔**：那条判据曾有 11 条测试全绿、五份黄金文件零变动。但测试喂的是手工构造的 `0x1ffffffffff`——一个只会出现在 shell / init 的值。绿的原因不是阈值保守，是判据不可能动。**一条永远返回「正常」的检测，和一条永远不跑的检测，在报告里长得一模一样。** 详见 hardware-fingerprint-candidates.md（本地专题文档，不进版本库） 第八节。
 
 撤回后 `score_capbnd_test.go` 从「验判据」重写为 5 条「验不变量」测试，核心是 `TestCapBndRecordedValueIsNeverPriced`（10 个输入全部必须零扣分，**按 key 匹配而非扣分码**，换名字重新引入也会红）和 `TestCapBndRealPixel6CaptureIsInvisible`（真采集值喂进去，整个 `deviceScore` 必须 `reflect.DeepEqual` 逐字段不变）。
 

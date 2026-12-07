@@ -15,7 +15,7 @@ package main
 // 修复后归零。所以它**不是永久判据**，而是「改内容没改元数据」这个特定失误的探测器。
 // 这句话必须写进代码，否则下一个人会以为它失效了就是坏了。
 //
-// 设计输入见 docs/disguise/file-integrity.md。本文只记实现取舍。
+// 设计输入见 本地专题文档 file-integrity.md（不进版本库）。本文只记实现取舍。
 
 import (
 	"strconv"

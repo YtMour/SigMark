@@ -148,7 +148,7 @@ rro:lemonadep / vendor_dir:unknown / product_dir:ym     / conflict:rro:lemonadep
 | 文档 | 关系 |
 | --- | --- |
 | [ROADMAP-V1.6.md](ROADMAP-V1.6.md) | 上一阶段。本文档不改它的交付定义，只把「没有数据」这个前提挪到第一位 |
-| [RED-TEAM.md](RED-TEAM.md) | 红队样本现状与「改 ROM 之后怎么验」的线路。§4.1 那张单厂商证据表的六条规则，就是它 §4 盲区清单的蓝队侧 |
+| RED-TEAM.md（本地文档，不进版本库） | 红队样本现状与「改 ROM 之后怎么验」的线路。§4.1 那张单厂商证据表的六条规则，就是它 §4 盲区清单的蓝队侧 |
 | [INSTALL-ORDER.md](INSTALL-ORDER.md) | 第二节的执行顺序由它规定（服务端先升、App 后发） |
 | [DEV-LOOP.md](DEV-LOOP.md) | 判定口径改动的验证回路（2.4s）。本节所有「改判定」的工作都靠它 |
 | [DEFECT-LEDGER.md](DEFECT-LEDGER.md) | B 类（沉默被读成干净）与 P 类（锚点盲区）是本文档 §4 的输入 |

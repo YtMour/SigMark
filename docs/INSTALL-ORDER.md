@@ -133,7 +133,7 @@ SELECT id, body->>'fieldSetVersion', body->>'challengeBinding' FROM reports ORDE
 | 上传 400 `invalid_report`，日志只有计数 | 报告头本身不合法（schema/条数/覆盖率） |
 | 上传 400 `attestation_challenge_invalid` | 挑战值被同一份报告之外的东西用过 |
 | 按钮能点但毫无反应、无报错 | `LAN_ORIGIN` 是空串，见第 2 步 |
-| 采集卡住不动 | 某条通道没有时间预算。见 `docs/disguise/selinux-vendor-evidence.md` 与 `file-integrity.md` 的 deadline |
+| 采集卡住不动 | 某条通道没有时间预算。见 `本地专题文档 selinux-vendor-evidence.md（不进版本库）` 与 `file-integrity.md` 的 deadline |
 
 ## 五、回滚
 

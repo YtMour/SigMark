@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"encoding/base64"
@@ -2904,7 +2904,7 @@ func firmwareVirtualDeductions(parameters []Parameter, alreadyPriced bool) []sco
 // Why it exists at all. A denial used to be free. `availableParameter` returns false for a
 // RESTRICTED row, so `firmwareVirtualDeductions` skipped it and the ledger showed nothing —
 // which told an attacker that closing the door is cheaper than answering. Measured in the
-// erasure experiment (docs/disguise/erasure-experiment.md §4.3): `chmod 000 /sys/module` on
+// erasure experiment (本地专题文档 erasure-experiment.md（不进版本库） §4.3): `chmod 000 /sys/module` on
 // LDPlayer 9 produced RESTRICTED and the verdict did not move.
 //
 // Why 10 and not 35, and why not decisive. These two reads are *supposed* to succeed on an

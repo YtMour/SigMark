@@ -1,6 +1,6 @@
 # SigMark / 印迹
 
-**交给后续智能体**：先看 [当前版本交接](docs/HANDOFF.md)，再看 [路线与验收优先级](docs/ROADMAP.md)。**1.21.2（50）已发布到构建中心**，下载渠道不再是 1.16.0/43；后台代码与部署均为字段集 25（`latestFieldSet=25`、词典 `sigmark-lan-fields/16`、235 键），画像规则 `sigmark-profile/8`。真机验收覆盖 Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29）两台。机型改写的可覆盖面与盲区单独记录在 [机型伪装可覆盖面与盲区](docs/DEVICE-DISGUISE-SURFACE.md)。
+**交给后续智能体**：先看 [当前版本交接](docs/HANDOFF.md)，再看 [路线与验收优先级](docs/ROADMAP.md)。**1.21.2（50）已发布到构建中心**，下载渠道不再是 1.16.0/43；后台代码与部署均为字段集 25（`latestFieldSet=25`、词典 `sigmark-lan-fields/16`、235 键），画像规则 `sigmark-profile/8`。真机验收覆盖 Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29）两台。机型改写的可覆盖面与盲区单独记录在 机型伪装可覆盖面与盲区（本地文档，不进版本库）。
 
 **日常采集** · 在手机 App 点击「整体获取」，需要后台查看时再从 App 上传报告。后台打开报告即执行安全检查，无需电脑或导入文件。历史 App 与 ADB 对照仅在「辅助对照 · 外部记录」中查看，不计入 App 安全结果。
 
@@ -8,9 +8,9 @@
 
 **1.21.0** · 新增 `environment.overlayEvidence`：把 overlay 设备代号的**多路径抽取结果**收进单条字段，形如 `rro:oriole / vendor_dir:oriole / product_dir:oriole / sku:g9s9b,gb7n6,gr1yh / soc:gs101`。抽取按「本进程实际加载的 maps → idmap 转义名 → 四个分区 overlay 目录」三级冗余，多级冲突时以 maps 为准并写 `conflict:` 段。实测还推翻了一个假设：`ro.boot.hardware.sku` 在改装机上与 `device`／`model` 一样被按 UID 改写（shell 读 `GR1YH`，App 进程内读 `23078PND5G`），所以 `sku:` 只作旁证、不参与代号判定，与候选都不匹配时退回并列形态。字段集 25，词典 `sigmark-lan-fields/16`（235 键），`maxFields` 分档 `>=25 → 259`。Pixel 6 真机上传报告 `7c786f17…`，归档 207 项。[overlay 多路径抽取](docs/OVERLAY-ROBUSTNESS.md) · [字段集 24](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-24内核算力权重与预留连续内存)
 
-**1.20.0** · 新增两个「内核口径」通道：`cpu.cpuCapacity`（`/sys/devices/system/cpu/cpu{N}/cpu_capacity`，内核按实际核心类型写入的算力权重，按核心顺序去重，形如 `160/498/1024`）与 `memory.cmaTotal`（`/proc/meminfo` 的 `CmaTotal`，内核启动时预留的连续内存池，`652 MiB`）。判定改用「登记表反查」：实测值命中**另一个已登记 SoC** 的 profile 判冲突，命中声明 SoC 自己的登记值判一致，声明 SoC 未登记或实测值不在表内判未确认、不猜。后台资产画像升到 `sigmark-profile/7`，`hardware_declaration_conflict` 证据行 8 → 10 条。字段集 24，词典 `sigmark-lan-fields/15`（234 键）。Pixel 6 实测两条通道均与声明 `mt6985` 冲突，真机上传报告 `c0f517f1…`。[字段集 24](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-24内核算力权重与预留连续内存) · [伪装面与盲区](docs/DEVICE-DISGUISE-SURFACE.md)
+**1.20.0** · 新增两个「内核口径」通道：`cpu.cpuCapacity`（`/sys/devices/system/cpu/cpu{N}/cpu_capacity`，内核按实际核心类型写入的算力权重，按核心顺序去重，形如 `160/498/1024`）与 `memory.cmaTotal`（`/proc/meminfo` 的 `CmaTotal`，内核启动时预留的连续内存池，`652 MiB`）。判定改用「登记表反查」：实测值命中**另一个已登记 SoC** 的 profile 判冲突，命中声明 SoC 自己的登记值判一致，声明 SoC 未登记或实测值不在表内判未确认、不猜。后台资产画像升到 `sigmark-profile/7`，`hardware_declaration_conflict` 证据行 8 → 10 条。字段集 24，词典 `sigmark-lan-fields/15`（234 键）。Pixel 6 实测两条通道均与声明 `mt6985` 冲突，真机上传报告 `c0f517f1…`。[字段集 24](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-24内核算力权重与预留连续内存) · 伪装面与盲区（本地文档，不进版本库）
 
-**1.19.0** · 新增第四条不依赖声明链的通道：`/proc/self/maps` 里 framework RRO overlay 文件名携带的镜像产品代号。改机层改写属性和 `Build`，但不会重建构建时生成的 overlay 文件，因此同一台 Pixel 6 上属性报 `corot`、overlay 报 `oriole`。本机判断新增「镜像 overlay 代号核对」行，后台 `sigmark-profile/6` 把 `system.device` 与 `environment.overlayDeviceCodename` 作为第四条独立通道并入 `hardware_declaration_conflict`，8 条证据全部为真实归档读数。字段集 23，词典 `sigmark-lan-fields/14`（232 键）。[伪装面与盲区](docs/DEVICE-DISGUISE-SURFACE.md) · [字段集 22](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-22第二观察通道实测硬件)
+**1.19.0** · 新增第四条不依赖声明链的通道：`/proc/self/maps` 里 framework RRO overlay 文件名携带的镜像产品代号。改机层改写属性和 `Build`，但不会重建构建时生成的 overlay 文件，因此同一台 Pixel 6 上属性报 `corot`、overlay 报 `oriole`。本机判断新增「镜像 overlay 代号核对」行，后台 `sigmark-profile/6` 把 `system.device` 与 `environment.overlayDeviceCodename` 作为第四条独立通道并入 `hardware_declaration_conflict`，8 条证据全部为真实归档读数。字段集 23，词典 `sigmark-lan-fields/14`（232 键）。伪装面与盲区（本地文档，不进版本库） · [字段集 22](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-22第二观察通道实测硬件)
 
 **1.18.0** · 新增第二观察通道：`/proc/cpuinfo` 全分块 CPU 微架构签名、`/proc/meminfo` 与 `sysconf` 的内存口径、EGL 报告的 GPU 驱动字符串。同义核对全一致时仍可能不一致的是这些通道；Pixel 6 改写机上实测暴露内存与 CPU 两处冲突，GPU 一致。字段集 22，SoC 不在登记表内记未确认，不判定真伪。[字段集 22](docs/FRAMEWORK-DIAGNOSTICS.md#字段集-22第二观察通道实测硬件)
 

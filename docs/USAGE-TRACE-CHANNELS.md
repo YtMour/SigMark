@@ -485,7 +485,7 @@ AGENTS.md 第 6 条要求「新增敏感标识或对外传输时，先更新用�
 - 采集状态语义与四态： [架构与数据契约](ARCHITECTURE.md)
 - 现有安全面板规则与 `Finding` 分级： [安全证据](SECURITY-EVIDENCE.md)
 - 已确认的改机覆盖区与盲区（本设计的通道选择大量依赖其结论）：
-  [机型伪装的可覆盖面与盲区](DEVICE-DISGUISE-SURFACE.md)
+  机型伪装的可覆盖面与盲区（本地文档，不进版本库）
 - 权限边界与 `syscall` 实测： [syscall / Native 采集边界](SYSCALL-BOUNDARIES.md)
 - 字段集历史写法参考： [字段集 19](FIELD-SET-19.md)、[字段集 17](FIELD-SET-17.md)
 - 上传契约与分页详情： [内网试验手册](LAN-PILOT.md)

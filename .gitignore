@@ -38,3 +38,14 @@ backend/.sqlcheck.sql
 # 本地临时脚本（不进版本库）
 local-tools/
 
+
+# ── 红队与攻防专题：只保存在本地，不进版本库 ─────────────────────────────────
+# 仓库是开源的，而这些文档写的是我们自己的检测盲区、绕过路径与红队实验记录。
+# 把它们跟代码一起提交，等于把「怎么绕过我们」连同实现一起公开。
+# 备份位置：仓库之外的 D:\SigMark-local-docs（不进版本库，也不随 clone 分发）。
+docs/disguise/
+docs/RED-TEAM.md
+docs/SCORE-REDTEAM.md
+docs/ADVERSARY-LOOP.md
+docs/DEVICE-DISGUISE-SURFACE.md
+backend/scripts/redteam_check.ps1

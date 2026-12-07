@@ -255,14 +255,14 @@ cameraModes | AVAILABLE | raw
 
 两种候选，只读 shell 无法区分：
 
-- **(a) 进程内 hook**：改机层在 App 进程里改写了 `CameraManager.getCameraIdList()` / `getCameraCharacteristics()`（本仓库已在 `Os.uname()` 上记录过同类进程级改写，见 [伪装面与盲区](DEVICE-DISGUISE-SURFACE.md)），把真机两路换成 `ym` 两路。
+- **(a) 进程内 hook**：改机层在 App 进程里改写了 `CameraManager.getCameraIdList()` / `getCameraCharacteristics()`（本仓库已在 `Os.uname()` 上记录过同类进程级改写，见 伪装面与盲区（本地文档，不进版本库）），把真机两路换成 `ym` 两路。
 - **(b) 服务端按权限下发**：CameraService 对缺少 `CAMERA` 权限的应用不下发 `internal` 两路。实测本机 App **没有申请 `CAMERA` 权限**（`dumpsys package com.sigmark.app` 的 granted 列表里没有 `android.permission.CAMERA`，`cmd appops get com.sigmark.app CAMERA` → `No operations. Default mode: allow`）。
 
 无论 (a) 还是 (b)，**结论不变**：App 侧相机读数是伪装值，不能当硬件证据。补充一点实测事实——`getCameraCharacteristics()` 在本机**没有 CAMERA 权限也能读到完整静态特性**（否则 App 侧不会有 `camera_0`/`camera_1` 的读数），所以「要不要 CAMERA 权限」不是这条通道的技术门槛。
 
 ### 4.6 相机侧的新发现，需要修正已有记录
 
-[伪装面与盲区](DEVICE-DISGUISE-SURFACE.md) 第 6 节写的是「改机层通常只改型号字符串，不改服务注册表」。本机实测**推翻了这个假设的一半**：改机层**注入了一个完整的 camera HAL provider**（`android.hardware.camera.provider.ICameraProvider/ym/0-1`，v2.0，含 `device@1.1/ym/42`、`device@1.1/ym/43`），并且 App 侧看到的就是它。也就是说：**相机这条路已经被接管，传感器这条路目前还没被接管**。两件事不能共用一句结论。
+伪装面与盲区（本地文档，不进版本库） 第 6 节写的是「改机层通常只改型号字符串，不改服务注册表」。本机实测**推翻了这个假设的一半**：改机层**注入了一个完整的 camera HAL provider**（`android.hardware.camera.provider.ICameraProvider/ym/0-1`，v2.0，含 `device@1.1/ym/42`、`device@1.1/ym/43`），并且 App 侧看到的就是它。也就是说：**相机这条路已经被接管，传感器这条路目前还没被接管**。两件事不能共用一句结论。
 
 （本文只做记录，不改 `DEVICE-DISGUISE-SURFACE.md`。）
 

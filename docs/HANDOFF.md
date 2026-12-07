@@ -17,7 +17,7 @@
 > 红蓝双向攻坚的基础设施已落地：`GET /api/admin/adversary/survivability`（身份存活率 S）、
 > 只追加台账 `adversary_moves`、盲测集 `adversary_blind_set`，控制台新增「对抗攻防」页。
 > 实测：51 份报告里 40 份伪装，平均 S 0.346，最弱通道 `memory.cmaTotal`，缺口 `tee.attestation`。
-> 详见 [双向攻坚循环](ADVERSARY-LOOP.md)。
+> 详见 双向攻坚循环（本地文档，不进版本库）。
 >
 > **仍未验证的部分（不要当成已做）**：字段集 30 的 APK 没在真机上跑过（只有 JVM 用例）；
 > 安装键盐绑定与 ROM 产物注入都还没上过手机；透明日志的「删除 nonce」演练没做；
@@ -44,7 +44,7 @@
 ## 采集与结论的边界
 
 1. **产品主流程**：手机「整体获取」→ 本机保存并检查 → 用户选择报告、预览并确认上传 → 后台打开归档即检查。上传不会再次采集。App 使用普通应用权限；验收不使用 ADB、root 或其他观察者补齐 App 读数。
-2. **同义核对证明的是“改写是否完整”，实测核对才碰到硬件。** 字段集 21 的型号／设备代号／SKU 三对读数可能被同一改写层一起覆盖，全一致也只能说改写自洽。字段集 22 另加三条不走声明链的通道：`/proc/cpuinfo` 的全分块 MIDR、`/proc/meminfo` 与 `sysconf` 的内存口径、EGL 报告的 GPU 字符串；字段集 23 再加一条构建产物通道：`/proc/self/maps` 里 framework RRO overlay 文件名带的产品代号；字段集 24 再加两条**内核写入值**：`/sys/devices/system/cpu/cpu{N}/cpu_capacity` 的算力权重序列，和 `/proc/meminfo` 的 `CmaTotal` 预留连续内存池；字段集 25 把 overlay 代号扩成**多路径冗余证据串** `environment.overlayEvidence`（`rro:` / `idmap:` / `vendor_dir:` / `product_dir:` / `system_ext_dir:` / `odm_dir:` / `sku:` / `soc:` / `conflict:`）。任何一条与声明冲突都只提示核对测试条件，仍不判定设备真伪；SoC 不在登记表内、或实测值不在登记表内一律记未确认，不猜。伪装面与盲区的完整清单见 [机型伪装可覆盖面与盲区](DEVICE-DISGUISE-SURFACE.md)。
+2. **同义核对证明的是“改写是否完整”，实测核对才碰到硬件。** 字段集 21 的型号／设备代号／SKU 三对读数可能被同一改写层一起覆盖，全一致也只能说改写自洽。字段集 22 另加三条不走声明链的通道：`/proc/cpuinfo` 的全分块 MIDR、`/proc/meminfo` 与 `sysconf` 的内存口径、EGL 报告的 GPU 字符串；字段集 23 再加一条构建产物通道：`/proc/self/maps` 里 framework RRO overlay 文件名带的产品代号；字段集 24 再加两条**内核写入值**：`/sys/devices/system/cpu/cpu{N}/cpu_capacity` 的算力权重序列，和 `/proc/meminfo` 的 `CmaTotal` 预留连续内存池；字段集 25 把 overlay 代号扩成**多路径冗余证据串** `environment.overlayEvidence`（`rro:` / `idmap:` / `vendor_dir:` / `product_dir:` / `system_ext_dir:` / `odm_dir:` / `sku:` / `soc:` / `conflict:`）。任何一条与声明冲突都只提示核对测试条件，仍不判定设备真伪；SoC 不在登记表内、或实测值不在登记表内一律记未确认，不猜。伪装面与盲区的完整清单见 机型伪装可覆盖面与盲区（本地文档，不进版本库）。
 3. **把证据缺口与异常分开。** `RESTRICTED` 是明确拒读，`UNAVAILABLE` 是未上报／无有效值，`ERROR` 是读取失败，`NOT_ARCHIVED` 是后台判定归档缺行，不是 App 写入的采集状态。任一可比对有差异才提示复核；部分读数一致仍不是完全覆盖。旧报告保持原样，新派生规则可以复算但不回写。
 4. **历史 6 项是外部对照，不是 App 的 6 项异常。** 它来自早期 App 报告和同机电脑 ADB 读数，保持在默认收起的「辅助对照 · 外部记录」。同资产页可能显示来源报告的历史对照；不代表当前样本重采到了同样差异，不纳入 App 分级、风险依据导出或设备身份验证。不要以“凑齐 6 项”为验收指标。
 5. **界面与隐私**：首页和上传确认页只放结论、必要提示和主要操作。字段键、来源、详细原因留在可展开详情和导出；不增加唯一设备标识或后台自动上传。资产归组是显式关系，不用于确认物理设备身份。
@@ -89,7 +89,7 @@
 ### P1 · 提升判定质量，先不扩大采集范围
 
 - **统一身份子规则的跨栈用例**：补一份 Kotlin、Go、TypeScript 共用的固定样本表，覆盖同义匹配／冲突、部分匹配、拒读、占位符、旧字段集、API 30/31 边界、非等价主板／平台、外部对照不进入分级。断言可比对数和结果；手机与后台的整体分级有各自口径，不把身份子规则一致等同于两端总体标签相同。
-- **传感器指纹值得做，相机指纹明确不做**：复测确认传感器侧 App 的 37 项与 shell 的 `Total 37 h/w sensors` 逐项同名同 vendor，全是 Pixel 6 原厂器件，可作 `type + name + vendor` 通道；相机侧改机层注入了整个假 HAL provider（`ICameraProvider/ym/0-1`，设备 `ym/42`、`ym/43`），App 只看到伪造的 2 路，真机 `internal/0`、`internal/1` 不可见——通道已被接管，拿它当指纹等于用伪装层的答案审伪装层。细节见 [传感器与相机指纹级比对](SENSOR-CAMERA-FINGERPRINT.md) 与 [伪装面与盲区](DEVICE-DISGUISE-SURFACE.md) 第三节第 6 小节。
+- **传感器指纹值得做，相机指纹明确不做**：复测确认传感器侧 App 的 37 项与 shell 的 `Total 37 h/w sensors` 逐项同名同 vendor，全是 Pixel 6 原厂器件，可作 `type + name + vendor` 通道；相机侧改机层注入了整个假 HAL provider（`ICameraProvider/ym/0-1`，设备 `ym/42`、`ym/43`），App 只看到伪造的 2 路，真机 `internal/0`、`internal/1` 不可见——通道已被接管，拿它当指纹等于用伪装层的答案审伪装层。细节见 [传感器与相机指纹级比对](SENSOR-CAMERA-FINGERPRINT.md) 与 伪装面与盲区（本地文档，不进版本库） 第三节第 6 小节。
 - **分清可读性与 ROM 回归**：从同一资产、较早、测试条件相近的基线出发；字段集变化与权限变化单列。结合已上线的 AVC/GLES、网络、GNSS 等按已知条件复现；防止把同一资产的重复采样当作许多独立设备。ROM 团队只接收实验编号、构建、可复现步骤和必要的脱敏读数，不把跨来源差异作为修 ROM 的直接结论。
 
 ### P2 · 有明确需求才另立功能
@@ -106,7 +106,7 @@
 | LAN 契约锁步 | [LanReport.kt](../app/src/main/java/com/sigmark/app/lan/LanReport.kt)、[v25 共享字段表](../app/src/test/resources/lan-projection-v25.txt)（235 行；旧版对照仍在 [v24](../app/src/test/resources/lan-projection-v24.txt)、[v23](../app/src/test/resources/lan-projection-v23.txt)）、[protocol.go](../backend/cmd/sigmark/protocol.go)、[field_dictionary.go](../backend/cmd/sigmark/field_dictionary.go) |
 | 后台观测与历史 | [security-rules.ts](../backend/web/src/security-rules.ts)、[risk-assessment.ts](../backend/web/src/risk-assessment.ts)、[identity_consistency.go](../backend/cmd/sigmark/identity_consistency.go)、[device_profile.go](../backend/cmd/sigmark/device_profile.go)、[hardware_facts.go](../backend/cmd/sigmark/hardware_facts.go)、[identity_summary.go](../backend/cmd/sigmark/identity_summary.go) |
 | 独立历史对照 | [observation-panel.tsx](../backend/web/src/observation-panel.tsx)、[identity_review.go](../backend/cmd/sigmark/identity_review.go)，不接入 App 观测分级 |
-| 专题文档 | [机型伪装可覆盖面与盲区](DEVICE-DISGUISE-SURFACE.md)、[overlay 代号多路径冗余抽取](OVERLAY-ROBUSTNESS.md)、[传感器与相机指纹级比对](SENSOR-CAMERA-FINGERPRINT.md)、[发布与回滚兼容](RELEASE-COMPAT.md) |
+| 专题文档 | 机型伪装可覆盖面与盲区（本地文档，不进版本库）、[overlay 代号多路径冗余抽取](OVERLAY-ROBUSTNESS.md)、[传感器与相机指纹级比对](SENSOR-CAMERA-FINGERPRINT.md)、[发布与回滚兼容](RELEASE-COMPAT.md) |
 
 已落地并验证（字段集 25）：`protocol.go` 新增 `environment.overlayEvidence`（`since=25`，值域 `^[a-z0-9_,]+$` 的通道串，含冲突串校验），`maxFields` 增加 `>=25 → 259` 分档；`field_dictionary.go` 升到 `latestFieldSet=25`、词典 `sigmark-lan-fields/16`（235 个静态键），部署后 `/api/admin/field-dictionary` 已确认；fixture `lan-projection-v25.txt` 235 行；手机侧 `SecurityProbes.kt` 新增多路径抽取（`maps` 的 framework RRO → `maps` 的 idmap → 四个分区 overlay 目录扫描），目录列举走 `SafeReader.listNames`（`bounded` 400 ms 包裹 + `Os.stat` 三态判别），`LanReport.kt`／`LanDetails.kt` 同步白名单。画像规则已升到 **`sigmark-profile/8`**：新增 `sdm845` 登记，证据行仍 10 条、标签仍 10 个。
 

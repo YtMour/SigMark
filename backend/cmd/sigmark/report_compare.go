@@ -75,7 +75,13 @@ const (
 //
 //	cpu.cpuInfo / system.boardPlatform      score.go structuralVirtualRead, structuralChannelGaps
 //	system.bootQemu                        score.go qemuBootFlagDeduction, qemuBootFlagGaps
-//	system.dmiIdentity / system.virtualModules  score.go firmwareVirtualDeductions, firmwareReadDeniedDeductions
+//	system.dmiIdentity                     score.go firmwareVirtualDeductions, firmwareReadDeniedDeductions
+//	system.virtualModules                  score.go firmwareVirtualDeductions（VIRTIO 模块列表）
+//
+// 2026-12-07：`virtualModules` 曾经也挂在 firmwareReadDeniedDeductions 上，那条分支已被删除
+// （实测原版 Pixel 6 上 /sys/module 对 untrusted_app 就是 Permission denied，于是「拒绝读取」
+// 在诚实设备上必然发生，那个扣分是 100% 误报）。它现在**只**作为「内核模块列表里出现 virtio」
+// 的证据参与判定，不再参与「拒绝读取」的定价。
 //	system.bootCount / system.partitionBuildDates / system.initialSdk  score.go usageAxis
 //	system.buildTime / system.patch        score.go declarationTimeline
 //	cpu.cpufreqTable                       score.go declarationFreqTable

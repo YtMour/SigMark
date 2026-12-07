@@ -194,8 +194,10 @@
 | 该行 UNAVAILABLE / RESTRICTED | 12 | 通道没读到 |
 
 ```sql
--- 只数「路径」本身，先剥掉 conflict 行——否则 conflict 行里的两个通道名会被重复计数
--- （上一版就是这么错的：把 1 份算成 4 条路径，并把「多数是 unknown」写进了文档）。
+-- 复现这张表：cd backend && python -B scripts/corpus_census.py
+-- （脚本里就是这条 SQL，只读；文档里的份数与它的输出必须逐字一致）
+-- 口径：只数「路径」本身，先剥掉 conflict 行——否则 conflict 行里的两个通道名会被重复计数
+-- （上一版就是这么错的：把 1 份算成 4 条可读路径，并把「多数是 unknown」写进了文档）。
 with oe as (
   select r.id, (select p->>'value' from jsonb_array_elements(r.body->'parameters') p
                 where p->>'group'='environment' and p->>'key'='overlayEvidence') as value

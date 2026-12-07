@@ -94,6 +94,12 @@ func (s server) scoreSnapshotHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_snapshot_request")
 		return
 	}
+	// `{}`（既没 ids 也没 all）返回 400，而不是悄悄给出全库：一个"我什么都没要"的请求
+	// 拿到 75 份报告的判定，是那种事后没人会想到去查的默认值。
+	if !request.All && len(request.IDs) == 0 {
+		fail(w, 400, "invalid_snapshot_request")
+		return
+	}
 	for _, id := range request.IDs {
 		if !requestPattern.MatchString(id) {
 			fail(w, 400, "invalid_report_id")

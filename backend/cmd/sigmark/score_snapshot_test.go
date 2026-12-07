@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"encoding/json"
@@ -138,6 +138,10 @@ func TestScoreSnapshotRejectsBadInput(t *testing.T) {
 	}
 	if res := post(`{"all":`); res.Code != http.StatusBadRequest {
 		t.Fatalf("坏 JSON = %d，想要 400", res.Code)
+	}
+	// `{}` 必须被拒：一个"什么都没要"的请求拿到全库判定，是事后没人会去查的默认值。
+	if res := post(`{}`); res.Code != http.StatusBadRequest {
+		t.Fatalf("空请求 = %d，想要 400（既没 ids 也没 all 不许等价于全库）", res.Code)
 	}
 	res := post(`{"ids":["not-a-uuid"]}`)
 	if res.Code != http.StatusBadRequest {

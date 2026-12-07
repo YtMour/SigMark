@@ -373,6 +373,8 @@ const reasonLabels: Record<string, string> = {
   // 与 PROFILE_UNSET 同类：该补的是解析器，不是重采设备。过去这种值被静默丢弃，
   // 于是「把内存全改乱」和「一切正常」在报告上长得一模一样。
   UNPARSEABLE_RAM: '读到内存值，但按它声明的单位读不出数',
+  // 读得出、但不合理：例如 totalRam = 0.10 GiB。与上一条分开——修法不同（补解析器 vs 查采集端单位）。
+  IMPLAUSIBLE_RAM_VALUE: '读到内存值，但数值不可能是它声称的那个量（查采集端单位）',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，
   // 带值的采集全部来自模拟器会话。所以这不是「干净」，是「这个通道的形状不对」。
   QEMU_FLAG_ZERO: '启动标记存在但值为 0（真机上该属性通常不存在）',

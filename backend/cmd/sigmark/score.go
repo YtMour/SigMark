@@ -1377,6 +1377,13 @@ const scoreReasonProfileUnset = "PROFILE_UNSET"
 // 表里有且实测代号不在允许集合里才出声。见 model_codenames.go 的长注释。
 const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 
+// scoreReasonImplausibleRam 回答「这个内存数值不可能是它声称的那个量」。
+//
+// 与 UNPARSEABLE_RAM 分开：那个是「按它声明的单位读不出数」，这个读得出、只是不合理
+// （0.10 GiB 的 RAM）。两者的修法不同——补解析器 vs 查采集端单位。
+// 语料里还没有这个形状，但它是「四份内存读数一起被改成 0.1」那条进路的唯一出口。
+const scoreReasonImplausibleRam = "IMPLAUSIBLE_RAM_VALUE"
+
 // scoreReasonAttestationUnsubmitted is documented but deliberately NOT emitted as a gap
 // reason, because undetermined[].reason is pinned to a closed set: the four field states plus
 // PROFILE_UNSET and SOC_FREQ_UNCOMPARABLE, each with a hand-written sentence in the frontend's
@@ -1735,6 +1742,7 @@ func isUndecidedBasis(basis string) bool {
 func undecidedBasisPrefixes() []string {
 	return []string{
 		unparseableBasisPrefix,
+		implausibleValuePrefix,
 		"unregistered_soc:",
 		"profile_unset:",
 		"below_attribution_floor:",
@@ -2013,6 +2021,13 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	if keys := basisKeys(hardware, unparseableBasisPrefix); len(keys) > 0 {
 		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
 			Keys: keys, Reason: scoreReasonUnparseable})
+	}
+
+	// 单位读懂了、数值却不可能是它声称的那个量（例如 memory.totalRam = 0.10 GiB）。
+	// 它与 unparseable 分开：修法不同——那个要补解析器，这个要查采集端的单位。
+	if keys := basisKeys(hardware, implausibleValuePrefix); len(keys) > 0 {
+		undetermined = append(undetermined, scoreUndetermined{Axis: axis.Code,
+			Keys: keys, Reason: scoreReasonImplausibleRam})
 	}
 
 	// identity_conflict: two branches with very different weight. A model/device

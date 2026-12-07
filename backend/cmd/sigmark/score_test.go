@@ -289,6 +289,12 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 		"FOREIGN_PROFILE":                {"hardware_declaration_conflict", 30, axisDeclaration, "DECISIVE_FOREIGN_PROFILE"},
 		"HARDWARE_CHANNEL_CONFLICT":      {"hardware_declaration_conflict", 30, axisDeclaration, ""},
 		"OVERLAY_CODENAME_MISMATCH":      {"hardware_declaration_conflict", 15, axisDeclaration, ""},
+		// 15，不决定性：镜像内两条**都可读**的路径指向不同的设备（字段集 25 的
+		// environment.overlayEvidence 里的 conflict 行）。它与上一条是同一个计量单位的
+		// 两条通道，但回答两个不同的问题：一条问「声明的代号被改写了吗」，这条问
+		// 「镜像自己跟自己对得上吗」。后者扛得住属性改写，因为 `rro` 与 `product_dir`
+		// 分别来自 /proc/self/maps 和镜像目录名。上限写在 overlayPathConflictPoints。
+		"OVERLAY_PATH_CONFLICT":          {"hardware_declaration_conflict", 15, axisDeclaration, ""},
 		"DECLARATION_TIMELINE_INVERSION": {"declaration_timeline", 5, axisDeclaration, ""},
 		"FRESH_BOOT_ON_AGED_ROM":         {"fresh_boot_on_aged_rom", 12, axisUsage, ""},
 		// The third state of the firmware channels: the device was asked and refused. Ten
@@ -384,6 +390,16 @@ func TestScoreDeductionTableMatchesTheDocumentedContract(t *testing.T) {
 	record(scoreDevice(map[string]string{
 		"system.device":                     "corot",
 		"environment.overlayDeviceCodename": "oriole",
+	}, nil))
+
+	// overlay 单元的第二条通道：两条可读路径互相矛盾。用真实报告 f99d9b6c 的值——
+	// 三个声明都说 lemonadep，只有 /product/overlay 说 ym。代号码对在这里是一致的，
+	// 所以它只可能产生 OVERLAY_PATH_CONFLICT 这一条。
+	record(scoreDevice(map[string]string{
+		"system.device":                     "lemonadep",
+		"system.propertyDevice":             "lemonadep",
+		"environment.overlayDeviceCodename": "lemonadep",
+		"environment.overlayEvidence":       "rro:lemonadep / vendor_dir:unknown / product_dir:ym / conflict:rro:lemonadep!=product_dir:ym",
 	}, nil))
 
 	// The usage branch.

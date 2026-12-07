@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+﻿import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console-api';
 
 // 诚实基准面板：误报率的**分母**。
@@ -151,6 +151,20 @@ export type AccuracyPayload = {
 
 export const accuracyEndpoint='/api/admin/adversary/accuracy';
 
+// accuracyItems 把一格里的报告 ID 折成「显示哪几个 + 还剩几个」。
+//
+// 为什么非要把 ID 摆出来：这张表的读者是运维，他要做的下一步是「去核对那一份报告」。
+// 只给数字的话，唯一的出路是再 curl 一次 API —— 而取代那个 curl 正是这个面板存在的
+// 理由（2026-12-07：面板上线时只显示计数，仍然要 curl 才知道是哪几份）。
+// 一格里超过 6 份就折叠：面板是概览，不是清单页。
+export type AccuracyItemView={shown:string[];hidden:number};
+export function accuracyItems(cell?:AccuracyCell):AccuracyItemView{
+  const items=(cell?.items??[]).filter(Boolean);
+  const shown=items.slice(0,6);
+  return {shown,hidden:Math.max(0,items.length-shown.length)};
+}
+
+
 // accuracyHeadline 是给人看的一句话。
 //
 // 刻意不返回百分比：调用方要先把「能不能报比例」这件事决定掉，
@@ -195,9 +209,15 @@ export function AccuracyPanel(){
   const verdict=accuracyVerdict(payload);
   const cell=(label:string,value:AccuracyCell|undefined,bad:boolean)=>{
     const count=Number(value?.n)||0;
+    const items=accuracyItems(value);
     return <div>
       <dt>{label}</dt>
-      <dd className={bad&&count>0?'error':''}>{count}</dd>
+      <dd className={bad&&count>0?'error':''}>{count}{count>0&&items.shown.length>0
+        ? <ul className="hits" aria-label={`${label}的报告`}>
+            {items.shown.map(id=><li key={id}><code title={id}>{id.slice(0,8)}</code></li>)}
+            {items.hidden>0&&<li className="muted">还有 {items.hidden} 份</li>}
+          </ul>
+        : null}</dd>
     </div>;
   };
 

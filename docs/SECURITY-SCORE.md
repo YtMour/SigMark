@@ -135,9 +135,9 @@
 
 ### 2.3 标签归属（含规格未覆盖的两条）
 
-下表的分支 code、标称分与决定性标记与 `score.go` 的常量/表**逐字一致**（`declarationHardwarePoints`、`declarationIdentityPoints`、`declarationIdentitySkuPoints`、`declarationOverlayPoints`、`usageFreshBootPoints`、`behaviorScoreTable`、`behaviorDisplayOnlyLabels`）。验收时按字面比对，不要按语义「大致对上」放过。**整张表由 `TestScoreDeductionTableMatchesTheDocumentedContract` 表驱动锁住**：它用覆盖全部分支的 fixture 收集实际产出，逐条比对 `(code, label, axis, points, decisive)`，并反向断言「代码产出的每个 code 都必须在本文有行」。改这张表必须先让那个测试失败——见 §13 F10。
+下表的分支 code、标称分与决定性标记与 `score.go` 的常量/表**逐字一致**（`declarationHardwarePoints`、`declarationIdentityPoints`、`declarationIdentitySkuPoints`、`declarationOverlayPoints`、`overlayPathConflictPoints`、`usageFreshBootPoints`、`behaviorScoreTable`、`behaviorDisplayOnlyLabels`）。验收时按字面比对，不要按语义「大致对上」放过。**整张表由 `TestScoreDeductionTableMatchesTheDocumentedContract` 表驱动锁住**：它用覆盖全部分支的 fixture 收集实际产出，逐条比对 `(code, label, axis, points, decisive)`，并反向断言「代码产出的每个 code 都必须在本文有行」。改这张表必须先让那个测试失败——见 §13 F10。
 
-**`label` 列不是分支名**：三条 hardware 分支（`FOREIGN_PROFILE` / `HARDWARE_CHANNEL_CONFLICT` / `OVERLAY_CODENAME_MISMATCH`）共用同一个 `label` = `hardware_declaration_conflict`，因为 overlay 代号冲突是那条标签的一条**通道**，不是第 11 个标签。曾经这里写成 `label: "overlay_codename"`，凭空发明了一个画像从不产出、文档也从不列出的标签名，账本上会出现一个读者无处可查的 label；已改回 `hardware.Code`。前端因此把**分支 code** 作为账本主标题、label 降为「来源标签」小字，否则同标签的两条扣分长得一模一样。
+**`label` 列不是分支名**：四条 hardware 分支（`FOREIGN_PROFILE` / `HARDWARE_CHANNEL_CONFLICT` / `OVERLAY_CODENAME_MISMATCH` / `OVERLAY_PATH_CONFLICT`）共用同一个 `label` = `hardware_declaration_conflict`，因为 overlay 的两种矛盾都是那条标签的**通道**，不是第 11 个标签。曾经这里写成 `label: "overlay_codename"`，凭空发明了一个画像从不产出、文档也从不列出的标签名，账本上会出现一个读者无处可查的 label；已改回 `hardware.Code`。前端因此把**分支 code** 作为账本主标题、label 降为「来源标签」小字，否则同标签的两条扣分长得一模一样。
 
 | 来源 | code | 轴 | 分支 code | 标称分 | 决定性 |
 | --- | --- | --- | --- | --- | --- |
@@ -154,6 +154,7 @@
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `FOREIGN_PROFILE` | 30 | **是** |
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `HARDWARE_CHANNEL_CONFLICT` | 30 | 否（**但身份级通道会另起一条 cap**，见 §6.1 `DECISIVE_PROFILE_UNMATCHED`） |
 | 布尔标签 10 | `hardware_declaration_conflict` | declaration | `OVERLAY_CODENAME_MISMATCH` | 15 | 否 |
+| 布尔标签 10（字段集 25 第二通道） | `hardware_declaration_conflict` | declaration | `OVERLAY_PATH_CONFLICT` | 15 | 否 |
 | 派生 | `fresh_boot_on_aged_rom` | usage | `FRESH_BOOT_ON_AGED_ROM` | 12 | 否 |
 | **非标签通道**（`/4` 新增） | —（不走 `profileSignals`） | behavior | `STRUCTURAL_VIRTUAL_EVIDENCE` | 35 | **是** |
 | **非标签通道**（字段集 26） | —（不走 `profileSignals`） | behavior | `QEMU_BOOT_FLAG` | 35 | **是** |
@@ -174,6 +175,16 @@
 **为什么要留这一笔**：那条判据曾有 11 条测试全绿、五份黄金文件零变动。但测试喂的是手工构造的 `0x1ffffffffff`——一个只会出现在 shell / init 的值。绿的原因不是阈值保守，是判据不可能动。**一条永远返回「正常」的检测，和一条永远不跑的检测，在报告里长得一模一样。** 详见 [hardware-fingerprint-candidates.md](disguise/hardware-fingerprint-candidates.md) 第八节。
 
 撤回后 `score_capbnd_test.go` 从「验判据」重写为 5 条「验不变量」测试，核心是 `TestCapBndRecordedValueIsNeverPriced`（10 个输入全部必须零扣分，**按 key 匹配而非扣分码**，换名字重新引入也会红）和 `TestCapBndRealPixel6CaptureIsInvisible`（真采集值喂进去，整个 `deviceScore` 必须 `reflect.DeepEqual` 逐字段不变）。
+
+**overlay 的第二条通道（`OVERLAY_PATH_CONFLICT`，15 分，2026-12-07 新增）**：字段集 25 的 `environment.overlayEvidence` 把每条 overlay 路径读到的东西连成一串，路径之间不一致时追加 `conflict:<a>:<x>!=<b>:<y>`。这条通道此前**只展示、不判定**（[OVERLAY-ROBUSTNESS.md](OVERLAY-ROBUSTNESS.md) §5.4 的原话是「不改变判定状态」，前端 `overlay-evidence.ts` 的文案也写着「不据此判定设备真伪」）。改成计价的三条理由都是实测，不是推测：
+
+1. **它是 overlay 证据里唯一扛得住属性改写的一条**：`rro` 取自 `/proc/self/maps`（本进程真的加载了什么），`product_dir` 取自镜像目录名（镜像真的打包了什么）。改机层改 `ro.*` 两边都不动。
+2. **它有真实样本，而两个面此前在说不同的结论**：63 份带该字段的归档报告里，62 份只有一种可读路径值、没有 conflict 行；恰好 1 份（NE2213 伪装机 `f99d9b6c`）写着 `conflict:rro:lemonadep!=product_dir:ym`，而它三个声明代号全是 `lemonadep`——**这条冲突是那台机器上唯一不是属性的痕迹**。App 侧的 `DevicePosture` 早已把它按 REVIEW 展示，服务端却一分不扣，同一件事在本机提示与服务端账本上给出两个结论。这种「两个面各自自洽、中间没人对账」正是 I 类缺陷的形状。
+3. **它的上限由 R11 和权重决定，不由想象力决定**：15 分在声明轴上、权重 40，总分只掉 6 分（100 → 94）。因为 R11 规定「有扣分就不许戴 A」，一条路径冲突会让一台干净设备落到 **94/B「有疑点」**；但它**绝不可能独自把设备推进 C/D**——而误报率的分母正是 C/D（`baseline_devices.expected_band` 只允许 A/B）。刷 GSI、跨机型移植的诚实手机也会落 B，这是愿意付的价：它确实不是这台机器原厂该有的系统镜像。要让它有能力改判，前提是第二个 OEM 的诚实样本。
+
+**`unknown` / `denied` 不计价**：前者是「目录可读但没有 AOSP 命名的文件」，后者是「列举被拒」，都不是「与另一条路径矛盾」。把它们当矛盾就是 P1（把读不到当可疑）的翻版——实测 62 份无冲突报告里，绝大多数路径值正是 `unknown`。
+
+这条通道**不新增计量单位**：声明轴仍然是 3 个（`TestScoreDeclarationAxisHasExactlyThreeUnits`）。分母是「这台机器上能问几个问题」，不是「我们有几个检测手段」；代号对与路径冲突回答的是同一个问题——「镜像里的 overlay 证据自洽吗」。代号对读不到、路径冲突命中时，这一格算**有结论**，不再列进「本次判断不覆盖的通道」，不可比的那一侧改写进扣分明细。
 
 ### 为什么这个维度在 `untrusted_app` 下不可测
 

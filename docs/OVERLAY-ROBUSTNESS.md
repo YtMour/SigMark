@@ -533,7 +533,8 @@ case "environment.overlayEvidence":
 var fieldUnits = map[string]string{ /* ... */ "environment.overlayEvidence": "overlay_evidence" }
 ```
 
-- 后端 `hardware_facts.go` 第 4 条通道**保持读 `overlayDeviceCodename`**（值域不变，逻辑不动）。可选增强：当 `overlayEvidence` 含 `conflict:` 时，在 `hardware_declaration_conflict` 的说明里追加「overlay 内部路径互相矛盾」，但**不改变判定状态**。
+- 后端 `hardware_facts.go` 第 4 条通道**保持读 `overlayDeviceCodename`**（值域不变，逻辑不动）。~~可选增强：当 `overlayEvidence` 含 `conflict:` 时，在 `hardware_declaration_conflict` 的说明里追加「overlay 内部路径互相矛盾」，但**不改变判定状态**。~~
+  **已更正（2026-12-07）：`conflict:` 现在计价。** 上面这句写在有第一份真实冲突样本之前，当时的理由是「这条证据只能提示、不能定性」。实测改变了结论：NE2213 伪装机的三个声明代号全是 `lemonadep`，唯一不是属性的痕迹就是 `conflict:rro:lemonadep!=product_dir:ym`；而 App 侧 `DevicePosture` 早已按 REVIEW 展示它，服务端却一分不扣——两个面在说不同的结论。现在由 `OVERLAY_PATH_CONFLICT`（15 分、声明轴、不压档）计价，`hardware_facts.go` 仍然不动（它照旧只读 `overlayDeviceCodename`），定价在 `score.go` 的 overlay 单元里、读的是参数表中的 `environment.overlayEvidence`。定价理由、上限（R11 → 94/B，绝不到 C/D）与 `unknown` 不计价的边界见 [SECURITY-SCORE.md](SECURITY-SCORE.md) §2.3。这一条同时说明：**文档里「不改变判定状态」这种话有保质期**，它依赖的是当时的数据，而不是接口约束。
 
 ---
 

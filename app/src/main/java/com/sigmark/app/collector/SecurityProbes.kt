@@ -187,16 +187,31 @@ internal fun partitionDatesText(dates: Map<String, String>): String? =
 // channel survive a module that replaces only the framework overlay, and keeps the
 // disagreement visible instead of silently picking one. None of these paths can name
 // the SoC or the SKU: those only ever appear as side evidence.
+// 2026-12-07 修正：`_user` 段在现代 AOSP 上**不存在**。
+//
+// 旧注释说 AOSP 的命名是 `<target>__<product>_user__auto_generated_rro_<partition>.apk`，
+// 三条正则也都硬要求 `_user__`。原版 Pixel 6（Android 14）实测的真实文件名是：
+//
+//   DMService__oriole__auto_generated_rro_vendor.apk
+//   AccessibilityMenu__oriole__auto_generated_rro_product.apk
+//   CompanionDeviceManager__nosdcard__auto_generated_characteristics_rro.apk
+//
+// 也就是 `<target>__<codename>__auto_generated_rro_<partition>.apk` —— **双下划线、无 `_user`**。
+// 结果：原版机上这条通道恒为 NOT_REPORTED，而伪装机靠 `maps` 里的 idmap 反而能报出来。
+// 一条在诚实设备上永远沉默、在伪装设备上能说话的通道，方向是反的。
+//
+// 改法：`(?:_user)?` 让老命名仍然接受，codename 组改成**非贪婪** `{2,32}?`
+// 才不会把 `_user` 一起吞进 codename。
 private val frameworkRro = Regex(
-    """framework-res__([A-Za-z0-9_]{2,32})_user__auto_generated_rro(?:_[a-z0-9]{1,16})?\.apk"""
+    """framework-res__([A-Za-z0-9_]{2,32}?)(?:_user)?__auto_generated_rro(?:_[a-z0-9]{1,16})?\.apk"""
 )
 private val idmapPath = Regex("""/data/resource-cache/([^/\s]+)@idmap""")
 // Group 1 is the target package, kept only for context; group 2 is the candidate.
 private val perTargetRro = Regex(
-    """^(?!framework-res__)([A-Za-z0-9_.]{1,64})__([A-Za-z0-9_]{2,32})_user__auto_generated_rro(?:_[a-z0-9]{1,16})?\.apk$"""
+    """^(?!framework-res__)([A-Za-z0-9_.]{1,64})__([A-Za-z0-9_]{2,32}?)(?:_user)?__auto_generated_rro(?:_[a-z0-9]{1,16})?\.apk$"""
 )
 private val dirRro = Regex(
-    """^[A-Za-z0-9_.\-]{1,64}__([A-Za-z0-9_]{2,32})_user__auto_generated_(?:rro|characteristics_rro)(?:_[a-z0-9]{1,16})?\.apk$"""
+    """^[A-Za-z0-9_.\-]{1,64}__([A-Za-z0-9_]{2,32}?)(?:_user)?__auto_generated_(?:rro|characteristics_rro)(?:_[a-z0-9]{1,16})?\.apk$"""
 )
 // YmRecentsGs101Overlay -> Gs101. The platform name, never a device codename.
 private val socOverlay = Regex("""Ym[A-Za-z]{2,24}?([A-Z][a-z]?\d{3})Overlay""")

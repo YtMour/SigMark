@@ -222,8 +222,8 @@
 | L 白名单匹配规则过宽 | 2 | 2 | 0 | 0 | 0 | 0 |
 | M 守卫本身可能是摆设 | 3 | 3 | 0 | 0 | 0 | 0 |
 | N 验证方法自身在骗人 | 4 | 4 | 0 | 0 | 0 | 0 |
-| P 锚点盲区（fixture 缺行） | 2 | 2 | 0 | 0 | 0 | 0 |
-| **合计** | **50** | **45** | **0** | **0** | **0** | **5** |
+| P 锚点盲区（fixture 缺行 / 过时命名） | 3 | 3 | 0 | 0 | 0 | 0 |
+| **合计** | **51** | **46** | **0** | **0** | **0** | **5** |
 
 ---
 
@@ -551,3 +551,47 @@ ls: /sys/module: Permission denied                  ← SELinux 拒绝 untrusted
 
 补法不是再加锚点，而是**诚实基准**：一个已知该判 A 的真实设备，
 把「规则在真机上到底怎么走」变成可测的事实。
+
+---
+
+### P 类追加（2026-12-07 第二轮）：P3 overlay 文件名正则
+
+| # | 实例 | 状态 | 守卫 |
+| --- | --- | --- | --- |
+| P3 | `overlayDeviceCodename` 的三条正则硬要求 `_user__`，而现代 AOSP 的文件名是 `<target>__<codename>__auto_generated_rro_<partition>.apk` | 已修·有守卫 | `overlayCodenameAcceptsTheModernAospNameWithoutUserSegment` |
+
+#### 证据链
+
+原版 Pixel 6（Android 14）`run-as` 实测的真实文件名：
+
+```
+/vendor/overlay/DMService__oriole__auto_generated_rro_vendor.apk
+/product/overlay/AccessibilityMenu__oriole__auto_generated_rro_product.apk
+/product/overlay/CompanionDeviceManager__nosdcard__auto_generated_characteristics_rro.apk
+```
+
+旧正则要求 `<codename>_user__auto_generated_rro`，实际是 `<codename>__auto_generated_rro`
+——**双下划线、没有 `_user`**。于是：
+
+| 设备 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 原版 Pixel 6 | `UNAVAILABLE` / `NOT_REPORTED` | **`AVAILABLE` `oriole`** |
+| 原版 evidence | 空 | `rro:oriole / vendor_dir:oriole / product_dir:oriole / sku:gb7n6` |
+
+修复后三条路径（maps / vendor_dir / product_dir）全部命中。
+
+#### 为什么这条比 P1/P2 更值得记
+
+它的方向是**反的**：诚实设备上永远沉默，伪装设备上靠 `maps` 里的 idmap 反而能说话。
+一条「只在可疑设备上出声」的通道，看着像在工作，实际上把「没读到」当成了「没问题」。
+这正是仓库里那条原则的反例——**沉默可以，无声不行**：原版机的沉默被记成了 NOT_REPORTED
+（一个缺口），但那个缺口被当成正常状态读了很久。
+
+#### 教训
+
+`_user` 是 Android 8–11 时代的命名。三条正则都抄了同一个过时样本，
+所以三条一起错、一起沉默，互相之间没有交叉验证。
+**同一个假设被复制到三处，不会互相校验，只会一起错。**
+
+修复方式：`(?:_user)?` 让新旧命名都接受，codename 组改成非贪婪 `{2,32}?`
+以免把 `_user` 吞进 codename。老命名有独立断言（`corot` 用例）保证不回归。

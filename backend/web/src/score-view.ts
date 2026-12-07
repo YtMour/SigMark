@@ -1,4 +1,4 @@
-// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
+﻿// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
 // 纯函数、无 React、无 DOM，node:test 可以直接 import 这个 .ts 跑断言（不连后端）。
 // 契约：GET /api/admin/reports/{id}/device-profile 顶层新增 score（version=sigmark-score/1）。
 
@@ -397,7 +397,7 @@ const reasonLabels: Record<string, string> = {
   UNMAPPED_SDK_LEVEL: 'SDK 等级不在映射表里，无法对照 Android 版本',
   // overlay 路径通道的两条「没核成」。它们既不是设备的问题，也不是登记表的问题，
   // 而是**这一条证据本身不够**。文案必须让运维分清「核过了、一致」与「压根没法核」——
-  // 普查 75 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE），
+  // 普查 77 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE），
   // 而此前账本一个字都没说。
   OVERLAY_PATHS_UNCORROBORATED: 'overlay 证据串只有一条可读路径，没有第二条可比对（不等于一致）',
   OVERLAY_EVIDENCE_TRUNCATED: 'overlay 证据串撞到长度上限，末尾的冲突行可能已被截掉',

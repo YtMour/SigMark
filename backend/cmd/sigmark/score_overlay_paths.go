@@ -35,9 +35,9 @@ const overlayLabelName = "hardware_declaration_conflict"
 //     的 SoC 上，hardware 标签会停在 `insufficient`、一分不扣——那时这条通道是唯一还能
 //     说话的东西，哪怕它只说 6 分。
 //
-// 2026-12-08 实测（75 份活跃报告，逐条 SQL 普查，查询见 docs/SECURITY-SCORE.md §2.3）：
-// 63 份该行 AVAILABLE，其中 44 份有两条以上可读路径且彼此一致、18 份只有一条可读路径、
-// 恰好 1 份（NE2213 伪装机 f99d9b6c）写着 `conflict:rro:lemonadep!=product_dir:ym`；
+// 2026-12-08 实测（77 份活跃报告，逐条 SQL 普查，`scripts/corpus_census.py` 可复跑）：
+// 65 份该行 AVAILABLE，其中 45 份有两条以上可读路径且彼此一致、18 份只有一条可读路径、
+// 2 份（NE2213 伪装机 f99d9b6c 与 1.28.2 的 e5f42e59）写着 `conflict:rro:lemonadep!=product_dir:ym`；
 // 另 12 份该行 UNAVAILABLE。也就是说这条规则在现有语料上只改判那 1 份，而它抓住的正是
 // 那台机器身上唯一**不是属性**的痕迹。
 const overlayPathConflictPoints = declarationOverlayPoints
@@ -131,7 +131,7 @@ func overlayPathConflictIn(value string) overlayPathConflict {
 
 // 两个缺口原因码。它们回答的是「这条通道到底核过没有」，而不是「设备可不可疑」。
 //
-// 为什么要单列，而不是让它沉默：2026-12-08 普查 75 份活跃报告，**30 份**属于这两类
+// 为什么要单列，而不是让它沉默：2026-12-08 普查 77 份活跃报告，**30 份**属于这两类
 // （18 份只有一条可读路径，12 份该行 UNAVAILABLE）。这些报告在账本上此前一个字都没有，
 // 读者只能得出「overlay 路径核过了、没问题」——而事实是**没有可比对的对象，什么都没证明**。
 // 这正是 B 类缺陷的形状（沉默被读成干净）。

@@ -168,7 +168,12 @@ func TestJudgmentPathNeverReadsGroundTruth(t *testing.T) {
 	forbidden := []string{
 		"baseline_devices",
 		"baselineDevice",
+		// 盲测集真值（accuracy.go）：判定了真值就等于用答案改答案，
+		// 而且表面上更准 —— 比明显报错危险得多。
+		"report_truth",
+		"reportTruth",
 		"ground_truth",
+		"groundTruth",
 		"expected_band",
 		"expectedBand",
 	}

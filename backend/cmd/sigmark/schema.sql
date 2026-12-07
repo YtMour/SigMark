@@ -268,3 +268,18 @@ CREATE TABLE IF NOT EXISTS baseline_devices (
 -- 同一个 SoC 只允许一台诚实基准？不限制。
 -- 理由：同一颗芯片的两台设备可以都是诚实的，限制成一台会让「n」永远等于 SoC 种类数，
 -- 而误报率需要的是**设备台数**做分母。
+
+-- 逐报告的 ground truth：盲测集准确率的分母。
+--
+-- 与 adversary_blind_set 的分工：那张表标记「这个 label 属于保留集，不参与调参」，
+-- 是**规则设计纪律**；这张表标记「这份报告我们知道它到底是什么」，是**准确率的分子分母**。
+-- 两者都需要，但不能合并——一份报告可以进保留集而我们并不知道它的真值。
+--
+-- verdict 不落库：判定是每次实时算的（reports 只有 body），落一份快照会和代码分叉。
+-- 这里只存**人给的标签**，其余全部现算。
+CREATE TABLE IF NOT EXISTS report_truth (
+  report_id    uuid PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+  ground_truth text NOT NULL CHECK (ground_truth IN ('disguised', 'honest')),
+  note         text NOT NULL DEFAULT '',
+  labelled_at  timestamptz NOT NULL DEFAULT now()
+);

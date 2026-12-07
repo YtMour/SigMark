@@ -168,6 +168,34 @@ class SecurityProbesTest {
         assertNull(overlayDeviceCodename("7f0-7f1 r--p 0 fd:00 1 /data/resource-cache/custom-rro.apk@idmap"))
     }
 
+    // 2026-12-07：原版 Pixel 6（Android 14）实测的真实文件名里**没有 `_user` 段**。
+    //
+    // 旧正则硬要求 `_user__`，于是这条通道在诚实设备上恒为 NOT_REPORTED，
+    // 而伪装机靠 maps 里的 idmap 反而能报出来 —— 方向是反的。
+    // 这里的字符串全部来自 `adb shell run-as com.sigmark.app ls /vendor/overlay`
+    // 与 `/product/overlay` 的真实输出，不是编的。
+    @Test fun overlayCodenameAcceptsTheModernAospNameWithoutUserSegment() {
+        // maps 通道：现代命名
+        assertEquals("oriole", overlayDeviceCodename(mapsOf(
+            "/data/resource-cache/vendor@overlay@DMService__oriole__auto_generated_rro_vendor.apk@idmap",
+        )))
+
+        // 目录回退：现代命名（product 分区）
+        val modern = overlayReading("", mapOf(OverlayDir.PRODUCT to
+            DirScan.Names(listOf("AccessibilityMenu__oriole__auto_generated_rro_product.apk"))))
+        assertEquals("oriole", modern.codename)
+
+        // 老命名仍然要认 —— 不能为了新格式把旧格式丢掉
+        val legacy = overlayReading("", mapOf(OverlayDir.VENDOR to
+            DirScan.Names(listOf("Settings__corot_user__auto_generated_rro_vendor.apk"))))
+        assertEquals("corot", legacy.codename)
+
+        // 占位词 `nosdcard` 必须仍然被挡住（它长得像 codename，但它是分区占位符）
+        val placeholder = overlayReading("", mapOf(OverlayDir.PRODUCT to
+            DirScan.Names(listOf("CompanionDeviceManager__nosdcard__auto_generated_characteristics_rro.apk"))))
+        assertNull(placeholder.codename)
+    }
+
     // Field set 25: the same image usually carries the per-target RROs it was built
     // with, both as idmaps and as files under the partition overlay directories. These
     // cases are the fallbacks for a module that renames only the framework overlay.

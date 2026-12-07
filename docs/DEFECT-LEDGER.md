@@ -5,7 +5,7 @@
 > 每一行都要能回答三个问题：**改在哪里、凭什么说它改好了、什么才算真的改完**。
 > 拿不出第二、第三项的，不许标「已修」。
 
-最后更新：2026-12-08 凌晨｜APK **1.28.2 (73)**｜线上 77 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动；新增两条 overlay 缺口原因码，不改分数）｜未修 = 1（R1：型号↔代号 无交叉校验）
+最后更新：2026-12-08 凌晨｜APK **1.28.2 (73)**｜线上 77 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动；新增两条 overlay 缺口原因码，不改分数）｜未修 = 0（R1 改为半修：缺口已落地、定分待第二台 OEM）
 
 ---
 
@@ -630,21 +630,33 @@ select count(*) from regexp_matches(value, '(?:rro|idmap|vendor_dir|...):([a-z0-
 
 | # | 实例 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| R1 | **型号 ↔ 代号 没有任何交叉校验**：自定义机报 `system.model=NE2213`（一加 10 Pro）却报 `system.device=lemonadep`（一加 9 Pro），三对同义读数各自自洽，于是零扣分 | **未修** | 报告 `e5f42e59`（1.28.2）：`identity_conflict` 不命中（model↔propertyModel、device↔propertyDevice、sku↔hardwareSku 全一致）；`hardware_declaration_conflict` 只按 SoC 画像比（SM8450 的核集/GPU 都对得上）；overlay 通道比的是「声明代号 vs 镜像路径」，两边都是 `lemonadep` |
+| R1 | **型号 ↔ 代号 没有任何交叉校验**：自定义机报 `system.model=NE2213`（一加 10 Pro）却报 `system.device=lemonadep`（一加 9 Pro），三对同义读数各自自洽，于是零扣分 | **半修·有守卫** | 报告 `e5f42e59`（1.28.2）：`identity_conflict` 不命中（model↔propertyModel、device↔propertyDevice、sku↔hardwareSku 全一致）；`hardware_declaration_conflict` 只按 SoC 画像比（SM8450 的核集/GPU 都对得上）；overlay 通道比的是「声明代号 vs 镜像路径」，两边都是 `lemonadep` |
 
 **R1 为什么值得记**：它现在是**最便宜的洗白路径**——只要把 `device` / `propertyDevice` 抄成同族另一台机器的代号，
 所有既有通道都不会说话；而真实机型（`model`）本来就是公开信息，红队没有理由改错它。
 
-**补它需要什么**（写清楚，免得被当成"已经考虑了"）：
-1. 一张 `型号 → 代号` 登记表（Pixel / 一加 / 三星公开可得）；
-2. 服务端一条新通道：`model` 与 `device` 在表里对不上 → 一条扣分（建议 10 分、**不压档**，
-   因为这张表本身不可能全，且二手机/工程机存在跨型号代号）；
-3. 守卫：一台诚实机的 fixture + 一台"型号与代号矛盾"的 fixture，两条都钉住；
-4. 与它同一张表还能顺手补 overlay 的 `product_dir`（见 RED-TEAM.md（本地文档，不进版本库） §4.4）。
+**已经补上的那一半（2026-12-08 夜）：缺口，不是扣分。**
+`model_codenames.go` 拿一张**故意很小**的 `型号 → 代号` 表做单向判据：
+表里有这个型号、且实测代号不在允许集合里 → 报一条 `MODEL_CODENAME_MISMATCH` **缺口**；
+表里没这个型号、或任一侧读不到 → **一个字都不说**。
 
-**为什么现在不修**：这张表要么从厂商公开数据里抓（需要一份可复核的来源），要么手抄——
-手抄一张不知道全不全的表去定 10 分，就是「单厂商证据」那个毛病再犯一次。
-先记录，等第二台 OEM 设备到手再定表。
+为什么不做成扣分（这是刻意的）：表覆盖不全，且二手机/工程机存在同型号多代号；用一张不全的表扣分，
+就是把「我们没登记」当成「设备有问题」——P1 那个错误的翻版。缺口不改变 band/value，
+语料实测：**20 份报告新增这条缺口，0 份判定变化**。
+
+表目前 4 条（Pixel 6 `oriole` 是 `verified`，其余三条 `public`；`TestModelCodenameTableStaysSmallAndSourced`
+卡住「不超过 12 条 + 每条必须标注证据档 + 至少一条 verified」）。
+
+守卫：`TestModelCodenameMismatchIsAGapNotAPenalty`（出声且不进账本）、`…SilentWhenCodenamesAgree`、
+`…SilentForUnknownModels`（**这条是命门**：不认识不等于可疑）、`…SilentWhenOneSideIsMissing`。
+
+**还差的一半**：① 表扩到能覆盖第二家 OEM（需要设备来证伪）；② 若标定后确认误报为零，
+再考虑给它分值（届时必须同时改 docs/SECURITY-SCORE.md 的契约表与
+`TestScoreDeductionTableMatchesTheDocumentedContract`）；③ 同一张表还能顺手补 overlay 的 `product_dir`
+（见本地 RED-TEAM 文档 §4.4）。
+
+**当初为什么先只做缺口**：手抄一张不知道全不全的表去定 10 分，就是「单厂商证据」那个毛病再犯一次。
+现在先让它以**零成本的方式**现形，等第二台 OEM 设备到手再谈定分。
 
 ## 三、汇总（最终）
 

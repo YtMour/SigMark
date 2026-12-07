@@ -25,7 +25,10 @@ func modelCodenameGapKeys(score deviceScore) []string {
 	return nil
 }
 
-func TestModelCodenameMismatchIsAGapNotAPenalty(t *testing.T) {
+// 2026-12-08 升级：NE2213（一加 10 Pro）+ lemonadep（一加 9 Pro 的代号）这一对，
+// 两侧都在登记表里、却属于两台不同机型 —— 从「缺口」升成「矛盾扣 10 分、不压档」。
+// 用户的要求是「完整修好，不是半修」：只报缺口等于承认这条洗白路径仍然免费。
+func TestModelCodenameConflictCostsPointsWithoutDecisiveCap(t *testing.T) {
 	values := honestPixel6Evidence()
 	// 真实形状：型号是一加 10 Pro（NE2213），代号抄成了 9 Pro 的 lemonadep。
 	values["system.model"] = "NE2213"
@@ -41,15 +44,21 @@ func TestModelCodenameMismatchIsAGapNotAPenalty(t *testing.T) {
 	if len(keys) != 2 || !strings.Contains(joined, "system.model") || !strings.Contains(joined, "system.device") {
 		t.Fatalf("缺口 keys = %v，想要 system.model + system.device", keys)
 	}
-	// 缺口不进分数：同一份参数去掉这两个键之外什么都没变，判定必须与基线一致。
-	if score.Decisive {
-		t.Fatalf("型号↔代号 不该产生决定性上限：caps=%+v", score.Caps)
-	}
+	points := 0
 	for _, axis := range score.Axes {
 		for _, deduction := range axis.Deductions {
-			if strings.Contains(deduction.Code, "CODENAME") && strings.Contains(deduction.Code, "MODEL") {
-				t.Fatalf("它不该出现在扣分账本里：%+v", deduction)
+			if deduction.Code == scoreCodeModelCodenameConflict {
+				points += deduction.Points
 			}
+		}
+	}
+	if points != scoreModelCodenameConflictPoints {
+		t.Fatalf("矛盾扣分 = %d，想要 %d", points, scoreModelCodenameConflictPoints)
+	}
+	// 它不压档：这条证明「有一处声明是改的」，不指认整台机器是假的。
+	for _, cap := range score.Caps {
+		if cap.Code == "DECISIVE_PROFILE_UNMATCHED" || cap.Code == "DECISIVE_KERNEL_PROJECTION" {
+			t.Fatalf("型号↔代号 不该产生决定性上限：%+v", score.Caps)
 		}
 	}
 }
@@ -85,8 +94,8 @@ func TestModelCodenameMismatchSilentForUnknownModels(t *testing.T) {
 
 func TestModelCodenameMismatchSilentWhenOneSideIsMissing(t *testing.T) {
 	cases := map[string]func(map[string]string){
-		"代号为空":      func(v map[string]string) { v["system.device"] = "" },
-		"型号为空":      func(v map[string]string) { v["system.model"] = "" },
+		"代号为空":     func(v map[string]string) { v["system.device"] = "" },
+		"型号为空":     func(v map[string]string) { v["system.model"] = "" },
 		"代号是占位占位词": func(v map[string]string) { v["system.device"] = "unknown" },
 	}
 	for name, mutate := range cases {

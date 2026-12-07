@@ -85,7 +85,16 @@ func main() {
 		builds: &buildCenter{root: os.Getenv("BUILD_DATA"), catalog: os.Getenv("BUILD_CATALOG")}}
 	// 兜底扫一次「簇表有没有落后于库」，覆盖上传之外的入口（恢复回收站、撤销合并、改归属）。
 	s.startClusterGuard()
-	srv := listener(":8080", s.routes())
+	// 监听地址默认 :8080（生产镜像不设这个变量，行为与以前完全一致）。
+	//
+	// 它存在的唯一理由是本地迭代：改一行判定要验证时，重建镜像要两三分钟（web 那一层
+	// 要 npm ci + vite），而 `go build` + 直接连库跑只要几秒。本机上 8080 常被别的服务
+	// 占着，所以给一个可换的端口。见 backend/scripts/dev-loop.ps1。
+	addr := strings.TrimSpace(os.Getenv("LISTEN_ADDR"))
+	if addr == "" {
+		addr = ":8080"
+	}
+	srv := listener(addr, s.routes())
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			log.Print("LAN listener stopped")
@@ -288,6 +297,10 @@ func (s server) routes() http.Handler {
 				admin.Post("/device-assets/merge", s.mergeDeviceAsset)
 				admin.Post("/device-assets/merges/{id}/undo", s.undoAssetMerge)
 				admin.Post("/reports/export", s.exportReports)
+				// 横切快照：一次问 75 份报告的判定。见 score_snapshot.go 顶部为什么需要它。
+				// 挂在 admin（写）组是因为它读全库，且 POST 要求 X-SigMark-Admin，
+				// 不是一个能被跨站表单触发的只读面。
+				admin.Post("/reports/score-snapshot", s.scoreSnapshotHandler)
 				admin.Post("/reports/manage", s.manageReports)
 				admin.Get("/report-mutations", s.listReportMutations)
 				admin.Post("/device-clusters/rebuild", s.rebuildDeviceClusters)

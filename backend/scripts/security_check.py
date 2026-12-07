@@ -162,6 +162,26 @@ def check_auth(base: str, token: str, env: dict[str, str], checker: Checker) -> 
     response = request(base, "GET", f"/api/admin/reports?limit=1&token={token}", token=None)
     checker.check("令牌放查询串不生效", response.status == 401, f"status={response.status}")
 
+    # 新增的「读全库」面：POST /api/admin/reports/score-snapshot（2026-12-08）。
+    # 它是 POST + 读全库，所以两条性质都必须成立，缺一条就是个能被跨站表单触发的面：
+    #   1. 没令牌 → 401；
+    #   2. 有令牌但没带 X-SigMark-Admin → 403（adminIntent 挡的是跨站表单）。
+    snapshot = "/api/admin/reports/score-snapshot"
+    response = request(base, "POST", snapshot, body={"all": True}, admin=False)
+    checker.check("横切快照端点匿名被拒", response.status == 401, f"status={response.status}")
+    response = request(base, "POST", snapshot, token=token, body={"all": True}, admin=False)
+    checker.check("横切快照端点缺 X-SigMark-Admin 被拒",
+                  response.status == 403 and response.body.get("error") == "same_origin_required",
+                  f"status={response.status} body={response.body}")
+    response = request(base, "POST", snapshot, token=token, body={"all": True})
+    ready = request(base, "GET", "/readyz", token=token)
+    active = (ready.body.get("archive") or {}).get("active") if isinstance(ready.body, dict) else None
+    ok_schema = isinstance(response.body, dict) and response.body.get("schema") == "sigmark-score-snapshot/1"
+    checker.check("横切快照端点带齐凭据可用，且行数等于活跃报告数",
+                  response.status == 200 and ok_schema and
+                  (active is None or response.body.get("n") == active),
+                  f"status={response.status} n={response.body.get('n') if isinstance(response.body, dict) else None} active={active}")
+
 
 def check_input(base: str, token: str, checker: Checker) -> None:
     print("\n== 输入 ==")

@@ -1386,6 +1386,15 @@ const scoreReasonProfileUnset = "PROFILE_UNSET"
 // 表里有且实测代号不在允许集合里才出声。见 model_codenames.go 的长注释。
 const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 
+// scoreCodeModelCodenameConflict：型号与代号各自都在登记表里，却属于不同的型号。
+// 2026-12-08：这条从「只报缺口」升成「矛盾扣分」——因为它不依赖表覆盖够全：
+// 两侧都是我们认识的事实，凑在一份报告里只能说明其中一个是改的。
+const scoreCodeModelCodenameConflict = "MODEL_CODENAME_CONFLICT"
+
+// 10 分、不压档：与 overlay 路径冲突同档。它证明「有一处声明是改的」，
+// 但不指认整台机器是假的（那要决定性上限，见 R11 的取舍）。
+const scoreModelCodenameConflictPoints = 10
+
 // scoreReasonImplausibleRam 回答「这个内存数值不可能是它声称的那个量」。
 //
 // 与 UNPARSEABLE_RAM 分开：那个是「按它声明的单位读不出数」，这个读得出、只是不合理
@@ -2159,6 +2168,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// （表里没这个型号就一个字都不说）。见 model_codenames.go。
 	if gap := modelCodenameMismatch(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
+	}
+	// 同一个读数，两档口径：表里认不出代号 → 缺口（0 分）；代号是另一台已登记型号的 → 扣 10 分。
+	if deduction := modelCodenameConflict(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 
 	// virtual_build_markers belongs to the behavior axis and is deducted there, so the

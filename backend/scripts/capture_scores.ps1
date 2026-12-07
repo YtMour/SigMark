@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Base = "http://192.168.1.114:48272",
     [string]$Out = "",
     [string]$Token = "",
@@ -42,6 +42,10 @@ if (-not $Out) { $Out = Join-Path (Split-Path -Parent $PSScriptRoot) 'var\score-
 
 $headers = @{ Authorization = "Bearer $Token" }
 
+# `powershell -File script.ps1 -Ids a,b` 在 -File 模式下不会把逗号拆成数组，`$Ids` 会变成
+# 一个元素 "a,b"，然后被服务端当作非法 id 拒掉。这里自己拆一次，两种传法都对。
+$Ids = @($Ids | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
 # ── 0. 先确认服务真的 ready，并记下指纹 ─────────────────────────────────────
 # 教训（2026-12-07）：容器刚重建时旧进程还在应答，采到的是一份"看起来干净"的旧结论。
 # 任何 A/B 对照都必须先证明"读的是哪一版 + 服务确实 ready"。
@@ -62,7 +66,7 @@ $mode = ''
 
 # ── 1. 快路径：一次请求拿全部 ────────────────────────────────────────────────
 if (-not $PerReport) {
-    $body = if ($Ids.Count -gt 0) { @{ ids = $Ids } | ConvertTo-Json -Compress } else { '{"all":true}' }
+    $body = if ($Ids.Count -gt 0) { @{ ids = @($Ids) } | ConvertTo-Json -Compress } else { '{"all":true}' }
     try {
         $snapshot = Invoke-RestMethod -Method Post -Uri "$Base/api/admin/reports/score-snapshot" `
             -Headers ($headers + @{ 'X-SigMark-Admin' = '1' }) -ContentType 'application/json' `

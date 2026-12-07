@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"strings"
@@ -572,7 +572,7 @@ func undeterminedBookkeepingReasons() []string {
 		// overlay 路径通道的两条「没核成」。它们与上面那些的区别在于：**问题不在设备，
 		// 也不在登记表，而在这一条证据本身不够**——只有一条路径回答，或者证据串被截断。
 		// 2026-12-08 之前这两种形状在账本上完全沉默，读者只能得出「核过了、没问题」，
-		// 而普查 75 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE）。
+		// 而普查 77 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE）。
 		overlayPathsUncorroborated,
 		overlayEvidenceTruncated,
 	}

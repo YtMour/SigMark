@@ -12,11 +12,11 @@ param(
 #
 # `docker compose up -d --build api` 在改了一个 Go 文件后实测 14.2s（web 层有缓存），
 # 再等容器重建到 ready 约 2s，之后逐条采集判定 13.8s —— 一次完整回路 **≈30 秒**。
-# 这个脚本把它压到 **≈2.5 秒**（同一台机器、同一个库、同一批报告，实测 2026-12-08）。
+# 这个脚本把它压到 **≈2.4 秒**（同一台机器、同一个库、同一批报告，实测 2026-12-08）。
 #
 # 省下的是三处：
-#   1. 构建：`GOOS=linux go build` 热构建 0.7–1.0s（compose 那层要重跑 go mod + web 拷贝）；
-#   2. 启动：一次性容器 1.9s（compose 要 recreate + 健康检查）；
+#   1. 构建：`GOOS=linux go build` 热构建 0.5–1.0s；
+#   2. 启动：一次性容器 1.9s；
 #   3. 采集：`POST /api/admin/reports/score-snapshot` 一次拿 75 份 0.2s
 #      （逐条 `/device-profile` 是 13.8s，而且并发一开就撞 admin 的 6 req/s 限流）。
 #
@@ -33,14 +33,28 @@ param(
 # 后用服务名 `db` 就通了。
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 
 $container = 'sigmark-dev-api'
 $exe = Join-Path $root 'backend\var\sigmark-linux'
 
+# 原生命令的 stderr 在 Windows PowerShell 5.1 里会变成 ErrorRecord，而本脚本的
+# $ErrorActionPreference 是 Stop —— 一句 "No such container" 就能把整个回路打断。
+# 所以 docker 调用统一走这个包装：退出码自己判，输出自己收。
+# （函数必须定义在第一次调用之前；-Down 分支提前 return，别把定义留在后面。）
+function Invoke-Docker([string[]]$DockerArgs) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'SilentlyContinue'
+    try {
+        $output = & docker @DockerArgs 2>&1
+        return @{ Code = $LASTEXITCODE; Output = (($output | Out-String).Trim()) }
+    } finally { $ErrorActionPreference = $previous }
+}
+
 if ($Down) {
-    docker rm -f $container 2>&1 | Out-Null
+    Invoke-Docker @('rm', '-f', $container) | Out-Null
     Write-Host "stopped $container"
     exit 0
 }
@@ -74,12 +88,12 @@ try {
 $build.Stop()
 
 # ── 3. 起容器（上一次的先删掉，不留同名容器）────────────────────────────────
-docker rm -f $container 2>&1 | Out-Null
-$run = docker run -d --name $container --network sigmark-lan_default `
-    -p "127.0.0.1:${Port}:8080" `
-    -e "DATABASE_URL=$dsn" -e "ADMIN_TOKEN=$($env['ADMIN_TOKEN'])" -e "LAN_BATCH=$batch" `
-    -v "${exe}:/sigmark:ro" alpine:3.22 /sigmark 2>&1
-if ($LASTEXITCODE -ne 0) { throw "容器起不来：$run" }
+Invoke-Docker @('rm', '-f', $container) | Out-Null
+$started = Invoke-Docker @('run', '-d', '--name', $container, '--network', 'sigmark-lan_default',
+    '-p', "127.0.0.1:${Port}:8080",
+    '-e', "DATABASE_URL=$dsn", '-e', "ADMIN_TOKEN=$($env['ADMIN_TOKEN'])", '-e', "LAN_BATCH=$batch",
+    '-v', "${exe}:/sigmark:ro", 'alpine:3.22', '/sigmark')
+if ($started.Code -ne 0) { throw "容器起不来：$($started.Output)" }
 
 # ── 4. 等 ready（不是等端口开——端口开了但库没连上一样不能判）────────────────
 $base = "http://127.0.0.1:$Port"
@@ -92,7 +106,7 @@ for ($i = 0; $i -lt 120; $i++) {
     Start-Sleep -Milliseconds 100
 }
 if (-not $ready -or $ready.status -ne 'ready') {
-    docker logs $container --tail 20 2>&1 | ForEach-Object { Write-Host "  $_" }
+    (Invoke-Docker @('logs', $container, '--tail', '20')).Output -split "`n" | ForEach-Object { Write-Host "  $_" }
     throw "dev server 没 ready（$base）"
 }
 

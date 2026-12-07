@@ -1,4 +1,4 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+﻿import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -29,8 +29,8 @@ android {
         applicationId = "com.sigmark.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 72
-        versionName = "1.28.1"
+        versionCode = 73
+        versionName = "1.28.2"
         testInstrumentationRunner = "com.sigmark.app.CapabilitySmoke"
     }
 

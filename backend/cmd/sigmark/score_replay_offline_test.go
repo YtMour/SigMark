@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 // 离线重放：把归档报告的 body 喂给判定链，输出 id → 判定，用来做**判定口径改动的 A/B 对照**。
 //
@@ -39,6 +39,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,8 @@ type replayVerdict struct {
 	Band       string   `json:"band"`
 	Coverage   float64  `json:"coverage"`
 	Deductions []string `json:"deductions"`
+	// 缺口也要记：它不进分数，所以「分数没变」不足以说明判定文档没变。
+	Gaps []string `json:"gaps"`
 }
 
 func TestScoreReplayOffline(t *testing.T) {
@@ -86,8 +89,13 @@ func TestScoreReplayOffline(t *testing.T) {
 			}
 		}
 		sort.Strings(deductions)
+		gaps := []string{}
+		for _, gap := range score.Undetermined {
+			gaps = append(gaps, gap.Axis+":"+gap.Reason+":"+strings.Join(gap.Keys, ","))
+		}
+		sort.Strings(gaps)
 		result[row.ID] = replayVerdict{Value: score.Value, Band: score.Band,
-			Coverage: score.Coverage, Deductions: deductions}
+			Coverage: score.Coverage, Deductions: deductions, Gaps: gaps}
 	}
 	encoded, err := json.MarshalIndent(result, "", " ")
 	if err != nil {
@@ -98,3 +106,4 @@ func TestScoreReplayOffline(t *testing.T) {
 	}
 	t.Logf("replayed %d reports -> %s", len(result), out)
 }
+

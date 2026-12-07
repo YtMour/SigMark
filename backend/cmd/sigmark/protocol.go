@@ -401,6 +401,18 @@ func partitionDatesText(value string) bool {
 // Field set 25: `channel:value` segments in a fixed order, conflict rows last.
 var overlayEvidencePayload = regexp.MustCompile(`^[a-z0-9_,]+$`)
 
+// overlayEvidenceMaxLen 是这条证据串的**两侧共同**上限。
+//
+// App 侧 `SecurityProbes.kt` 的 `overlayEvidenceMaxChars` 也在 200 处截断，两侧必须相等
+// （docs/LIMIT-PAIRS.md）。它在这里不只是校验：判定链靠它判断「这串是不是被截断了」——
+// 证据串按固定顺序拼、`conflict:` 行在最后，一旦超过上限，**最先被截掉的正是冲突行**。
+// 那意味着「镜像内部路径互相矛盾」这条证据会无声消失，而报告看上去一切正常。
+//
+// 所以这个数字一旦被改动，`overlayEvidenceTruncated` 的判定阈值要跟着动，否则会给
+// 一条完整的 240 字符串错发「可能被截断」的缺口。钉住它的是
+// TestOverlayEvidenceLimitMatchesTheTruncationCheck。
+const overlayEvidenceMaxLen = 200
+
 var overlayEvidenceConflict = regexp.MustCompile(
 	`^conflict:(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+!=(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+$`)
 
@@ -408,7 +420,7 @@ var overlayEvidenceConflict = regexp.MustCompile(
 var overlayEvidenceChannels = []string{"rro", "idmap", "vendor_dir", "product_dir", "system_ext_dir", "odm_dir", "sku", "soc"}
 
 func overlayEvidenceText(value string) bool {
-	if utf8.RuneCountInString(value) > 200 {
+	if utf8.RuneCountInString(value) > overlayEvidenceMaxLen {
 		return false
 	}
 	seen, conflict := -1, false

@@ -179,10 +179,47 @@
 **overlay 的第二条通道（`OVERLAY_PATH_CONFLICT`，15 分，2026-12-07 新增）**：字段集 25 的 `environment.overlayEvidence` 把每条 overlay 路径读到的东西连成一串，路径之间不一致时追加 `conflict:<a>:<x>!=<b>:<y>`。这条通道此前**只展示、不判定**（[OVERLAY-ROBUSTNESS.md](OVERLAY-ROBUSTNESS.md) §5.4 的原话是「不改变判定状态」，前端 `overlay-evidence.ts` 的文案也写着「不据此判定设备真伪」）。改成计价的三条理由都是实测，不是推测：
 
 1. **它是 overlay 证据里唯一扛得住属性改写的一条**：`rro` 取自 `/proc/self/maps`（本进程真的加载了什么），`product_dir` 取自镜像目录名（镜像真的打包了什么）。改机层改 `ro.*` 两边都不动。
-2. **它有真实样本，而两个面此前在说不同的结论**：63 份带该字段的归档报告里，62 份只有一种可读路径值、没有 conflict 行；恰好 1 份（NE2213 伪装机 `f99d9b6c`）写着 `conflict:rro:lemonadep!=product_dir:ym`，而它三个声明代号全是 `lemonadep`——**这条冲突是那台机器上唯一不是属性的痕迹**。App 侧的 `DevicePosture` 早已把它按 REVIEW 展示，服务端却一分不扣，同一件事在本机提示与服务端账本上给出两个结论。这种「两个面各自自洽、中间没人对账」正是 I 类缺陷的形状。
-3. **它的上限由 R11 和权重决定，不由想象力决定**：15 分在声明轴上、权重 40，总分只掉 6 分（100 → 94）。因为 R11 规定「有扣分就不许戴 A」，一条路径冲突会让一台干净设备落到 **94/B「有疑点」**；但它**绝不可能独自把设备推进 C/D**——而误报率的分母正是 C/D（`baseline_devices.expected_band` 只允许 A/B）。刷 GSI、跨机型移植的诚实手机也会落 B，这是愿意付的价：它确实不是这台机器原厂该有的系统镜像。要让它有能力改判，前提是第二个 OEM 的诚实样本。
+2. **它有真实样本，而两个面此前在说不同的结论**：普查见下面那张表——63 份该行 AVAILABLE 里恰好 1 份（NE2213 伪装机 `f99d9b6c`）写着 `conflict:rro:lemonadep!=product_dir:ym`，而它三个声明代号全是 `lemonadep`。**这条冲突是那台机器上唯一不是属性的痕迹**。App 侧的 `DevicePosture` 早已把它按 REVIEW 展示，服务端却一分不扣，同一件事在本机提示与服务端账本上给出两个结论。这种「两个面各自自洽、中间没人对账」正是 I 类缺陷的形状。
+3. **它的幅度由 R11 和权重决定，不由想象力决定**：15 分在声明轴上、权重 40，**它对总分的贡献恰好 6 分**（`TestOverlayPathConflictCostsSixPointsOfTotal` 钉住这个数字）。因为 R11 规定「有扣分就不许戴 A」，一条路径冲突会让一台**其余干净**的设备从 100/A 落到 **94/B「有疑点」**。
 
-**`unknown` / `denied` 不计价**：前者是「目录可读但没有 AOSP 命名的文件」，后者是「列举被拒」，都不是「与另一条路径矛盾」。把它们当矛盾就是 P1（把读不到当可疑）的翻版——实测 62 份无冲突报告里，绝大多数路径值正是 `unknown`。
+**「推不推得过 C/D 边界」要说准**（2026-12-08 修正，上一版这句话是错的）：那 6 分是**叠加**的。一台其余干净设备被它压到 94（B），到不了 C/D；但一台**本来就因为别的通道扣到 72/B** 的设备，叠上它会落 66/C —— `TestOverlayPathConflictCanTipAnAlreadyDeductedDevice` 就是用这台 fixture 钉的现场（B→C，恰好 6 分）。所以正确的说法是：**这条通道单独不足以把干净设备推出 A/B，但它可以是压垮一台已有多项扣分设备的最后 6 分。** 把它说成「绝不会到 C/D」会让人以为它没有叠加风险——那是误导。
+
+**普查（2026-12-08，75 份活跃报告，可复跑）**：
+
+| 该行的形状 | 份数 | 含义 |
+| --- | --- | --- |
+| ≥2 条可读路径，彼此一致 | 44 | 这条通道**真的核过** |
+| 只有 1 条可读路径（其余 `unknown`） | 18 | 没有可比对的对象，**什么都没证明** |
+| 2 条可读路径互相矛盾（`conflict:`） | 1 | 计 15 分（伪装机 `f99d9b6c`） |
+| 该行 UNAVAILABLE / RESTRICTED | 12 | 通道没读到 |
+
+```sql
+-- 只数「路径」本身，先剥掉 conflict 行——否则 conflict 行里的两个通道名会被重复计数
+-- （上一版就是这么错的：把 1 份算成 4 条路径，并把「多数是 unknown」写进了文档）。
+with oe as (
+  select r.id, (select p->>'value' from jsonb_array_elements(r.body->'parameters') p
+                where p->>'group'='environment' and p->>'key'='overlayEvidence') as value
+  from reports r where r.trashed_at is null),
+plain as (
+  select id, (select string_agg(c, ' / ') from unnest(string_to_array(coalesce(value,''), ' / ')) c
+              where c not like 'conflict:%') as body from oe)
+select (select count(*) from regexp_matches(body, '(?:rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir):([a-z0-9_,]+)', 'g') m
+          where m[1] not in ('unknown','denied')) as readable_paths,
+       (select count(distinct m[1]) from regexp_matches(body, '(?:rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir):([a-z0-9_,]+)', 'g') m
+          where m[1] not in ('unknown','denied')) as distinct_values,
+       count(*) from plain group by 1,2 order by 3 desc;
+```
+
+**`unknown` / `denied` 不计价**：前者是「目录可读但没有 AOSP 命名的文件」，后者是「列举被拒」，都不是「与另一条路径矛盾」。把它们当矛盾就是 P1（把读不到当可疑）的翻版。注意这里**不是**说大多数报告都是 `unknown`——恰恰相反，44 份有三条以上可读路径，只有 18 份只读到一条。这条规则只对 `conflict:` 行收费，与可读路径的多少无关。
+
+**「没核成」现在会留下缺口，而不再沉默**（2026-12-08 新增两条原因码）：
+
+| 原因码 | 触发 | 含义 |
+| --- | --- | --- |
+| `OVERLAY_PATHS_UNCORROBORATED` | 该行 AVAILABLE，但可读路径 < 2 | 没有第二条路径可比，`conflict:` 的不存在**不构成一致** |
+| `OVERLAY_EVIDENCE_TRUNCATED` | 该行长度 ≥ `overlayEvidenceMaxLen`（200） | `conflict:` 行排在最后，撞上限时最先被截掉的就是它 |
+
+这两条**不扣分**，只进「本次判断不覆盖的通道」。在此之前的账本对 30 份报告（18 + 12）一个字都没说，读者只能得出「overlay 核过了、没问题」——B 类缺陷的形状。行**不存在**时（字段集 25 之前）不发缺口：那是替历史编一次检测。
 
 这条通道**不新增计量单位**：声明轴仍然是 3 个（`TestScoreDeclarationAxisHasExactlyThreeUnits`）。分母是「这台机器上能问几个问题」，不是「我们有几个检测手段」；代号对与路径冲突回答的是同一个问题——「镜像里的 overlay 证据自洽吗」。代号对读不到、路径冲突命中时，这一格算**有结论**，不再列进「本次判断不覆盖的通道」，不可比的那一侧改写进扣分明细。
 

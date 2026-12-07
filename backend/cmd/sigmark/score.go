@@ -451,6 +451,22 @@ func (g scoreGate) environmentUnknown() bool {
 	return g.enabled && g.fieldSet < minFieldSetForEnvironment && !g.verdictWithheld()
 }
 
+// environmentGateKeys 只点出**在这个字段集里真的不存在**的通道。
+//
+// 曾经这里是无条件的 `overlayEvidence + bootQemu`。问题在于 overlayEvidence 自字段集 25
+// 起就有：一份 fs=25 的报告会同时收到两条互相矛盾的缺口——
+//   - 声明轴：「overlay 证据只有一条可读路径」（这条通道真的读了，只是没法比对）；
+//   - 行为轴：「环境通道不存在：environment.overlayEvidence」（其实存在）。
+// 读者看到同一字段两句话，只能怀疑其中一条在撒谎。闸门的职责是点出**缺席**的通道，
+// 不是复述一组写死的名字。bootQemu 自 26 起才有，所以 fs=24 时两个都缺席、fs=25 时只剩它。
+func environmentGateKeys(gate scoreGate) []string {
+	keys := []string{}
+	if gate.fieldSet < 25 {
+		keys = append(keys, "environment.overlayEvidence")
+	}
+	return append(keys, "system.bootQemu")
+}
+
 // scoreGateOf 取轴函数收到的可选闸门。轴函数用可变参数，是因为它们既被报告入口
 // （带着字段集）调用，也被只测一条轴的单元测试调用（没有字段集）；后者要测的是这条
 // 轴本身，不是闸门。
@@ -2027,7 +2043,8 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// 手段」。分母从 3 变 4 会让一台三个问题都回答了的设备覆盖率掉到 0.75，契约
 	// （TestScoreDeclarationAxisHasExactlyThreeUnits）与所有历史报告的覆盖率都会跟着动，
 	// 而这第二条通道回答的仍然是同一个问题——「镜像里的 overlay 证据自洽吗」。
-	pathConflict := overlayPathConflictOf(parameters)
+	overlayReading := overlayEvidenceReadingOf(parameters)
+	pathConflict := overlayReading.Conflict
 	total++
 	switch overlayState {
 	case "hit":
@@ -2055,6 +2072,12 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, scoreDeduction{Code: "OVERLAY_PATH_CONFLICT",
 			Label: overlayLabelName, Axis: axis.Code, Points: overlayPathConflictPoints,
 			Keys: pathConflict.Keys, Detail: detail})
+	}
+	// 「没核成」的三种形状各说一句：只有一条可读路径、行本身没读到、证据串被截断。
+	// 不扣分——它们的意义是让沉默现形，而不是给设备加罪。2026-12-08 普查：75 份活跃报告里
+	// 18 份只有一条可读路径、12 份该行 UNAVAILABLE，此前账本一个字都没说。
+	if gap := overlayReading.gap(); gap != nil {
+		undetermined = append(undetermined, *gap)
 	}
 
 	// virtual_build_markers belongs to the behavior axis and is deducted there, so the
@@ -2595,7 +2618,7 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter, gates ...scoreG
 	// 有两处独立问题要处理。
 	if gate.environmentUnknown() {
 		undetermined = append(undetermined, scoreUndetermined{Axis: axisBehavior,
-			Keys:   []string{"environment.overlayEvidence", "system.bootQemu"},
+			Keys:   environmentGateKeys(gate),
 			Reason: scoreUndecidedFieldSetNoEnvironment})
 	} else {
 		undetermined = append(undetermined, qemuBootFlagGaps(parameters)...)

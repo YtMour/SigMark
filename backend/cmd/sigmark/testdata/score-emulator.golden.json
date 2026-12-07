@@ -130,6 +130,13 @@
     {
       "axis": "declaration",
       "keys": [
+        "environment.overlayEvidence"
+      ],
+      "reason": "UNAVAILABLE"
+    },
+    {
+      "axis": "declaration",
+      "keys": [
         "system.hardwareSku",
         "system.sku"
       ],

@@ -1,8 +1,9 @@
-package main
+﻿package main
 
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // overlayEvidenceParameter 是字段集 25 起才有的那条通道：它记录每条 overlay 路径读到了
@@ -34,10 +35,11 @@ const overlayLabelName = "hardware_declaration_conflict"
 //     的 SoC 上，hardware 标签会停在 `insufficient`、一分不扣——那时这条通道是唯一还能
 //     说话的东西，哪怕它只说 6 分。
 //
-// 2026-12-07 实测（63 份带该字段的归档报告）：62 份只有一种可读路径值且没有 conflict 行，
-// 恰好 1 份（NE2213 伪装机 f99d9b6c）写着 `conflict:rro:lemonadep!=product_dir:ym`。
-// 也就是说这条规则在现有语料上不产生任何额外扣分，而它抓住的正是那台机器身上唯一
-// **不是属性**的痕迹。
+// 2026-12-08 实测（75 份活跃报告，逐条 SQL 普查，查询见 docs/SECURITY-SCORE.md §2.3）：
+// 63 份该行 AVAILABLE，其中 44 份有两条以上可读路径且彼此一致、18 份只有一条可读路径、
+// 恰好 1 份（NE2213 伪装机 f99d9b6c）写着 `conflict:rro:lemonadep!=product_dir:ym`；
+// 另 12 份该行 UNAVAILABLE。也就是说这条规则在现有语料上只改判那 1 份，而它抓住的正是
+// 那台机器身上唯一**不是属性**的痕迹。
 const overlayPathConflictPoints = declarationOverlayPoints
 
 // overlayConflictRow 把一条 conflict 行拆成两侧的通道名与值。
@@ -127,30 +129,94 @@ func overlayPathConflictIn(value string) overlayPathConflict {
 	return out
 }
 
-// overlayPathConflictOf 从参数表里取这条通道。
+// 两个缺口原因码。它们回答的是「这条通道到底核过没有」，而不是「设备可不可疑」。
 //
-// 与代号通道不同，它不经过 hardware 标签的证据行：那条标签的证据表是固定清单
-// （hardwareKeys），把 overlayEvidence 塞进去会给字段集 24 及以前的每一份历史报告
-// 凭空多出一条 NOT_ARCHIVED 证据行，等于替过去补一次它们没做过的检测。
+// 为什么要单列，而不是让它沉默：2026-12-08 普查 75 份活跃报告，**30 份**属于这两类
+// （18 份只有一条可读路径，12 份该行 UNAVAILABLE）。这些报告在账本上此前一个字都没有，
+// 读者只能得出「overlay 路径核过了、没问题」——而事实是**没有可比对的对象，什么都没证明**。
+// 这正是 B 类缺陷的形状（沉默被读成干净）。
+const (
+	// 只有一条路径回答了。没有第二条就没有比较，`conflict:` 的不存在不构成「一致」。
+	overlayPathsUncorroborated = "OVERLAY_PATHS_UNCORROBORATED"
+	// 证据串撞到长度上限。`conflict:` 行排在最后，最先被截掉的就是它。
+	overlayEvidenceTruncated = "OVERLAY_EVIDENCE_TRUNCATED"
+)
+
+// overlayEvidenceReading 是这条通道的「读到了什么」——判定与缺口都从它派生。
+type overlayEvidenceReading struct {
+	Present       bool   // 报告里有这一行（字段集 25 之前没有）
+	Status        string // 行的状态：AVAILABLE / RESTRICTED / UNAVAILABLE / ERROR
+	Value         string
+	ReadablePaths int    // 可读（非 unknown / denied）的路径条数
+	Truncated     bool   // 是否撞到长度上限，冲突行可能已被截掉
+	Conflict      overlayPathConflict
+}
+
+// overlayEvidenceReadingOf 解析参数表里的这一行。
 //
 // 遍历全部同名行再决定，而不是命中第一条就返回：参数表是 map 顺序，同一份报告里若真
 // 出现两条同名行（合成 fixture 会这样造），「先碰到哪条」就成了掷骰子。
-func overlayPathConflictOf(parameters []Parameter) overlayPathConflict {
-	value, found := "", false
+func overlayEvidenceReadingOf(parameters []Parameter) overlayEvidenceReading {
+	reading := overlayEvidenceReading{}
 	for _, parameter := range parameters {
 		if parameter.Group+"."+parameter.Key != overlayEvidenceParameter {
 			continue
 		}
+		reading.Present = true
+		reading.Status = parameter.Status
 		if parameter.Status != "AVAILABLE" || parameter.Value == nil {
 			continue
 		}
-		value, found = *parameter.Value, true
+		reading.Value = *parameter.Value
 		break
 	}
-	if !found {
-		return overlayPathConflict{}
+	if reading.Value == "" {
+		return reading
 	}
-	return overlayPathConflictIn(value)
+	reading.Truncated = utf8.RuneCountInString(reading.Value) >= overlayEvidenceMaxLen
+	for _, row := range strings.Split(reading.Value, " / ") {
+		if strings.HasPrefix(row, "conflict:") {
+			continue
+		}
+		_, payload, ok := strings.Cut(row, ":")
+		if !ok || payload == "unknown" || payload == "denied" {
+			// `unknown` 是「目录可读但没有 AOSP 命名的文件」，`denied` 是「列举被拒」。
+			// 两者都不是「一条路径回答了」。
+			continue
+		}
+		reading.ReadablePaths++
+	}
+	reading.Conflict = overlayPathConflictIn(reading.Value)
+	return reading
+}
+
+// gap 把「没核成」的三种形状翻译成缺口。都不扣分，只让沉默现形。
+//
+// 三种形状的优先级是「解释力强的先说」：
+//  1. 截断 —— 连证据都不完整，先别谈几条路径；
+//  2. 行本身没读到 —— 字段四态，用行自己的状态做原因；
+//  3. 只有一条可读路径 —— 读到了，但没有第二条可比。
+//
+// 行**不存在**时不发缺口：那是字段集 25 之前的报告，这条通道当时根本不存在，
+// 给它记一笔「没读到」等于替历史编一次检测（与 declarationTimeline 的判据同一条）。
+func (reading overlayEvidenceReading) gap() *scoreUndetermined {
+	if !reading.Present {
+		return nil
+	}
+	keys := []string{overlayEvidenceParameter}
+	switch {
+	case reading.Truncated:
+		return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: overlayEvidenceTruncated}
+	case reading.Status != "AVAILABLE":
+		reason := reading.Status
+		if reason == "" {
+			reason = scoreReasonNotArchived
+		}
+		return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: reason}
+	case reading.ReadablePaths < 2:
+		return &scoreUndetermined{Axis: axisDeclaration, Keys: keys, Reason: overlayPathsUncorroborated}
+	}
+	return nil
 }
 
 // 编译期自检用不到的正则锚点：确保本文件依赖的协议正则真的存在且形状未变。

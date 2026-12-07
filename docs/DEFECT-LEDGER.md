@@ -5,7 +5,7 @@
 > 每一行都要能回答三个问题：**改在哪里、凭什么说它改好了、什么才算真的改完**。
 > 拿不出第二、第三项的，不许标「已修」。
 
-最后更新：2026-12-07 深夜｜APK 1.28.1 (72)｜线上 75 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动）｜未修 = 0
+最后更新：2026-12-08 凌晨｜APK 1.28.1 (72)｜线上 75 份报告**离线重放**通过（新增 I6 改判 1 份的分值，band 未动；新增两条 overlay 缺口原因码，不改分数）｜未修 = 0
 
 ---
 
@@ -62,6 +62,7 @@
 | B3 | `unregistered_soc` 无缺口 | 已修·有守卫 | `TestRedteamUnregisteredSocNamesTheChannelsItSkipped`（已加「必须真的变成缺口」断言） |
 | B4 | 缺口 `reason` 可能是 `AVAILABLE`（「缺口的原因是：读到了」） | 已修·有守卫 | `TestUndeterminedReasonVocabularyIsClosedAndDistinct` |
 | B5 | 内核身份通道「探针全失败」与「读不懂」共用一个原因 | **已修·有守卫** | TestKernelProvenanceProbeFailedVersusUnparseable |
+| B6 | overlay 路径通道在三种「没核成」的形状下**一个字都不说**：只有一条可读路径、该行没读到、证据串被截断 | **已修·有守卫** | `TestOverlayEvidenceGapNamesAnUncorroboratedChannel` / `…NamesTruncatedEvidence` / `…UsesTheFieldState`，反向由 `…IsSilentWhenPathsAgree` 与 `…IsSilentWhenTheRowNeverExisted` 钉住 |
 
 **B4 根因值得单独记**：`scoreReasonRank` 的档位表里没有 `AVAILABLE`，查出来是 0，与空串同档，而判据是 `>=`，于是 `AVAILABLE` 覆盖了空串。修法是在这个函数里把 `AVAILABLE` 归一成空 —— **一处修，三个调用方同时受益**，而不是在三处各补一句。
 
@@ -600,3 +601,42 @@ ls: /sys/module: Permission denied                  ← SELinux 拒绝 untrusted
 
 修复方式：`(?:_user)?` 让新旧命名都接受，codename 组改成非贪婪 `{2,32}?`
 以免把 `_user` 吞进 codename。老命名有独立断言（`corot` 用例）保证不回归。
+
+---
+
+### P 类追加（2026-12-08 第三轮）：P4 我自己在上一轮写错的普查与上界
+
+> 这一节记的是**文档与注释层面的错误**，但它比代码错误更值得记：它让「这条通道有多危险」
+> 这个结论错了两次，而两次都写进了文档和测试注释。
+
+| # | 实例 | 状态 | 守卫 |
+| --- | --- | --- | --- |
+| P4a | 普查把 `conflict:` 行里的通道名也数成「路径」，于是 1 份冲突报告被算成「4 条可读路径」，并据此写下「62 份里绝大多数路径值正是 `unknown`」 | 已修·有守卫 | 普查 SQL 先剥 `conflict:` 行（[SECURITY-SCORE.md](SECURITY-SCORE.md) §2.3 收录了可复跑的那一条） |
+| P4b | 注释与文档写「这条通道**绝不可能**把设备推进 C/D」 | 已修·有守卫 | `TestOverlayPathConflictCanTipAnAlreadyDeductedDevice`（B→C，恰好 6 分） |
+| P4c | 上一轮把「30 份报告没法核」说成「此前账本一个字都没说」——话对，但没给出**可复跑的查询**，读者只能信我 | 已修·有守卫 | `TestOverlayEvidenceGapNamesAnUncorroboratedChannel` + `score_replay_offline_test.go` 的输出里带 `gaps` |
+| P4d | 环境闸门的缺口无条件是 `overlayEvidence + bootQemu` 两个键，而 `overlayEvidence` 自字段集 25 起就存在 → 一份 fs=25 的报告被两个轴分别说成「读了但没法比对」和「这条通道不存在」 | 已修·有守卫 | `TestFieldSetGateJudgesNeitherDirectionOfTheEnvironmentBelow26`（fs=25 断言点名里**不含** overlayEvidence，fs=24 含） |
+
+#### P4a 的现场
+
+```sql
+-- 错的写法：conflict:rro:lemonadep!=product_dir:ym 会被这条正则数出两个通道名
+select count(*) from regexp_matches(value, '(?:rro|idmap|vendor_dir|...):([a-z0-9_,]+)', 'g')
+```
+
+一份只有「1 条可读路径 + 1 条冲突行」的报告因此显示成 `readable_paths=4`。结论被带偏成
+「语料里路径值大量是 unknown」——而真相相反：**44 份有三条以上可读路径**，只有 18 份只读到一条。
+错误的普查数字一旦写进文档，下一次判断就会拿它当依据。
+
+#### P4b 的现场
+
+上一版注释原文：「它**绝不可能**独自把设备推进 C/D——而误报率的分母正是 C/D。」
+这句话对**其余干净**的设备成立，对一台已经因为别的通道扣到 72/B 的设备**不成立**：
+那 6 分是叠加的，72 − 6 = 66 → C。修法不是改代码，而是**改结论的措辞**，并补一条钉住
+叠加效应的测试（它就是那份 fixture）。教训：**「单独不可能」与「叠加后不可能」是两个命题**，
+写前者时用后者的口气，等于给了读者一个假保证。
+
+#### P4c 的现场
+
+「30 份报告此前完全沉默」这句话本身是对的（缺口确实是本轮才有的），但它此前只写在注释里，
+而注释不是证据。现在它有两个可复跑的出口：一条断言（`TestOverlayEvidenceGapNamesAnUncorroboratedChannel`）
+和一条带 `gaps` 字段的离线重放输出（`replay-gaps.json` 里 `uncorroborated=18 / unavailable=12`）。

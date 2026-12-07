@@ -28,7 +28,21 @@ Go 的常量与 Kotlin 的常量在编译期互不可见。而这个仓库已经
 | `kernelProvenance` | `kernelProvenanceMaxLen` | `lanKernelProvenanceLimit` | **1024** | 内核伪文件身份，8 段 |
 | `selinuxVendorEvidence` | `selinuxVendorMaxLen` | （通用 512） | **512** | 策略厂商指纹，12 个 token |
 | `fileIntegrity` | `fileIntegrityMaxLen` | `lanFileIntegrityLimit` | **4096** | 文件长度交叉校验，两段式 |
+| `overlayEvidence` | `overlayEvidenceMaxLen` | `overlayEvidenceMaxChars` | **200** | overlay 多路径证据串（字段集 25） |
 | 其它全部 | `textValid(..., 512)` | 通用 512 | **512** | — |
+
+**`overlayEvidence` 这一行与其它行不同：判定链**依赖**这个数字。** 它不只是校验上限，还是
+「这串有没有被截断」的判据——证据串按固定顺序拼、`conflict:` 行排在最后，一旦撞上上限，
+最先被截掉的正是那条冲突记录。所以：
+
+- 只在 Go 侧改这个数（例如放宽到 280）而 App 侧仍按 200 截断 → 判定链会把一条**完整的**
+  240 字符串错判成「可能被截断」，发一条假缺口（不扣分，但误导）。
+- 只在 App 侧改大（280）而 Go 仍 200 → 超长报告被 400 拒收（响亮，可诊断；这是不变量
+  「Android ≤ Go」允许的方向，但仍应同步）。
+
+守卫：`TestOverlayEvidenceLimitMatchesTheTruncationCheck`（Go 侧：常量 = 200、恰好 200 接受、
+201 拒绝）。App 侧的 `overlayEvidenceMaxChars` 是 `SecurityProbes.kt` 的文件私有常量，目前
+**没有**跨语言断言——这是本表里唯一一条只有单侧守卫的配对，写在这里是为了不假装它已钉住。
 
 ## 不变量
 

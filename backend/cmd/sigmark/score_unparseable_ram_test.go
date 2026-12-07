@@ -568,6 +568,13 @@ func undeterminedBookkeepingReasons() []string {
 
 		// 字段带了、但一个探针都没拿到。与 unparseable 分开：重采对这条有用。
 		scoreReasonProbeFailed,
+
+		// overlay 路径通道的两条「没核成」。它们与上面那些的区别在于：**问题不在设备，
+		// 也不在登记表，而在这一条证据本身不够**——只有一条路径回答，或者证据串被截断。
+		// 2026-12-08 之前这两种形状在账本上完全沉默，读者只能得出「核过了、没问题」，
+		// 而普查 75 份活跃报告里有 30 份属于这两类（18 只有一条可读路径 + 12 该行 UNAVAILABLE）。
+		overlayPathsUncorroborated,
+		overlayEvidenceTruncated,
 	}
 }
 
@@ -641,6 +648,19 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		// UNMAPPED_SDK_LEVEL：initialSdk 读到了，但不在映射表里。
 		// 取一个绝不可能出现在映射表里的等级，模拟「以后的新 SDK 我们先不认识」。
 		{values: map[string]string{"system.initialSdk": "99"}},
+		// OVERLAY_PATHS_UNCORROBORATED：overlay 证据串里只有一条路径回答了。
+		// 形状取自归档报告（伪装机早期采集）：rro 命中，两个目录都是 unknown。
+		{values: map[string]string{
+			"system.device":                     "lemonadep",
+			"environment.overlayDeviceCodename": "lemonadep",
+			"environment.overlayEvidence":       "rro:lemonadep / vendor_dir:unknown / product_dir:unknown",
+		}},
+		// OVERLAY_EVIDENCE_TRUNCATED：证据串正好撞到长度上限。
+		// 用重复段拼到 200 字符——`conflict:` 行排在最后，最先被截掉的就是它，
+		// 所以「串满了」本身就是「冲突可能已经丢了」的信号。
+		{values: map[string]string{
+			"environment.overlayEvidence": strings.Repeat("rro:oriole / ", 20)[:overlayEvidenceMaxLen],
+		}},
 	}
 	for _, probe := range probes {
 		for _, gap := range scoreDevice(probe.values, probe.statuses).Undetermined {

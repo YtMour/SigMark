@@ -310,7 +310,7 @@ GET /api/admin/adversary/accuracy
 | --- | --- | --- |
 | 1 诚实基准集 | **已交付** | `baseline_devices` + `GET /api/admin/baseline/accuracy` + 前端面板；已入库 1 台原版 Pixel 6（band **A/100**）；端点如实报「样本少于 3 台，不构成误报率」 |
 | 2 盲测集准确率 | **已交付** | `report_truth` + `GET /api/admin/adversary/accuracy`；已标注 2 份，线上读数 n=2、抓到 1、误报 0、没结论 0；说明如实写「样本少于 10 份，不是准确率估计」；前端混淆矩阵面板已随镜像发布（2026-12-07 核对线上 bundle 里确有该面板） |
-| 3 ROM 产物绑定 | **只差一份真实 ROM 哈希** | 代码全就位（gradle 注入 / 投影 / 白名单 / 服务端聚合）。2026-12-07 深夜补做两项不依赖真机的验证：**非法值守卫**——传 `abc123` 构建，在 `app/build.gradle.kts:22` 直接失败并打印原因；**注入落地**——传一个 64 位值，`BuildConfig.ROM_ARTIFACT_SHA256` 逐字等于注入值（验证后已还原为空串，没有产出、更没有发布任何带合成哈希的 APK）。一键命令 `backend/scripts/rom-artifact-release.ps1` 已就位：构建 → 核对 BuildConfig → 发布 → 核对 `version / versionCode / sha256` 三项。线上 16 份 `romArtifactSha256` 仍全部 `OPTIONAL_UNSET`：**没有真实哈希就不编造** |
+| 3 ROM 产物绑定 | **只差一份真实 ROM 哈希** | 代码全就位（gradle 注入 / 投影 / 白名单 / 服务端聚合）。2026-12-07 深夜补做两项不依赖真机的验证：**非法值守卫**——传 `abc123` 构建，在 `app/build.gradle.kts:22` 直接失败并打印原因；**注入落地**——传一个 64 位值，`BuildConfig.ROM_ARTIFACT_SHA256` 逐字等于注入值（验证后已还原为空串，没有产出、更没有发布任何带合成哈希的 APK）。一键命令 `backend/scripts/rom-artifact-release.ps1` 已就位：构建 → 核对 BuildConfig → 发布 → 核对 `version / versionCode / sha256` 三项。线上 **20 份**报告带 `romArtifactSha256` 行，**全部 `OPTIONAL_UNSET`**（`GET /api/admin/rom-artifacts` 读数：`reportsTotal=20 / reportsWithArtifact=0`）：**没有真实哈希就不编造** |
 
 ### 诚实基准第一次跑就抓出三条误报（P 类，见缺陷总账）
 
@@ -336,4 +336,18 @@ python -B scripts/compare_reports.py --label-a 原版 --label-b 伪装 5a03dfbc-
 - **准确率不等于准确**：n=2，两个样本都是我们自己挑的，不是随机抽样。
 - **n=1 校准不是统计**：90 天时间线容差只保证不误报已知那一台。
 - **overlay 路径冲突只在一个 OEM 上验证过**：唯一的诚实样本是 Pixel 6（三条路径全一致）。GSI 或跨机型移植会让**诚实**手机也冲突，那时它会落 94/B「有疑点」——这是愿意付的价，但必须说清。
+- **它有叠加风险**：6 分单独推不出一台干净设备，但能压垮一台本来就扣到 72/B 的设备（B→C）。别把它当成「不会造成误报」的通道。
+- **30 份报告的 overlay 证据没法核**：18 份只读到一条路径、12 份该行 UNAVAILABLE。现在它们各有一条缺口（不扣分），但**缺口不是证据**——要真的核过，得等一台能同时读到两条以上路径的设备。
 - **对抗条件下没测过**：红方知道我们的检测手段时会怎样，这两台机答不了。
+
+### 真机侧现状（2026-12-08 凌晨实测，不是推测）
+
+| 项 | 实测 |
+| --- | --- |
+| 连接的设备 | 两台 Pixel 6（`<serial-stock>`、`<serial-custom>`），都 `device` 状态 |
+| 原版机 `<serial-stock>` | `AP2A.240905.003.F1`、patch 2024-09-05、SKU `GB7N6`、`com.sigmark.app` 1.28.1 (72) |
+| 伪装测试机 `<serial-custom>` | `AP2A.240905.003`、patch **2026-07-05**、SKU `GR1YH`（属性层被改写为 NE2213） |
+| 两台机上的 APK | **都不带 LAN origin**：`am instrument -e lanUpload live` 直接抛 `This build has no LAN origin; rebuild with -PSIGMARK_LAN_URL` |
+| 因此本轮能做的 | 只读采集与静态对照；**不能**产出新报告，所以「真机新数据」这一项没有新数据可引 |
+
+这台伪装机正是归档里 `f99d9b6c` 那台的宿主（同一台 `<serial-custom>`，`OP-` 系 SKU 与 patch 2026-07-05 都对得上）。也就是说：**本轮所有关于「伪装机」的结论都来自那一份 2026-12-07 13:26 的归档报告**，不是新采集。要拿到新数据，先按 [INSTALL-ORDER.md](INSTALL-ORDER.md) 发一版带 `-PSIGMARK_LAN_URL` 的 APK。

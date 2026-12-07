@@ -201,14 +201,29 @@ func TestFieldSetGateJudgesNeitherDirectionOfTheEnvironmentBelow26(t *testing.T)
 			t.Fatalf("fs=%d: undetermined 里没有 field_set_no_environment 缺口：%+v",
 				fieldSet, score.Undetermined)
 		}
+		// 环境维度要以一条缺口的形式出现在行为轴上，并**只指名这个字段集里真的缺席的通道**。
+		//
+		// 2026-12-08 修正：这条断言原先无条件要求两个键都在。但 `environment.overlayEvidence`
+		// 自字段集 25 起就存在——fs=25 的报告会因此同时收到两条互相矛盾的缺口：
+		// 声明轴说「overlay 证据只有一条可读路径」（真的读了），行为轴说「这条通道不存在」。
+		// 闸门该点出的是缺席者，不是复述一组写死的名字。
+		wantKeys := []string{"system.bootQemu"}
+		if fieldSet < 25 {
+			wantKeys = append(wantKeys, "environment.overlayEvidence")
+		}
 		if gap.Axis != axisBehavior {
 			t.Errorf("fs=%d: 环境缺口挂在 %q 轴上，want %q", fieldSet, gap.Axis, axisBehavior)
 		}
 		joined := strings.Join(gap.Keys, ",")
-		for _, key := range []string{"environment.overlayEvidence", "system.bootQemu"} {
+		for _, key := range wantKeys {
 			if !strings.Contains(joined, key) {
 				t.Errorf("fs=%d: 环境缺口没有指名 %s（keys=%v）", fieldSet, key, gap.Keys)
 			}
+		}
+		if fieldSet >= 25 && strings.Contains(joined, "environment.overlayEvidence") {
+			t.Errorf("fs=%d: 环境缺口指名了 environment.overlayEvidence，但这条通道自字段集 25 "+
+				"起就存在，声明轴会另外给出它自己的结论——两句话不能互相矛盾（keys=%v）",
+				fieldSet, gap.Keys)
 		}
 	}
 

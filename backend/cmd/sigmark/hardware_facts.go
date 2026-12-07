@@ -186,6 +186,15 @@ var gibPattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?) GiB$`)
 // different fixes, so they must not share a reason code.
 const unparseableBasisPrefix = "unparseable:"
 
+// implausibleValuePrefix 是第三种形状：**单位读懂了，但数值不可能是它声称的那个量**。
+//
+// 例：`memory.totalRam = 0.10 GiB`。`gibValue` 能解析它，可它不可能是 RAM 容量；
+// 旧实现直接把它从离散度比较里丢掉，于是「四份内存读数全被改成 0.1」与「一切正常」
+// 在报告上一模一样（无通道、无缺口、低覆盖率也没有）。
+//
+// 它与 unparseable 分开，因为修法不同：unparseable 要补解析器，这个要查采集端的单位。
+const implausibleValuePrefix = "implausible_value:"
+
 // cpuFreqBlockPattern is one cluster block as the collector emits it: four ascending low
 // frequencies, "..", then the cluster peak. Parsed strictly — a value that does not match is
 // not compared at all, because a half-understood ladder would produce a confident mismatch.
@@ -604,6 +613,7 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	ramKeys := []string{"memory.totalRam", "memory.physicalRam", "memory.kernelMemTotal"}
 	var ram []float64
 	var ramUnparseable []string
+	var ramImplausible []string
 	for _, key := range ramKeys {
 		value, ok := gibValue(read(key))
 		if ok {
@@ -613,6 +623,9 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 			// exists to remove — just pointed the other way.
 			if value > 0.5 {
 				ram = append(ram, value)
+			} else {
+				// 解析成功但数值不可能：不参与离散度比较，也**不许**静默。
+				ramImplausible = append(ramImplausible, key)
 			}
 			continue
 		}
@@ -648,6 +661,9 @@ func hardwareFactsLabel(lookup func(string) profileEvidence) profileLabel {
 	// and the prefix keeps it out of PROFILE_UNSET, which means something else entirely.
 	for _, key := range ramUnparseable {
 		channels = append(channels, channel{unset: true, basis: unparseableBasisPrefix + key})
+	}
+	for _, key := range ramImplausible {
+		channels = append(channels, channel{unset: true, basis: implausibleValuePrefix + key})
 	}
 
 	declaredID, profile, known := declaredSoc(read)

@@ -578,6 +578,7 @@ func undeterminedBookkeepingReasons() []string {
 
 		// 型号 ↔ 代号 对不上。只报缺口、不扣分：判它要一张覆盖不全的表。
 		scoreReasonModelCodenameMismatch,
+		scoreReasonImplausibleRam,
 	}
 }
 
@@ -661,9 +662,11 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		// MODEL_CODENAME_MISMATCH：型号与代号对不上（自定义 ROM 的真实形状：
 		// 报 NE2213 却抄了 lemonadep）。只报缺口、不扣分。
 		{values: map[string]string{
-			"system.model": "NE2213",
+			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// IMPLAUSIBLE_RAM_VALUE：单位读懂了、数值不可能是 RAM（0.10 GiB）。
+		{values: map[string]string{"memory.totalRam": "0.10 GiB"}},
 		// OVERLAY_EVIDENCE_TRUNCATED：证据串正好撞到长度上限。
 		// 用重复段拼到 200 字符——`conflict:` 行排在最后，最先被截掉的就是它，
 		// 所以「串满了」本身就是「冲突可能已经丢了」的信号。

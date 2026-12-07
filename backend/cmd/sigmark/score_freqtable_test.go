@@ -407,18 +407,36 @@ func TestScoreFreqTableRestrictedIsAGap(t *testing.T) {
 // Reports from before field set 28 never asked the question, so the rule must be silent rather
 // than treat an absent row as an empty one. This is the difference between "old report" and
 // "device refused", and collapsing them would backfill findings onto the whole archive.
-func TestScoreFreqTableIsSilentOnOldReports(t *testing.T) {
-	for _, statuses := range []map[string]string{
-		nil,                                 // the row was never collected
-		{"cpu.cpufreqTable": "UNAVAILABLE"}, // the kernel exposes no table
-	} {
-		score := freqScore(map[string]string{"system.socModel": "gs101"}, statuses)
-		if got := freqDeductions(t, score); len(got) != 0 {
-			t.Errorf("%v: deductions = %+v, want none", statuses, got)
-		}
-		if got := freqGaps(t, score); len(got) != 0 {
-			t.Errorf("%v: gaps = %+v, want none: a report that predates the row must be silent", statuses, got)
-		}
+// 2026-12-08：这条测试原来把两种形状并在一起——「这一行根本没采」（字段集更旧）和
+// 「问了、没读到」（UNAVAILABLE）。前者的正确行为是沉默，后者是**必须说出来**：
+// 语料里 17 份报告的 cpu.cpufreqTable 就是 UNAVAILABLE，而报告上一个字都没有，
+// 读者会以为「这台机器压根没有这条通道」。
+//
+// 同一条纪律在 RESTRICTED 上早就遵守了（scoreFreqTable 的 case "RESTRICTED" 出缺口），
+// 在 UNAVAILABLE 上却漏了——一个 switch 的 default 把两件事并成了一件。这条测试现在分开钉。
+func TestScoreFreqTableIsSilentOnlyWhenTheRowWasNeverCollected(t *testing.T) {
+	// (1) 行不在档：字段集比这条通道更旧 → 沉默，不编造「我们试过」。
+	score := freqScore(map[string]string{"system.socModel": "gs101"}, nil)
+	if got := freqDeductions(t, score); len(got) != 0 {
+		t.Errorf("行不在档却扣了分：%+v", got)
+	}
+	if got := freqGaps(t, score); len(got) != 0 {
+		t.Errorf("行不在档却报了缺口：%+v（字段集更旧不是缺口）", got)
+	}
+
+	// (2) 行在档但没读到 → 一条缺口，原因就是行自己的状态，不扣分。
+	score = freqScore(map[string]string{"system.socModel": "gs101"},
+		map[string]string{"cpu.cpufreqTable": "UNAVAILABLE"})
+	if got := freqDeductions(t, score); len(got) != 0 {
+		t.Errorf("读不到不该扣分：%+v", got)
+	}
+	gaps := freqGaps(t, score)
+	if len(gaps) != 1 {
+		t.Fatalf("想要恰好一条缺口，实际 %+v —— 读不到必须说出来", gaps)
+	}
+	joined := gaps[0].Reason + ":" + strings.Join(gaps[0].Keys, ",")
+	if !strings.Contains(joined, "UNAVAILABLE") || !strings.Contains(joined, "cpu.cpufreqTable") {
+		t.Fatalf("缺口没说清楚是哪个字段、什么状态：%q", joined)
 	}
 }
 

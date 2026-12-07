@@ -165,20 +165,32 @@ func TestScoreDeclarationTimelineSameDayIsClean(t *testing.T) {
 
 // The boundary, and the reason it sits at one day rather than zero.
 //
-// `system.patch` is a calendar date with no zone; `system.buildTime` is an instant that has to
-// be reduced to a calendar date before the two can be compared. A build finished near midnight
-// UTC can legitimately land one day either side of the declared patch date, so one day of
-// inversion is indistinguishable from a timezone artefact. Two days is no longer explainable
-// that way.
-func TestScoreDeclarationTimelineOneDaySlackThenHit(t *testing.T) {
-	base := "2026-06-15T12:00:00Z"
+// 2026-12-07 重写：容差从 1 天改成 90 天，本测试钉住**新窗口的两侧**，
+// 并把这台原版 Pixel 6 的实测值作为回归样本写死。
+//
+// 原版 Pixel 6（oriole，AP2A.240905.003.F1）实测：
+//
+//	ro.build.date.utc               = 2024-08-15（编译时间）
+//	ro.build.version.security_patch = 2024-09-05（补丁级别）
+//	ro.build.id                     = AP2A.240905.003.F1  ← 240905 就是补丁日期
+//
+// 差 21 天。旧的一天空差把它判成「时间线矛盾」，扣 5 分、踢出 A 档——
+// **这是对诚实设备的误报**，诚实基准第一次跑就抓到了。
+// build id 取的是发布的补丁级别、ro.build.date 取的是编译时间，三周差是 Google 的正常节奏。
+func TestScoreDeclarationTimelineWindow(t *testing.T) {
+	base := "2024-08-15T20:56:17Z"
 	cases := []struct {
 		patch string
 		want  bool
 		why   string
 	}{
-		{"2026-06-16", false, "one day later: inside the timezone slack"},
-		{"2026-06-17", true, "two days later: no longer a timezone artefact"},
+		{"2024-08-16", false, "one day later: inside the timezone slack"},
+		// 这一条是**实测样本**：原版 Pixel 6 的真实值。它必须干净。
+		{"2024-09-05", false, "原版 Pixel 6 实测：补丁比编译时间晚 21 天，这是原厂正常节奏"},
+		{"2024-11-13", false, "90 天：仍在窗口内（<=）"},
+		{"2024-11-14", true, "91 天：超出窗口，可以要求人工确认"},
+		// 这一条是**已知伪装样本**：三星形状伪装机的真实值，晚约 23 个月。必须仍然被抓到。
+		{"2026-07-05", true, "伪装样本实测：晚约 23 个月，远在窗口外"},
 	}
 	for _, c := range cases {
 		score := timelineScore(map[string]string{
@@ -195,27 +207,31 @@ func TestScoreDeclarationTimelineOneDaySlackThenHit(t *testing.T) {
 // The comparison must reduce `system.buildTime` in UTC, not in whatever zone the process runs
 // in and not in the offset the string happens to carry.
 //
-// 2026-06-15T23:00:00-05:00 is 2026-06-16T04:00:00Z, so against a 2026-06-17 patch the real
-// gap is one day — inside the slack, no finding. An implementation that read the wall-clock
-// date (06-15) instead would see two days and report a contradiction. This assertion therefore
-// distinguishes "converted to UTC" from "kept the printed date", and it does so without
-// depending on the test machine's TZ.
+// 2026-12-07：这个断言必须**跨在 90 天窗口的两侧**才有分辨力，否则它只是在测一个
+// 永远不会触发的边界。用 2026-09-14 作分界：
+//
+//	buildTime 2026-06-15T23:00:00-05:00 = 2026-06-16T04:00:00Z
+//	按 UTC 折算：09-14 − 06-16 04:00 = 89 天 20 小时  → 窗口内，不报
+//	按印刷日期：09-14 − 06-15     = 91 天          → 窗口外，会报
+//
+// 所以「不报」这一结果只能来自 UTC 折算，用印刷日期实现的版本会在这里报出来 ——
+// 这才区分了「转成 UTC」与「保留了印刷日期」，并且不依赖测试机器的时区。
 func TestScoreDeclarationTimelineComparesInUTC(t *testing.T) {
 	score := timelineScore(map[string]string{
 		"system.buildTime": "2026-06-15T23:00:00-05:00",
-		"system.patch":     "2026-06-17",
+		"system.patch":     "2026-09-14",
 	}, nil)
 	if got := timelineDeductions(t, score); len(got) != 0 {
 		t.Fatalf("offset buildTime was not converted to UTC: %+v. The printed date is "+
-			"2026-06-15 but the instant is 2026-06-16T04:00Z, which is one day before the "+
-			"patch, i.e. inside the slack", got)
+			"2026-06-15 but the instant is 2026-06-16T04:00Z; against 2026-09-14 the UTC gap "+
+			"is 89d20h (inside the 90-day window) while the printed-date gap is 91 days", got)
 	}
 
 	// The same instant, expressed in Z, must behave identically. Two spellings of one
 	// instant cannot produce two verdicts.
 	zulu := timelineScore(map[string]string{
 		"system.buildTime": "2026-06-16T04:00:00Z",
-		"system.patch":     "2026-06-17",
+		"system.patch":     "2026-09-14",
 	}, nil)
 	if got := timelineDeductions(t, zulu); len(got) != 0 {
 		t.Fatalf("the same instant spelled in Z was priced: %+v", got)
@@ -226,10 +242,10 @@ func TestScoreDeclarationTimelineComparesInUTC(t *testing.T) {
 	for _, buildTime := range []string{"2026-06-15T23:00:00-05:00", "2026-06-16T04:00:00Z"} {
 		hit := timelineScore(map[string]string{
 			"system.buildTime": buildTime,
-			"system.patch":     "2026-06-18",
+			"system.patch":     "2026-09-15",
 		}, nil)
 		if len(timelineDeductions(t, hit)) != 1 {
-			t.Errorf("buildTime %s with patch 2026-06-18 (two days) must be priced", buildTime)
+			t.Errorf("buildTime %s with patch 2026-09-15 (just past 90 days) must be priced", buildTime)
 		}
 	}
 }

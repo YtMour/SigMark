@@ -1,4 +1,4 @@
-# 缺陷总账（Defect Ledger）
+﻿# 缺陷总账（Defect Ledger）
 
 > **这份表存在的唯一理由**：防止「改了一处」被当成「这一类修完了」。
 >
@@ -222,7 +222,8 @@
 | L 白名单匹配规则过宽 | 2 | 2 | 0 | 0 | 0 | 0 |
 | M 守卫本身可能是摆设 | 3 | 3 | 0 | 0 | 0 | 0 |
 | N 验证方法自身在骗人 | 4 | 4 | 0 | 0 | 0 | 0 |
-| **合计** | **48** | **43** | **0** | **0** | **0** | **5** |
+| P 锚点盲区（fixture 缺行） | 2 | 2 | 0 | 0 | 0 | 0 |
+| **合计** | **50** | **45** | **0** | **0** | **0** | **5** |
 
 ---
 
@@ -479,3 +480,74 @@ APK 1.27.8 (69) 在 OnePlus NE2213 上采集并上传：
    不是「新判断在对抗条件下仍然正确」。后者需要红方配合做对抗验证。
 2. **诚实基准缺失。** 库里全是改装机样本，没有一台未改装设备作对照。
 3. **T2–T4 策略文件、inode 域交叉校验**未实现（属后续阶段，非缺陷）。
+---
+
+### P 类：锚点盲区（fixture 缺行，误报在测试里不可见）
+
+> 规则在 golden fixture 上从不触发，因为 fixture 里没有那一行；而**线上每一份报告都有**。
+> 于是一条 100% 误报的规则，在全部测试里都是绿的。
+
+这一类的发现者是 **v1.6 交付项 1（诚实基准集）**——它第一次跑就抓出两条。
+
+| # | 实例 | 状态 | 守卫 |
+| --- | --- | --- | --- |
+| P1 | `FIRMWARE_READ_DENIED` 的 `system.virtualModules` 分支：注释断言「真机 /sys/module 普通 App 可列」，实测原版 Pixel 6 上 `untrusted_app` 被 SELinux 拒绝 | 已修·有守卫 | `TestFirmwareReadDeniedOnEitherChannelLeavesATrace` + `TestScoreDopingsAreLive` |
+| P2 | `DECLARATION_TIMELINE_INVERSION` 的容差只有 1 天；原版 Pixel 6 上「补丁 2024-09-05 晚于编译 2024-08-15」差 21 天，被当成时间线矛盾 | 已修·有守卫 | `TestScoreDeclarationTimelineWindow`（含两台真机的实测值） |
+
+#### P1 的证据链
+
+```
+$ adb shell ls -ldZ /sys/module
+drwxr-xr-x 371 root root u:object_r:sysfs:s0        ← DAC 644，人人可读
+
+$ adb shell run-as com.sigmark.app ls /sys/module
+ls: /sys/module: Permission denied                  ← SELinux 拒绝 untrusted_app
+```
+
+设备：原版 Pixel 6（`oriole`，`AP2A.240905.003.F1`，真 Google 签名）。
+
+线上统计（修复前）：**61 / 71 份**报告的 `virtualModules` 都是 `RESTRICTED`。
+也就是说这条 10 分扣分**给每一台设备都在扣，包括诚实的原版机**。
+
+修法：删除该分支。`dmiIdentity` 保留——它在全部 61 份里都是 `AVAILABLE`
+（没有 DMI 表是原厂机的正常状态，App 记 AVAILABLE；「有表但拒绝读」才是可疑）。
+删后 `TestScoreDopingsAreLive` 立刻报「该扣分在所有锚点上都是惰性的」，
+把探针改成 `dmiIdentity` 后才恢复——这条守卫按设计工作了。
+
+#### P2 的证据链
+
+原版 Pixel 6 实测：
+
+| 属性 | 值 |
+| --- | --- |
+| `ro.build.date.utc` | 2024-08-15（**编译**时间） |
+| `ro.build.version.security_patch` | 2024-09-05（**补丁**级别） |
+| `ro.build.id` | `AP2A.240905.003.F1` ← ID 里的 240905 就是补丁日期 |
+
+**build id 取的是发布的补丁级别，`ro.build.date` 取的是编译时间**，
+三周差是 Google 的正常发布节奏，而且 id 与补丁日期互相印证。
+
+修法：容差 1 天 → 90 天。**这是 n=1 校准**：90 天必须明显大于已知最大合法值（21 天）、
+明显小于已知伪装值（约 700 天）。再拿到 2–3 台不同厂商的原厂样本后必须重看。
+这条限制写在常量注释里，因为下一次改动的理由就在那里。
+
+#### 修复后的实测影响（72 份活跃报告）
+
+| 指标 | 修复前 | 修复后 |
+| --- | --- | --- |
+| band A | 2 | **7** |
+| band B | 14 | **9** |
+| band D | 52 | 54 |
+| 带 `FIRMWARE_READ_DENIED` | 61 | **0** |
+
+精确归因：把误报的 10 分加回去，**6 份**报告会从 B 跨回 A
+（现值 82/88，加 10 得 92/98）。这 6 台机器一直因为一条误报被判「不足以信任」。
+
+#### P 类的通用教训
+
+**fixture 是样本，不是值域。** `TestScoreDopingsAreLive` 早就用三个形状不同的锚点
+防「规则不可达」，但它防不住「规则在锚点上可达、在线上必然误报」。
+两者的差别就是 **fixture 里有没有那一行**。
+
+补法不是再加锚点，而是**诚实基准**：一个已知该判 A 的真实设备，
+把「规则在真机上到底怎么走」变成可测的事实。

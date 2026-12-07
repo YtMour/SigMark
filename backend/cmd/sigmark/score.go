@@ -2130,19 +2130,50 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 // "low weight" must not be read as "low consequence".
 const declarationTimelinePoints = 5
 
+// declarationTimelineTolerance 是「补丁日期晚于构建日期」的合理窗口。
+//
+// ## 为什么从 1 天改成 90 天（2026-12-07）
+//
+// 旧值是一天，理由写在下面的旧注释里：时区折算可能让同一天差成两天。
+// 那理由本身成立，但它假设「晚于构建日期就是不可能的」——**这个假设是错的**。
+//
+// 原版 Pixel 6（oriole，AP2A.240905.003.F1，真 Google 签名、rationale 未改）实测：
+//
+//	ro.build.date.utc                    = 2024-08-15（编译时间）
+//	ro.build.version.security_patch      = 2024-09-05（补丁级别）
+//	ro.build.id                          = AP2A.240905.003.F1  ← ID 里的 240905 就是 09-05
+//
+// 也就是：**build id 取的是它发布的补丁级别，ro.build.date 取的是编译时间。**
+// 原厂机在这两者之间差 21 天是正常的，而且 id 与补丁日期是互相印证的。
+// 一天容差把每一台原厂 Pixel 都判成「时间线矛盾」——扣 5 分、直接踢出 A 档。
+// 诚实基准第一次跑就把它抓出来了（见 docs/DEFECT-LEDGER.md）。
+//
+// ## 为什么是 90 天，以及这个数的证据强度
+//
+// 只有**一台**原厂样本（21 天），外加一份伪装样本（buildTime 2024-08-13 / patch 2026-07-05，
+// 晚 23 个月）。所以：
+//
+//   - 90 天必须**明显大于**已知的最大合法值（21 天），留出厂商延迟发布的余量；
+//   - 90 天必须**明显小于**已知的伪装值（约 700 天），否则真信号被放过。
+//
+// **这是 n=1 校准，不是统计。** 再拿到 2–3 台不同厂商的原厂样本后必须重看这个数；
+// 在那之前它只保证「不误报已知的那一台」，不保证「覆盖所有厂商的正常发布节奏」。
+// 这条限制写在这里而不是只写在文档里，因为它下一次被改动的理由就在这里。
+const declarationTimelineTolerance = 90 * 24 * time.Hour
+
 // declarationTimeline compares system.buildTime with system.patch.
 //
-// It returns a deduction when the patch date is more than one day after the build date, or a
-// gap when either row is present but could not answer. It never does both: a contradiction is a
-// finding, and the unreadable rows that accompany it are already named by the
+// It returns a deduction when the patch date is more than `declarationTimelineTolerance` after the
+// build date, or a gap when either row is present but could not answer. It never does both: a
+// contradiction is a finding, and the unreadable rows that accompany it are already named by the
 // hardware/identity/overlay channels above.
 //
-// One day of slack is not laziness. `system.patch` is a calendar date with no zone — it is
-// whatever string the ROM declares — while `system.buildTime` is an instant that must be
-// reduced to a calendar date before they can be compared. Reducing an instant to a date can
-// legitimately land one day either side of the declared patch date for a build finished near
-// midnight UTC, so a one-day inversion is indistinguishable from a timezone artefact and is
-// not reported. Two days is no longer explainable that way.
+// The window used to be one day, on the reasoning that reducing an instant to a calendar date can
+// land one day either side of a patch date for a build finished near midnight UTC. **That reasoning
+// was still true and the threshold was still wrong** — see declarationTimelineTolerance for the
+// stock Pixel 6 measurement that moved it to 90 days: `ro.build.id` carries the *patch* level while
+// `ro.build.date` carries the *compile* time, so a three-week gap is the normal Google release
+// cadence, not a contradiction.
 func declarationTimeline(parameters []Parameter) (*scoreDeduction, *scoreUndetermined) {
 	rows := map[string]profileEvidence{}
 	for _, parameter := range parameters {
@@ -2247,7 +2278,7 @@ func declarationTimeline(parameters []Parameter) (*scoreDeduction, *scoreUndeter
 		}
 		return nil, &scoreUndetermined{Axis: axisDeclaration, Keys: gaps, Reason: reason}
 	}
-	if patchDay.Sub(buildDay) <= 24*time.Hour {
+	if patchDay.Sub(buildDay) <= declarationTimelineTolerance {
 		return nil, nil
 	}
 	days := int(patchDay.Sub(buildDay).Hours() / 24)
@@ -2256,8 +2287,8 @@ func declarationTimeline(parameters []Parameter) (*scoreDeduction, *scoreUndeter
 		Axis: axisDeclaration, Points: declarationTimelinePoints,
 		Keys: []string{"system.buildTime", "system.patch"},
 		Detail: fmt.Sprintf("安全补丁日期晚于构建日期：system.patch=%s 比 system.buildTime=%s 晚 %d 天，"+
-			"构建不可能包含当时尚不存在的补丁；需人工确认是否厂商只推补丁而未重建构建时间",
-			patchRow.Value, buildRow.Value, days),
+			"超出 %d 天的合理窗口；需人工确认是否厂商只推补丁而未重建构建时间",
+			patchRow.Value, buildRow.Value, days, int(declarationTimelineTolerance.Hours()/24)),
 	}, nil
 }
 
@@ -2875,10 +2906,19 @@ func firmwareReadDeniedDeductions(parameters []Parameter, alreadyPriced bool) []
 			key: "system.dmiIdentity", code: "FIRMWARE_READ_DENIED", label: "firmware_read_denied",
 			detail: "固件通道被拒绝读取（真机 /sys/class/dmi 不存在，返回 ENOENT 而非 EACCES）",
 		},
-		{
-			key: "system.virtualModules", code: "FIRMWARE_READ_DENIED", label: "firmware_read_denied",
-			detail: "模块列表被拒绝读取（真机 /sys/module 为 -r-xr-xr-x，普通 App 可列）",
-		},
+		// `system.virtualModules` 曾经也在这张表里，2026-12-07 **删除**，理由是一次实测：
+		//
+		// 原版 Pixel 6（oriole，AP2A.240905.003.F1，真 Google 签名）上：
+		//   ls -ldZ /sys/module → drwxr-xr-x root root u:object_r:sysfs:s0   （DAC 人人可读）
+		//   adb shell run-as com.sigmark.app ls /sys/module → Permission denied（SELinux 拒绝）
+		//
+		// 也就是说旧注释那句「真机 /sys/module 为 -r-xr-x，普通 App 可列」是**错的**：
+		// Android 14 原厂系统上 untrusted_app 就列不了。于是 RESTRICTED 在诚实设备上
+		// 必然出现，这条扣分对诚实设备是**-10 分的误报**——诚实基准第一次跑就抓到了它。
+		//
+		// 一条在诚实设备上必然失败、在伪装设备上未必通过的通道，不携带任何信息。
+		// 保留它只会让每台原厂机掉一档。区分「DAC 拒绝」与「SELinux 拒绝」需要 statMode
+		// 那条路（HAS_READ 但无列目录权），那是另一个通道的事，不该混在这里。
 	} {
 		if parameterStatus(parameters, channel.key) != "RESTRICTED" {
 			continue

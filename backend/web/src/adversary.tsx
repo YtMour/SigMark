@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request,RequestError} from './console-api';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
-import {HonestBaselinePanel} from './honest-baseline';
+import {AccuracyPanel,HonestBaselinePanel} from './honest-baseline';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -306,6 +306,9 @@ export function AdversaryPage(){
     {/* 诚实基准是 S 看板的**分母**：S 只说「一台机器自己前后一致吗」，
         说不了「诚实机器会不会被判成可疑」。没有那一栏，误报率算不出来。 */}
     <HonestBaselinePanel/>
+
+    {/* 判准程度：伪装有没有抓到、诚实有没有放过。两块合起来才是准确率的样子。 */}
+    <AccuracyPanel/>
 
     <section className="panel" aria-labelledby="survive-table">
       <div className="pane-title"><h2 id="survive-table">按机器看存活率</h2>

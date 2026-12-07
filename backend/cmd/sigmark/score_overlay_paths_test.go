@@ -236,14 +236,11 @@ func TestOverlayPathConflictDecidedWhenCodenamePairIsUnreadable(t *testing.T) {
 	}
 }
 
-// 不压档：一台本来 100/A 的诚实设备带上这条冲突，落到 94 —— **B**，不是 C/D。
+// 不压档的**上界**：一条路径冲突对总分的贡献是 15 × 0.4 = 6 分。
 //
-// 计价是声明轴上的 15 分，声明轴权重 40，所以总分只掉 6 分（100 → 94）。**落 B 不是
-// 副作用**：R11 规定任何一条扣分都不许戴 A「一致」，而这条通道抓的正是镜像自己跟自己
-// 矛盾。这条测试真正钉住的是**上界**：它单独绝不可能把设备推进 C/D——那是误报率的分母
-// （baseline_devices.expected_band 只允许 A/B），一条只在一个 OEM 上验证过的通道不该
-// 有能力制造误报。
-func TestOverlayPathConflictCannotAloneReachCD(t *testing.T) {
+// 一台本来 100/A 的干净设备带上它，落到 94 —— **B**，不是 C/D。落 B 不是副作用：
+// R11 规定任何一条扣分都不许戴 A「一致」，而这条通道抓的正是镜像自己跟自己矛盾。
+func TestOverlayPathConflictCostsSixPointsOfTotal(t *testing.T) {
 	values := honestPixel6Evidence()
 	values["environment.overlayEvidence"] =
 		"rro:oriole / product_dir:ym / conflict:rro:oriole!=product_dir:ym"
@@ -260,11 +257,44 @@ func TestOverlayPathConflictCannotAloneReachCD(t *testing.T) {
 		t.Fatalf("干净设备 + 一条路径冲突 = %v/%s，想要 94/B：R11 一有扣分就不许戴 A",
 			derefScore(score.Value), score.Band)
 	}
-	if score.Band == bandC || score.Band == bandD {
-		t.Fatalf("一条路径冲突把设备推进了 %s：那会变成误报，本通道不许独自到 C/D", score.Band)
-	}
 	if score.Decisive || len(score.Caps) != 0 {
 		t.Fatalf("路径冲突不许产生决定性上限：decisive=%v caps=%+v", score.Decisive, score.Caps)
+	}
+}
+
+// **叠加效应**：那 6 分会把一台已经接近边界的设备推过线。
+//
+// 这一条是 2026-12-08 补的，起因是上一版注释写着「它单独绝不可能把设备推进 C/D」——
+// 那句话只对**其余干净**的设备成立。这台 fixture 本来就因为行为轴扣了 80 分落在 72/B，
+// 再叠上一条路径冲突就进了 66/C。文档与注释必须按这个写，否则读者会以为这条通道
+// 在任何情况下都不可能把一个 A/B 设备变成 C。
+func TestOverlayPathConflictCanTipAnAlreadyDeductedDevice(t *testing.T) {
+	values := honestPixel6Evidence()
+	values["environment.hookSignals"] = "magisk_mount"
+	values["app.debuggerConnected"] = "是"
+	values["system.selinux"] = "Permissive（宽容模式）"
+	values["environment.rootManagerVisible"] = "com.topjohnwu.magisk"
+	values["environment.userProfile"] = "secondary"
+
+	before := scoreEvidenceAt(values, nil, 2026)
+	values["environment.overlayEvidence"] =
+		"rro:oriole / product_dir:ym / conflict:rro:oriole!=product_dir:ym"
+	after := scoreEvidenceAt(values, nil, 2026)
+
+	beforeValue, afterValue := 0, 0
+	if before.Value == nil || after.Value == nil {
+		t.Fatalf("两份判定都必须给分：before=%v after=%v", before.Value, after.Value)
+	}
+	beforeValue, afterValue = *before.Value, *after.Value
+	delta := beforeValue - afterValue
+	if delta != 6 {
+		t.Fatalf("这条通道对总分的贡献 = %d 分，想要 6 分（15 × 权重 0.4）；"+
+			"before=%d/%s after=%d/%s", delta, beforeValue, before.Band, afterValue, after.Band)
+	}
+	if before.Band != bandB || after.Band != bandC {
+		t.Fatalf("叠加效应的现场应当是 B→C，实际 %d/%s → %d/%s；"+
+			"如果这里变了，说明档位边界或权重改过，文档里的『可能推过 C/D 边界』要重写",
+			beforeValue, before.Band, afterValue, after.Band)
 	}
 }
 
@@ -302,5 +332,110 @@ func TestOverlayPathConflictNeedsAnAvailableReading(t *testing.T) {
 		if got := pathConflictDeductions(score); len(got) != 0 {
 			t.Errorf("status=%s 时仍然扣分：%+v", status, got)
 		}
+	}
+}
+
+// ─────────────────── 缺口：把「没核成」与「核过、一致」分开 ───────────────────
+
+// overlayGapReasons 收集一份判定里针对 overlay 证据串的缺口原因。
+func overlayGapReasons(score deviceScore) []string {
+	out := []string{}
+	for _, gap := range score.Undetermined {
+		for _, key := range gap.Keys {
+			if key == "environment.overlayEvidence" {
+				out = append(out, gap.Reason)
+			}
+		}
+	}
+	return out
+}
+
+// 只有一条可读路径：没有第二条就没有比较，`conflict:` 的不存在**不构成一致**。
+//
+// 实测依据（2026-12-08 普查 75 份活跃报告）：63 份 AVAILABLE 里 19 份只有一条可读路径，
+// 12 份该字段 UNAVAILABLE。这些报告此前在账本上完全沉默——读者只能得出「核过了、没问题」。
+func TestOverlayEvidenceGapNamesAnUncorroboratedChannel(t *testing.T) {
+	values := honestPixel6Evidence()
+	values["environment.overlayEvidence"] = "rro:oriole / vendor_dir:unknown / product_dir:unknown"
+	score := scoreEvidenceAt(values, nil, 2026)
+
+	if got := pathConflictDeductions(score); len(got) != 0 {
+		t.Fatalf("只有一条路径不许扣分：%+v", got)
+	}
+	reasons := overlayGapReasons(score)
+	if len(reasons) != 1 || reasons[0] != overlayPathsUncorroborated {
+		t.Fatalf("缺口原因 = %v，想要恰好一条 %s", reasons, overlayPathsUncorroborated)
+	}
+}
+
+// 三条路径全可读且一致：**不该有缺口**。这条与上一条互为反证——
+// 只写「有缺口」的测试会漏掉「永远发缺口」这种退化。
+func TestOverlayEvidenceGapIsSilentWhenPathsAgree(t *testing.T) {
+	score := scoreEvidenceAt(honestPixel6Evidence(), nil, 2026)
+	if reasons := overlayGapReasons(score); len(reasons) != 0 {
+		t.Fatalf("三条路径一致却有缺口：%v", reasons)
+	}
+}
+
+// 证据串撞到长度上限：`conflict:` 行排在最后，最先被截掉的就是它。
+// 这条缺口说的是「证据不完整」，不是「设备可疑」。
+func TestOverlayEvidenceGapNamesTruncatedEvidence(t *testing.T) {
+	values := honestPixel6Evidence()
+	values["environment.overlayEvidence"] = strings.Repeat("rro:oriole / ", 20)[:overlayEvidenceMaxLen]
+	score := scoreEvidenceAt(values, nil, 2026)
+
+	reasons := overlayGapReasons(score)
+	if len(reasons) != 1 || reasons[0] != overlayEvidenceTruncated {
+		t.Fatalf("缺口原因 = %v，想要恰好一条 %s", reasons, overlayEvidenceTruncated)
+	}
+	// 截断的串里即使还能数出两条同名路径，也**不许**因此得出「一致」的结论。
+	if got := pathConflictDeductions(score); len(got) != 0 {
+		t.Fatalf("截断的证据不许扣分：%+v", got)
+	}
+}
+
+// 行本身没读到：用**行自己的状态**做原因，而不是编一个「只有一条路径」。
+func TestOverlayEvidenceGapUsesTheFieldState(t *testing.T) {
+	values := honestPixel6Evidence()
+	delete(values, "environment.overlayEvidence")
+	score := scoreEvidenceAt(values, map[string]string{
+		"environment.overlayEvidence": "RESTRICTED",
+	}, 2026)
+	reasons := overlayGapReasons(score)
+	if len(reasons) != 1 || reasons[0] != "RESTRICTED" {
+		t.Fatalf("缺口原因 = %v，想要恰好一条 RESTRICTED", reasons)
+	}
+}
+
+// 字段集 25 之前的报告根本没有这一行：**不许发缺口**。
+// 给它记一笔「没读到」等于替历史编一次检测（与 declarationTimeline 的判据同一条）。
+func TestOverlayEvidenceGapIsSilentWhenTheRowNeverExisted(t *testing.T) {
+	values := honestPixel6Evidence()
+	delete(values, "environment.overlayEvidence")
+	score := scoreEvidenceAt(values, nil, 2026)
+	if reasons := overlayGapReasons(score); len(reasons) != 0 {
+		t.Fatalf("没有这一行却报了缺口：%v", reasons)
+	}
+}
+
+// 上限这个数字被判定链依赖：它既是协议校验，也是「有没有被截断」的阈值。
+// 两侧（App 的 overlayEvidenceMaxChars / Go 的 overlayEvidenceMaxLen）必须相等，
+// 否则一条完整的 240 字符串会收到假的「可能被截断」。
+func TestOverlayEvidenceLimitMatchesTheTruncationCheck(t *testing.T) {
+	if overlayEvidenceMaxLen != 200 {
+		t.Fatalf("overlayEvidenceMaxLen = %d，与 App 侧 overlayEvidenceMaxChars(200) 和 "+
+			"docs/LIMIT-PAIRS.md 不一致", overlayEvidenceMaxLen)
+	}
+	// 恰好等于上限：接受（协议不该拒绝一条刚好装满的串）。
+	fits := "rro:" + strings.Repeat("a", overlayEvidenceMaxLen-4)
+	if len(fits) != overlayEvidenceMaxLen {
+		t.Fatalf("用例长度 %d，想要 %d", len(fits), overlayEvidenceMaxLen)
+	}
+	if !overlayEvidenceText(fits) {
+		t.Fatalf("%d 字符的合法串应当被接受", overlayEvidenceMaxLen)
+	}
+	// 超一个字符：拒绝。这条同时钉住「截断检测的阈值就是协议上限」。
+	if overlayEvidenceText(fits + "a") {
+		t.Fatal("超过上限一个字符的串不该通过")
 	}
 }

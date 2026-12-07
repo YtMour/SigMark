@@ -96,9 +96,12 @@ func scoreDopings() []scoreDoping {
 		{"behavior/MULTI_OPEN", "MULTI_OPEN", func(v, s map[string]string) {
 			v["environment.userProfile"] = "secondary"
 		}},
+		// 2026-12-07: 探针从 `system.virtualModules` 换成 `system.dmiIdentity`。
+		// 前者在原版 Pixel 6 上就是 RESTRICTED（SELinux 拒绝 untrusted_app 列 /sys/module），
+		// 于是它对诚实设备误报 -10，已从规则里删除。后者才是这条扣分现在唯一的活通道。
 		{"behavior/FIRMWARE_READ_DENIED", "FIRMWARE_READ_DENIED", func(v, s map[string]string) {
-			delete(v, "system.virtualModules")
-			s["system.virtualModules"] = "RESTRICTED"
+			delete(v, "system.dmiIdentity")
+			s["system.dmiIdentity"] = "RESTRICTED"
 		}},
 
 		// usage, 25% weight

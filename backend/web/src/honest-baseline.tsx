@@ -1,4 +1,4 @@
-﻿import {useEffect,useState} from 'react';
+import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console-api';
 
 // 诚实基准面板：误报率的**分母**。
@@ -65,12 +65,13 @@ export function honestBaselineTone(kind:HonestBaselineVerdict['kind']):'ok'|'war
   return 'muted';
 }
 
-export function HonestBaselinePanel(){
-  const [payload,setPayload]=useState<HonestBaselinePayload|null>(null);
+export function HonestBaselinePanel({payload:injected}:{payload?:HonestBaselinePayload}={}){
+  const [payload,setPayload]=useState<HonestBaselinePayload|null>(injected??null);
   const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(!injected);
 
   useEffect(()=>{
+    if(injected)return;
     const control=new AbortController();
     setError('');setLoading(true);
     request<HonestBaselinePayload>(honestBaselineEndpoint,{signal:control.signal}).then(data=>{
@@ -78,7 +79,7 @@ export function HonestBaselinePanel(){
     }).catch(error=>{if(!control.signal.aborted)setError(errorMessage(error));})
       .finally(()=>{if(!control.signal.aborted)setLoading(false);});
     return()=>control.abort();
-  },[]);
+  },[injected]);
 
   if(loading)return <section className="panel" aria-label="诚实基准"><p className="muted">正在读取诚实基准…</p></section>;
   if(error)return <section className="panel" aria-label="诚实基准"><p className="error">{error}</p></section>;
@@ -187,12 +188,13 @@ export function accuracyVerdict(payload:AccuracyPayload):AccuracyVerdict{
   return {kind:'measured',headline:`有结论 ${decided} 份，判对 ${caught+passed} 份`};
 }
 
-export function AccuracyPanel(){
-  const [payload,setPayload]=useState<AccuracyPayload|null>(null);
+export function AccuracyPanel({payload:injected}:{payload?:AccuracyPayload}={}){
+  const [payload,setPayload]=useState<AccuracyPayload|null>(injected??null);
   const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(!injected);
 
   useEffect(()=>{
+    if(injected)return;
     const control=new AbortController();
     setError('');setLoading(true);
     request<AccuracyPayload>(accuracyEndpoint,{signal:control.signal}).then(data=>{
@@ -200,7 +202,7 @@ export function AccuracyPanel(){
     }).catch(error=>{if(!control.signal.aborted)setError(errorMessage(error));})
       .finally(()=>{if(!control.signal.aborted)setLoading(false);});
     return()=>control.abort();
-  },[]);
+  },[injected]);
 
   if(loading)return <section className="panel" aria-label="判准程度"><p className="muted">正在读取混淆矩阵…</p></section>;
   if(error)return <section className="panel" aria-label="判准程度"><p className="error">{error}</p></section>;

@@ -1435,6 +1435,10 @@ const scoreReasonAbiInconsistent = "ABI_INCONSISTENT"
 // 改写 sensors.count 伪造机型档次是最省事的手法之一，而 fifoCount 往往不跟着改。只记缺口。
 const scoreReasonSensorFifoCountExceedsTotal = "SENSOR_FIFO_COUNT_EXCEEDS_TOTAL"
 
+// scoreReasonPrivilegedSelinuxDomain：采集器的 SELinux 域不是普通应用域。
+// 说明这份报告不是由普通应用上下文读出来的——其中读数不能当「App 可获得的值」。只记缺口。
+const scoreReasonPrivilegedSelinuxDomain = "PRIVILEGED_SELINUX_DOMAIN"
+
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
 // 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
 const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
@@ -2289,6 +2293,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 传感器：FIFO 数不可能超过总数（子集关系）。
 	if gap := sensorFifoCountFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 采集器的 SELinux 域必须是普通应用域（不是 su/shell/system_app）。
+	if gap := selinuxDomainFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

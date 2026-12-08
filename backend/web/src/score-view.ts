@@ -390,6 +390,8 @@ const reasonLabels: Record<string, string> = {
   ABI_INCONSISTENT: 'CPU ABI 列表与架构声明互相矛盾',
   // 支持 FIFO 的传感器数不可能超过传感器总数。
   SENSOR_FIFO_COUNT_EXCEEDS_TOTAL: '支持批处理的传感器数超过传感器总数（子集关系被违反）',
+  // 采集器不是普通应用视角：报告里的读数不能当「App 可获得的值」。
+  PRIVILEGED_SELINUX_DOMAIN: '采集器运行在特权 SELinux 域（不是普通应用视角）',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

@@ -2293,11 +2293,6 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 	// pins undetermined[].reason to the four field states, so this is deliberately not
-	// 屏幕几何：分辨率 ÷ 密度 与声明的对角线尺寸必须算得过来（容差 25%）。
-	// 改 densityDpi 是最省事的「换一台机器」手法，而分辨率与尺寸不会跟着变。
-	if gap := displayGeometryFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
 	// emitted as a fifth reason code: the reader can already see the marker in the
 	// 图形栈自洽：vendor 与 renderer 必须指向同一家（认不出的厂商一律放过）。
 	if gap := graphicsStackFinding(parameters); gap != nil {
@@ -2312,16 +2307,8 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 
-	// 窗口不可能比屏幕大（允许 2% 余量）。
-	if gap := windowFitsDisplayFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
 	// Wi-Fi 频率必须落在合法频段里，且与声明的频段一致。
 	if gap := wifiBandFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// CPU ABI：abi64 必须是 abis 的子集，且与 arch 位数一致。
-	if gap := abiConsistencyFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	// timeline: is the declared security patch newer than the declared build?

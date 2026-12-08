@@ -251,6 +251,106 @@ func TestDeclarationRegistryPrivilegedSelinuxProbeEmitsGap(t *testing.T) {
 	}
 }
 
+// ⑥ 批 1 的三条纯算术判据必须真的接上末端：只认 runDeclarationProbes 的产物。
+//
+// 与 ⑤ 同一个理由（包一层不能变成空转），但这里多守一件事：这三条**只读
+// parameters**，所以 Run 里用 args.Parameters 就够——一旦哪天有人顺手改成读
+// Gate / Labels，这份用例仍然绿（它只造 parameters），而真实报告里那条判据会
+// 开始因为闸门而沉默或乱说。所以下面的载荷刻意只填字段行，不填任何标签。
+func TestDeclarationRegistryArithmeticProbesEmitGap(t *testing.T) {
+	cases := []struct {
+		code   string
+		values map[string]string
+		keys   []string
+	}{
+		{
+			// 真实值 420 被改成 160：界面像另一台机器，分辨率与尺寸不会跟着变。
+			code: scoreReasonDisplayGeometryInconsistent,
+			values: map[string]string{
+				"display.resolution":   "1080 × 2400",
+				"display.densityDpi":   "160 dpi",
+				"display.sizeEstimate": "6.4 英寸",
+			},
+			keys: []string{"display.resolution", "display.densityDpi", "display.sizeEstimate"},
+		},
+		{
+			// 窗口是屏幕的两倍面积。
+			code: scoreReasonWindowLargerThanDisplay,
+			values: map[string]string{
+				"display.windowSize": "2160 × 4800 px",
+				"display.resolution": "1080 × 2400",
+			},
+			keys: []string{"display.windowSize", "display.resolution"},
+		},
+		{
+			// abi64 不在 abis 里：只中①，缺口点名两个字段。
+			// 刻意不叠加「64 位 ABI 配 32 位 arch」，因为那样会同时中②，
+			// 而这一层要证明的是「注册表接上了」，不是「判据怎么排序键」。
+			code: scoreReasonAbiInconsistent,
+			values: map[string]string{
+				"cpu.abi64": "arm64-v8a",
+				"cpu.abis":  "armeabi-v7a, armeabi",
+			},
+			keys: []string{"cpu.abi64", "cpu.abis"},
+		},
+	}
+
+	for _, c := range cases {
+		deductions, gaps := runDeclarationProbes(declarationArgs{
+			Parameters: scoreFixture(c.values, nil),
+		})
+		if len(deductions) != 0 {
+			t.Fatalf("%s 是只记缺口的判据，却产出了 %d 条扣分：%+v", c.code, len(deductions), deductions)
+		}
+		found := false
+		for _, gap := range gaps {
+			if gap.Reason != c.code {
+				continue
+			}
+			found = true
+			if gap.Axis != axisDeclaration {
+				t.Fatalf("%s 的缺口落在 %q 轴上，应当在声明轴 %q 上", c.code, gap.Axis, axisDeclaration)
+			}
+			if len(gap.Keys) != len(c.keys) {
+				t.Fatalf("%s 点名了 %v，应当是 %v", c.code, gap.Keys, c.keys)
+			}
+			for index, key := range c.keys {
+				if gap.Keys[index] != key {
+					t.Fatalf("%s 第 %d 个字段是 %q，应当是 %q（顺序也要对）",
+						c.code, index, gap.Keys[index], key)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("%s 没有从注册表产出缺口——包一层之后判据就不执行了：%+v", c.code, gaps)
+		}
+	}
+}
+
+// ⑦ 注册表尾部三条的顺序必须等于原来内联的顺序。
+//
+// 顺序是语义：这条用例把它变成数据。写成「尾部三条」而不是「全表」，是因为
+// 前面还有二十多条等着分批搬，钉死整张表会让每一批都要改这里——那不是守卫，
+// 那是搬家时的额外负担。
+func TestDeclarationRegistryBatchOneKeepsInlineOrder(t *testing.T) {
+	codes := declarationProbeCodes()
+	want := []string{
+		scoreReasonDisplayGeometryInconsistent,
+		scoreReasonWindowLargerThanDisplay,
+		scoreReasonAbiInconsistent,
+	}
+	if len(codes) < len(want) {
+		t.Fatalf("注册表只有 %d 条，不足以包含批 1 的三条：%v", len(codes), codes)
+	}
+	tail := codes[len(codes)-len(want):]
+	for index := range want {
+		if tail[index] != want[index] {
+			t.Fatalf("注册表尾部第 %d 条是 %q，原来内联的顺序是 %q（顺序变了，deductions/gaps 的次序就变了）",
+				index, tail[index], want[index])
+		}
+	}
+}
+
 // declarationGapKeys 把一组缺口里的全部字段键摊平并排序。
 // 摊平是为了断言「第二条看得见第一条的缺口」，排序是为了让断言不受键的产出顺序影响。
 func declarationGapKeys(gaps []scoreUndetermined) []string {

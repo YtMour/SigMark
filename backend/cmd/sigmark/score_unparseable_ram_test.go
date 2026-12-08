@@ -581,6 +581,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonImplausibleRam,
 		scoreReasonUnparseableValue,
 		scoreReasonDisplayGeometryInconsistent,
+		scoreReasonGraphicsStackInconsistent,
 	}
 }
 
@@ -667,6 +668,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// GRAPHICS_STACK_INCONSISTENT：vendor 与 renderer 不是一家。
+		{values: map[string]string{"runtime.glesVendor": "Qualcomm", "runtime.glesRenderer": "Mali-G78"}},
 		// DISPLAY_GEOMETRY_INCONSISTENT：分辨率与密度算不出声明的尺寸。
 		{values: map[string]string{"display.resolution": "1080 × 2400", "display.densityDpi": "160 dpi", "display.sizeEstimate": "6.4 英寸"}},
 		// UNPARSEABLE_VALUE：非内存字段的值读不懂（cpu.cpuCapacity 是垃圾串）。

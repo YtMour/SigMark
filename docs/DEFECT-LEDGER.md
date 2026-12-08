@@ -718,4 +718,10 @@ B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报�
 
 **为什么这轮只记缺口不扣分**：容差 25% 是照真机「密度桶 ≠ 物理 dpi」的偏差定的，
 而 `CPH2449` 那份恰好压在 25.2%——离边界太近。按「先有证据再定价」的规矩，
-等第二批真实样本确认零误报，再考虑给它分值。
+等第二批真实样本确认零误报，再考虑给它分值。| BL5 | **图形栈前后不一致没人查**：`glesVendor` 与 `glesRenderer` 各说各的（Qualcomm 配 Mali），或 `glesProbeResult=pass` 而读数其实是垃圾 | **已修·有守卫**（`graphics_stack.go`，只记缺口） |
+
+**BL5 实测**：离线重放 75 份 **0 变化**——库里 `vendor`/`renderer` 要么成对一致、要么一侧为空。
+所以它是预防性判据：它防的是「把 GPU 字符串改成另一家、vendor 忘了改」这种改一半的手法。
+`Imagination`/`ARM`/`Qualcomm` 之外的厂商名一律放过（认不出不等于矛盾），
+这条纪律由 `TestGraphicsStackPassesUnknownVendors` 钉住——第一版把 `Imagination` 当成
+「认不出的厂商」写进测试，反而暴露了我把「认得出 PowerVR」写错了期望。

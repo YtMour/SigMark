@@ -1452,6 +1452,11 @@ const scoreReasonBootStateUnknown = "BOOT_STATE_UNKNOWN"
 // scoreReasonUnknownSigner：报告的签名不在已知签名表里（改包/重签名的典型形状）。
 // 两条都只记缺口：它们证明「这份报告不是官方 APK 产生的」，不证明设备是假的。
 const scoreReasonForeignPackage = "FOREIGN_PACKAGE"
+
+// scoreReasonBitnessMismatch：64 位进程却报 32 位 arch，或 abi64 里没有 64 位 ABI。
+// 只判 64 位方向：32 位进程跑在 64 位内核上是正常的。只记缺口。
+const scoreReasonBitnessMismatch = "PROCESS_BITNESS_MISMATCH"
+
 const scoreReasonUnknownSigner = "UNKNOWN_SIGNER"
 
 const scoreReasonVerityNotEnforcingWhileVerified = "VERITY_NOT_ENFORCING_WHILE_VERIFIED"
@@ -2325,6 +2330,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 报告来源：包名与签名都必须是我们发布过的那个 App。
 	if gap := appProvenanceFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 进程位宽：64 位进程必须跑在 64 位能力上（只判这个方向）。
+	if gap := processBitnessFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

@@ -400,6 +400,8 @@ const reasonLabels: Record<string, string> = {
   // 报告来源：包名/签名不是我们发布过的那个 App。
   FOREIGN_PACKAGE: '报告的包名不是官方采集器',
   UNKNOWN_SIGNER: '报告的签名不在已知签名表里（改包或重签名）',
+  // 64 位进程却报 32 位能力：只判这个方向，32 位进程跑 64 位内核是正常的。
+  PROCESS_BITNESS_MISMATCH: '64 位进程却报 32 位架构或 ABI',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

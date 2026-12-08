@@ -1427,6 +1427,11 @@ const scoreReasonWindowLargerThanDisplay = "WINDOW_LARGER_THAN_DISPLAY"
 // scoreReasonWifiBandMismatch：频率算出的频段与声明的不一致。
 // 频段是标准规定的，不是厂商自由发挥，所以这两条不依赖机型表；都只记缺口。
 const scoreReasonWifiFrequencyOutOfBand = "WIFI_FREQUENCY_OUT_OF_BAND"
+
+// scoreReasonAbiInconsistent：ABI 列表与 arch 互相对不上（abi64 不在 abis 里，或 64 位 ABI 配 32 位 arch）。
+// ABI 名是 Android NDK 的标准枚举，不是厂商自由发挥，所以这条不依赖机型表；只记缺口。
+const scoreReasonAbiInconsistent = "ABI_INCONSISTENT"
+
 const scoreReasonWifiBandMismatch = "WIFI_BAND_MISMATCH"
 
 const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
@@ -2264,11 +2269,15 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	if gap := windowFitsDisplayFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
-	// timeline: is the declared security patch newer than the declared build?
 	// Wi-Fi 频率必须落在合法频段里，且与声明的频段一致。
 	if gap := wifiBandFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
+	// CPU ABI：abi64 必须是 abis 的子集，且与 arch 位数一致。
+	if gap := abiConsistencyFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// timeline: is the declared security patch newer than the declared build?
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
 	} else if gap != nil {

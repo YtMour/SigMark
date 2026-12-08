@@ -1414,6 +1414,12 @@ const scoreReasonDisplayGeometryInconsistent = "DISPLAY_GEOMETRY_INCONSISTENT"
 // 或探测结果 pass 但读数其实是垃圾）。只记缺口：vendor↔renderer 的对应不是硬规则。
 const scoreReasonGraphicsStackInconsistent = "GRAPHICS_STACK_INCONSISTENT"
 
+// scoreReasonHeapLimitInconsistent：heapAllocated > heapMax（真机不可能）。
+// scoreReasonRefreshNotInModes：当前刷新率不在可用模式列表里。
+// 两条都是「同一份报告内部的算术」，不需要基线；都只记缺口。
+const scoreReasonHeapLimitInconsistent = "HEAP_LIMIT_INCONSISTENT"
+const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
+
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
 // 只记缺口：板级命名与设备名不相等在真机上是真实存在的，不能当罪名。
 const scoreReasonBoardProductCodenameMismatch = "BOARD_PRODUCT_CODENAME_MISMATCH"
@@ -2235,6 +2241,13 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 	// behavior ledger, and inventing a status would corrupt the reason enum.
+	// 堆上限与刷新率：同一份报告内部的算术，真机不可能违反。
+	if gap := heapLimitFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	if gap := refreshModeFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 
 	// timeline: is the declared security patch newer than the declared build?
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -162,164 +160,26 @@ func (p *deviceProfile) sortIdentity() {
 // separately in historyRestricted instead of completing a label's missing evidence.
 // The returned slice order is a wire contract: the web client maps history counters
 // by position and renders metadata by code. Append labels, never reorder them.
+//
+// 本体只剩两件事：建一次证据表、按固定顺序问十个标签族再汇总。
+// 它自己不含任何判据，所以「新判据挤进别人分支」在这里结构上不可能发生；
+// 各族怎么判在 device_profile_signals.go，而**顺序只在本函数这一处**表达。
 func profileSignals(parameters []Parameter) []profileLabel {
-	// 先扣除「文件不是它声称的那个」的读数，再建证据表。
-	// 位置在这里而不是在每条轴里：真伪轴、硬件轴、打分轴读的是同一张表，
-	// 在入口扣一次，三者才不会各自漏一处、各自说一套。
-	parameters, _ = suppressProjectedKernelChannels(parameters)
-	fields := map[string]profileEvidence{}
-	for _, p := range parameters {
-		k := p.Group + "." + p.Key
-		e := profileEvidence{Key: k, Status: p.Status, Source: p.Source, Reason: p.Reason, Errno: p.Errno}
-		if p.Status == "AVAILABLE" && p.Value != nil {
-			e.Value = strings.TrimSpace(*p.Value)
-		}
-		fields[k] = e
+	fields := signalFieldsOf(parameters)
+	// 这十行的先后就是线缆契约，逐条对应 TestDeviceProfileLabelOrderAndVersion 的 want。
+	// 加标签只能加在末尾；重排会让 web 端按位置读的历史计数整体错位。
+	return []profileLabel{
+		signalVirtualBuildMarkers(fields),
+		signalSelinuxPermissive(fields),
+		signalDebuggerAttached(fields),
+		signalHookInjection(fields),
+		signalRootManagerVisible(fields),
+		signalMultiOpen(fields),
+		signalRomVerification(fields),
+		signalSoftwareDRM(fields),
+		signalIdentityConflict(fields),
+		hardwareFactsLabel(fields.row),
 	}
-	eval := func(code string, keys []string, classify func(string) string) profileLabel {
-		out := profileLabel{Code: code, State: "insufficient", Evidence: []profileEvidence{}}
-		negative := 0
-		for _, k := range keys {
-			v, ok := fields[k]
-			if !ok {
-				out.Evidence = append(out.Evidence, profileEvidence{Key: k, Status: "NOT_ARCHIVED"})
-				continue
-			}
-			out.Evidence = append(out.Evidence, v)
-			if v.Status != "AVAILABLE" || v.Value == "" || strings.EqualFold(v.Value, "unknown") {
-				continue
-			}
-			switch classify(v.Value) {
-			case "hit":
-				out.State = "hit"
-			case "not_observed":
-				negative++
-			}
-		}
-		if out.State != "hit" && negative == len(keys) {
-			out.State = "not_observed"
-		}
-		return out
-	}
-	basis, hasBasis := fields["system.selinuxEvidence"]
-	selinux := eval("selinux_permissive", []string{"system.selinux"}, func(s string) string {
-		if strings.Contains(s, "推断") || (basis.Status == "AVAILABLE" &&
-			(basis.Value == "inferred_mac" || basis.Value == "inferred_disabled")) {
-			return "insufficient"
-		}
-		switch {
-		case strings.HasPrefix(s, "Permissive"):
-			return "hit"
-		case strings.HasPrefix(s, "Enforcing"):
-			return "not_observed"
-		default:
-			return "insufficient"
-		}
-	})
-	if hasBasis {
-		selinux.Evidence = append(selinux.Evidence, basis)
-	}
-	// Debug.isDebuggerConnected reports 是/否; TracerPid is a bare decimal where
-	// 0 means no tracer. An unparsable value is insufficient evidence, not a hit.
-	attached := func(s string) string {
-		switch s {
-		case "是":
-			return "hit"
-		case "否":
-			return "not_observed"
-		}
-		if n, err := strconv.Atoi(s); err == nil && strconv.Itoa(n) == s {
-			if n == 0 {
-				return "not_observed"
-			}
-			return "hit"
-		}
-		return "insufficient"
-	}
-	// Ordered observation codes only produce none/one-or-more codes. Any archived
-	// code that is not the literal "none" is a positive clue; a missing row simply
-	// does not complete the negative side of the label.
-	notNone := func(s string) string {
-		if s == "none" {
-			return "not_observed"
-		}
-		return "hit"
-	}
-	// Only two usable reads of the same declaration can disagree. They may share
-	// a backing source. Partial agreement does not complete a negative.
-	value := func(k string) profileEvidence {
-		if v, ok := fields[k]; ok {
-			return v
-		}
-		return profileEvidence{Key: k, Status: "NOT_ARCHIVED"}
-	}
-	identity := profileLabel{Code: "identity_conflict", State: "insufficient", Evidence: []profileEvidence{}}
-	readIdentity := func(key string) string { return value(key).Value }
-	pairs := applicableIdentityPairs(readIdentity)
-	for _, pair := range pairs {
-		identity.Evidence = append(identity.Evidence, value(pair[0]), value(pair[1]))
-	}
-	compared, conflicts := compareAppIdentity(pairs, readIdentity)
-	// A pair with one side readable and the other blank — where the field set *does* define
-	// both keys — is itself a finding. Without this, deleting one property made the pair look
-	// unreadable, the label fell to insufficient, and the report became indistinguishable from
-	// a clean one (measured: a confirmed 90/D disguise washed back to 100/A).
-	oneSided, pairsPresent := oneSidedIdentity(pairs, func(key string) (string, string) {
-		evidence := value(key)
-		return evidence.Value, evidence.Status
-	})
-	if len(oneSided) > 0 {
-		identity.State = "hit"
-		identity.Evidence = append(identity.Evidence, profileEvidence{
-			Key:    "identity_asymmetry",
-			Status: "AVAILABLE",
-			Value:  fmt.Sprintf("%d 对身份读数只有一侧可读（共 %d 对在档）", len(oneSided), pairsPresent),
-		})
-	} else if len(conflicts) > 0 {
-		identity.State = "hit"
-	} else if compared == len(pairs) {
-		identity.State = "not_observed"
-	}
-	return append([]profileLabel{
-		eval("virtual_build_markers", []string{"cpu.hardware", "system.product", "system.device"}, func(s string) string {
-			s = strings.ToLower(s)
-			if s == "ranchu" || s == "goldfish" || s == "vbox86" || s == "emulator" || strings.HasPrefix(s, "sdk_gphone") {
-				return "hit"
-			}
-			return "not_observed"
-		}),
-		selinux,
-		eval("debugger_attached", []string{"app.debuggerConnected", "environment.tracerPid"}, attached),
-		eval("hook_injection", []string{"environment.hookSignals", "environment.rootMountHints"}, notNone),
-		eval("root_manager_visible", []string{"environment.rootManagerVisible"}, notNone),
-		eval("multi_open", []string{"environment.userProfile"}, func(s string) string {
-			switch s {
-			case "secondary", "managed":
-				return "hit"
-			case "owner":
-				return "not_observed"
-			}
-			return "insufficient"
-		}),
-		eval("rom_verification", []string{"environment.verityMode", "environment.buildDebuggable"}, func(s string) string {
-			switch s {
-			case "disabled", "logging", "开启":
-				return "hit"
-			case "enforcing", "关闭":
-				return "not_observed"
-			}
-			return "insufficient"
-		}),
-		eval("software_drm", []string{"environment.drmSecurityLevel"}, func(s string) string {
-			switch s {
-			case "L3":
-				return "hit"
-			case "L1", "L2":
-				return "not_observed"
-			}
-			return "insufficient"
-		}),
-	}, identity, hardwareFactsLabel(value))
 }
 
 func (p *deviceProfile) addHistory(id string, r Report) {

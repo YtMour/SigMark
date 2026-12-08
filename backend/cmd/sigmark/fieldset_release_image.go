@@ -24,12 +24,25 @@ import (
 // backend places the field-set checklist pins, minus the app side (only backend sources
 // change what the server binary accepts, and score.go/device_profile.go hold versions that
 // must move with the field set).
-var fieldSetSources = []string{
-	"field_dictionary.go",
-	"protocol.go",
-	"score.go",
-	"device_profile.go",
-	"main.go",
+// fieldSetSources 是「改了哪些文件必须重新发布镜像」的清单。
+//
+// ## 为什么从手写清单改成前缀族（2026-12-09）
+//
+// 这份清单原来手写五个文件名。同一天的重构把 score.go 拆成 8 个文件、
+// device_profile.go 拆成 2 个、main.go 拆成 4 个——**清单立刻漏了 12 个新文件**，
+// 而这条检查（镜像是否比源码旧）不会报错，它只是不再看那些文件。
+// 手写文件清单的失效方式永远是「悄悄漏掉」，不是「报错」。
+//
+// 所以改成**前缀族**：只要文件名以这些前缀开头就算数。新增拆分出来的同族文件自动进视野，
+// 不需要人记得回来加一行。代价是可能多算（例如 score_assembly.go 与判定无关也会被算进来），
+// 但这个方向的错误是「多发布一次镜像」，而漏掉的方向是「拿旧镜像上线」——前者便宜。
+var fieldSetSourcePrefixes = []string{
+	"field_dictionary",
+	"protocol",
+	"score",            // score.go 与 score_*.go 全族（含 axis_* 之外的判定文件）
+	"axis_declaration", // 声明轴：判据与字段集闸门都在这儿
+	"device_profile",   // 画像标签与版本常量
+	"main",             // 路由与 submit：字段集闸门在这里拒绝旧 App
 }
 
 type imageAge struct {
@@ -60,15 +73,45 @@ func newestFieldSetSource() (string, time.Time, error) {
 	dir := sourceDir()
 	var newestPath string
 	var newest time.Time
-	for _, name := range fieldSetSources {
-		path := filepath.Join(dir, name)
-		info, err := os.Stat(path)
+	// 遍历包内所有源文件，按前缀族挑选：新拆出来的同族文件自动进视野。
+	// 这段从「逐个 Stat 手写清单」改成「枚举 + 前缀匹配」的原因写在
+	// fieldSetSourcePrefixes 的注释里——清单漏项不会报错，只会让检查变瞎。
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("读取目录 %s 失败：%w", dir, err)
+	}
+	scanned := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		matched := false
+		for _, prefix := range fieldSetSourcePrefixes {
+			if strings.HasPrefix(name, prefix) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		scanned++
+		info, err := entry.Info()
 		if err != nil {
-			return "", time.Time{}, fmt.Errorf("读取 %s 的修改时间失败：%w", path, err)
+			return "", time.Time{}, fmt.Errorf("读取 %s 的修改时间失败：%w", name, err)
 		}
 		if info.ModTime().After(newest) {
-			newestPath, newest = path, info.ModTime()
+			newestPath, newest = filepath.Join(dir, name), info.ModTime()
 		}
+	}
+	// 防御：族前缀若被改错（例如全部拼错），这里会立刻发现「一个文件都没匹配上」，
+	// 而不是拿着零个文件的结论继续跑。
+	if scanned == 0 {
+		return "", time.Time{}, fmt.Errorf("没有任何源文件匹配字段集前缀族：检查 fieldSetSourcePrefixes 是否写错")
 	}
 	return newestPath, newest, nil
 }

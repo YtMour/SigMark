@@ -7,9 +7,6 @@ package main
 import (
 	"context"
 	"os"
-	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -88,14 +85,35 @@ func TestFieldSetSourceListIsComplete(t *testing.T) {
 	}
 	// field_dictionary.go holds latestFieldSet, so a list without it stops detecting the
 	// exact move this gate exists for.
-	if !slices.Contains(fieldSetSources, "field_dictionary.go") {
-		t.Errorf("清单缺少 field_dictionary.go（latestFieldSet 在那里）；当前：%v", fieldSetSources)
+	// 清单从「文件名」改成「前缀族」之后，这里要验的是**族覆盖**而不是逐个文件存在：
+	//   ① field_dictionary 必须在族里（latestFieldSet 在那里，漏了这条闸门就废了）；
+	//   ② 每个族前缀都至少要命中一个真实存在的源文件（防拼错前缀导致静默零覆盖）。
+	matched := false
+	for _, prefix := range fieldSetSourcePrefixes {
+		if prefix == "field_dictionary" {
+			matched = true
+		}
 	}
-	sorted := append([]string(nil), fieldSetSources...)
-	sort.Strings(sorted)
-	for _, name := range sorted {
-		if _, err := os.Stat(filepath.Clean(name)); err != nil {
-			t.Errorf("清单里的 %s 不存在：%v", name, err)
+	if !matched {
+		t.Errorf("前缀族缺少 field_dictionary（latestFieldSet 在那里）；当前：%v", fieldSetSourcePrefixes)
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("读目录失败：%v", err)
+	}
+	for _, prefix := range fieldSetSourcePrefixes {
+		hits := 0
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			if strings.HasPrefix(name, prefix) {
+				hits++
+			}
+		}
+		if hits == 0 {
+			t.Errorf("前缀 %q 没有命中任何源文件——它要么拼错了，要么对应文件被改名，闸门正在空转", prefix)
 		}
 	}
 }

@@ -955,4 +955,17 @@ BL8 会在真实数据上误报，一眼看得出；死代码只会永远沉默�
 而这个形状与「把 cores 从 8 改成 9 伪造档次」**在算术上完全无法区分**——两个都是 `sum < cores`。
 
 判据若无法区分「读少了一个」与「声明多了一个」，就不能做——调阈值也不行（攻击者只加 1）。
-这与 BL8 同类：**关系不成立就不做**。代码已删，只留 BL15 那条方向唯一的不变量。
+这与 BL8 同类：**关系不成立就不做**。代码已删，只留 BL15 那条方向唯一的不变量。| BL17 | **`verifiedBoot` 的取值不认识**（不在 green/orange/yellow/red 里） | **已修·有守卫**（`boot_state.go`，复用 `propertyBootVocabulary`，只记缺口） |
+| BL18 | **`verifiedBoot=green` 但 dm-verity 没在强制执行** | **已修·有守卫**（`boot_state.go`，只记缺口） |
+
+**BL17/BL18 实测**：离线重放 75 份 **0 变化**——库里 `orange+enforcing ×2`、`green+enforcing ×3`，
+两种组合都满足。BL17 的判据**复用** attestation 那条的 `propertyBootVocabulary`，
+没有重抄第二份词表（第 6 轮抽词表就是为了这种复用）。
+
+**BL18 的方向说明**：green 的含义是「启动链验证通过且 dm-verity 在强制执行」——
+同一个状态的两个面，不是两个独立观测。反过来 `orange + logging` 是可能的（解锁后可以关 verity），
+所以只在 green 这一侧判，不在 orange 侧判。
+
+**顺带记一个反复犯的错**：接入时我第二次把调用插进了 `declarationTimeline` 的 `if` 分支内部，
+`TestNoFindingCallNestsInsideAnotherBranch` 再次当场抓到（报文精确到行）。这条守卫到现在抓了两次，
+两次都是我。

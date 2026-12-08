@@ -1443,6 +1443,12 @@ const scoreReasonPrivilegedSelinuxDomain = "PRIVILEGED_SELINUX_DOMAIN"
 // 或 coresConfigured 大于 cores（已配置核数不可能超过总数）。只记缺口。
 const scoreReasonCoreCountMismatch = "CPU_CORE_COUNT_MISMATCH"
 
+// scoreReasonBootStateUnknown：verifiedBoot 的取值不在已知词表里。
+// scoreReasonVerityNotEnforcingWhileVerified：verifiedBoot=green 但 dm-verity 没在强制执行。
+// 两条都只记缺口：它们证明启动状态自相矛盾或不认识，不证明设备是假的。
+const scoreReasonBootStateUnknown = "BOOT_STATE_UNKNOWN"
+const scoreReasonVerityNotEnforcingWhileVerified = "VERITY_NOT_ENFORCING_WHILE_VERIFIED"
+
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
 // 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
 const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
@@ -2304,6 +2310,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 	if gap := coresConfiguredFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 启动状态：取值必须在词表里；green 必须配 enforcing。
+	if gap := bootStateFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

@@ -590,6 +590,8 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonSensorFifoCountExceedsTotal,
 		scoreReasonPrivilegedSelinuxDomain,
 		scoreReasonCoreCountMismatch,
+		scoreReasonBootStateUnknown,
+		scoreReasonVerityNotEnforcingWhileVerified,
 		scoreReasonCodecVendorMismatch,
 	}
 }
@@ -679,6 +681,10 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		}},
 		// CODEC_VENDOR_MISMATCH：qcom 的 hardware 配 exynos 的解码器。
 		{values: map[string]string{"cpu.hardware": "qcom", "media.avcDecoder": "c2.exynos.h264.decoder"}},
+		// BOOT_STATE_UNKNOWN：verifiedBoot 取值不认识。
+		{values: map[string]string{"environment.verifiedBoot": "purple"}},
+		// VERITY_NOT_ENFORCING_WHILE_VERIFIED：green 却 logging。
+		{values: map[string]string{"environment.verifiedBoot": "green", "environment.verityMode": "logging"}},
 		// CPU_CORE_COUNT_MISMATCH：可用核数超过内核配置的核数。
 		{values: map[string]string{"cpu.cores": "12", "cpu.coresConfigured": "8"}},
 		// PRIVILEGED_SELINUX_DOMAIN：采集器跑在 su 域里。

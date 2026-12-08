@@ -2308,37 +2308,9 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, probeDeductions...)
 		undetermined = append(undetermined, probeGaps...)
 	}
-	if gap := coresConfiguredFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 启动状态：取值必须在词表里；green 必须配 enforcing。
-	if gap := bootStateFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 报告来源：包名与签名都必须是我们发布过的那个 App。
-	if gap := appProvenanceFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 进程位宽：64 位进程必须跑在 64 位能力上（只判这个方向）。
-	if gap := processBitnessFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 同一个事实的两次读数：系统声明 vs 驱动实测的 GLES 版本。
-	if gap := glesVersionFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 同一块屏的两次读数：DisplayMetrics vs visibleDisplays 的默认项。
-	if gap := displayDefaultResolutionFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 同一块屏的刷新率也要对得上。
-	if gap := defaultDisplayRefreshFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// Android 版本名与 API 级别必须成对（标准映射）。
-	if gap := releaseApiFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
+	// 批 3 已把 cores / boot / appProvenance / bitness / gles / 默认分辨率 /
+	// 默认刷新率 / release-api 八条搬进 declarationProbes()（顺序照抄原内联），
+	// 这里不再逐条内联。
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
 	} else if gap != nil {

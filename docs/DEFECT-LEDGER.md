@@ -777,3 +777,20 @@ B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报�
    代码看着在，实际几乎永不执行。
 2. 修第 1 条时用 `RemoveRange` 删掉了相邻的 Wi-Fi 调用，导致 `WIFI_*` 两个码失去探针。
    两次都是「改一行、坏邻行」，靠探针测试与词表测试当场抓住。
+---
+
+## 结构守卫（2026-12-08 夜，第 12 轮的教训制度化）
+
+`TestNoFindingCallNestsInsideAnotherBranch`：扫 `score.go` 的语法树，凡是在
+`if a, b := f(); ...` 的 **Body 内部**调用的 `*Finding` / `*Conflict` / `*Mismatch` 函数都报错。
+
+**它守的是什么**：第 12 轮把 ABI 检查插进了 `declarationTimeline` 的 if 分支内部，
+于是那条判据只在「时间线有问题」时才执行——代码看着在，实际几乎永不运行。
+探针测试抓到了那一次（原因码没有真实路径能产生它），但探针只覆盖**登记过的码**；
+一条不产生新码的判据藏进去就没人抓得住。
+
+**反证**：把 ABI 检查移回 timeline 分支 → 立刻红，报文精确到行：
+`abiConsistencyFinding @ score.go:2278:13  行内容: if gap := abiConsistencyFinding(parameters); gap != nil {`
+
+**它的弱点写在代码里**：靠命名约定（`*Finding` / `*Conflict` / `*Mismatch`）。
+新判据不按这个命名就会逃过检查——所以约定本身就是这条守卫的边界。

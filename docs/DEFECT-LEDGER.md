@@ -1075,3 +1075,34 @@ app_provenance.go 的已知签名表」——让下一个人知道该改哪里�
 **六次接入位置错误**：BL10、BL13、BL15、BL19 与两次更早的插入都误把调用放进
 `declarationTimeline` 的 if 分支内，全部被 `TestNoFindingCallNestsInsideAnotherBranch` 当场抓住。
 这条结构守卫是本批最有用的一条测试——它抓的不是判据写错，而是**判据压根没跑**。
+---
+
+## 常量字段审计（2026-12-09，脚本 `backend/scripts/constant_fields.py`）
+
+**为什么做这个**：一条判据的前提是「这个字段会变」。若某字段在整批语料里永远是同一个值，
+围绕它写的判据**不可能命中**，而台账上会显示「已修·有守卫」——这与 BL9/BL11 的死代码同类，
+只是原因不同（那边是字段没被采集，这边是采到了但恒定）。
+
+**实测（快照 75 份，222 个带值字段）**：**74 个字段只有一个取值**。判断分三类：
+
+| 类别 | 例子 | 结论 |
+| --- | --- | --- |
+| 硬件/系统唯一决定，恒定正常 | `cpu.arch=aarch64`、`cpu.pageSize=4096 B`、`environment.selinuxDomain=untrusted_app`、`media.audioSampleRate=48000 Hz` | 无害 |
+| Android 语义上本就该恒定 | `environment.capBnd=0000…0`（普通应用的 capability 集为空）、`app.package=com.sigmark.app`、`app.certSha256=e4249…` | 无害（但因此**不能**用来区分机器） |
+| **可疑：本应变化的字段恒定** | 见下 | **BL26** |
+
+### BL26：两个「本应变化却恒定」的字段（未验证，待查）
+
+| 字段 | 恒定值 | 份数 | 为什么可疑 |
+| --- | --- | --- | --- |
+| `battery.sysBatteryTemp` | `310` | 75/75 | 电池温度不可能在两个月、两台机上永远是 31.0°C。更像读的是某个固定节点，或单位换算写死 |
+| `display.cutoutInsets` / `display.systemBarInsets` | 全 0 | 75/75 | 真实设备一定有状态栏内边距；全 0 说明读取时的窗口状态不对（或读错了 API） |
+
+**状态：待查，不是结论。** 我尝试在线上设备上用 `dumpsys window` 复核内边距，
+但一台离线（`1B261FDF6000Q3 offline`）、另一台的 `dumpsys window` 没有输出可用行，
+所以**没有实测证据**，只能记录疑问。按准入清单，**没有证据就不写判据**——
+这条留给下一次带设备的机会。
+
+**顺带结论**：`memory.lowMemory=否`、`environment.tracerPid=0`、`app.debuggerConnected=否`
+这些恒定的「正常值」字段**没有区分力**：它们是「预期为空」的字段，恒定是正常的，
+不要围绕它们写判据。

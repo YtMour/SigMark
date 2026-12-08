@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -344,19 +345,34 @@ private fun SigMarkScreen(
         }
     }
 
-    Scaffold(containerColor = Ink, topBar = { AppHeader(snapshot, busy, onRefresh, onExportRequest = { showExportConfirmation = true }) }) { padding ->
+    // ── 屏幕结构（自上而下，一层一个容器，绝不叠放）──────────────────────────
+    //  ① 品牌区：Scaffold.topBar，固定不随列表滚动 —— 图标 + 标题 + 一句状态 + 刷新/导出
+    //  ② 概览与操作：LazyColumn 的第 1 个 item
+    //  ③ 搜索：第 2 个 item
+    //  ④ 筛选：第 3 个 item —— 列表标题一行，其下一条可横向滚动的 chip 行；
+    //     「待确认 · N」是筛选状态，作为 chip 落在这一行里，不再是压在标题上的横条
+    //  ⑤ 内容列表：其后的 items，每个分类一张卡
+    // 层与层之间只有 LazyColumn 的 verticalArrangement 留白；没有一处用 Box 叠放去压文字。
+    Scaffold(
+        containerColor = Ink,
+        topBar = { BrandHeader(snapshot, busy, onRefresh, onExportRequest = { showExportConfirmation = true }) },
+    ) { padding ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = Space.Xxl),
+            contentPadding = PaddingValues(top = Space.Lg, bottom = Space.Xxl),
             verticalArrangement = Arrangement.spacedBy(Space.Md),
         ) {
-            item {
-                Column(Modifier.padding(horizontal = Space.Lg)) {
+            // ② 概览 + 采集操作：一个 Column 顺排，彼此靠 spacedBy 留白
+            item(key = "overview") {
+                Column(
+                    modifier = Modifier.padding(horizontal = Space.Lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.Md),
+                ) {
                     OverviewCard(snapshot)
                     if (snapshot == null && saved.isNotEmpty()) OutlinedButton(onClick = { showShelf = true }) { Text("上传报告") }
                     if (snapshot != null) {
-                        Row(Modifier.fillMaxWidth().padding(top = Space.Sm), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
                             Button(enabled = !busy, onClick = { onCollectAll(CapturePlan.FULL) }, modifier = Modifier.weight(1f)) { Text("整体获取") }
                             if (lanEnabled) OutlinedButton(enabled = !busy, onClick = { showShelf = true }, modifier = Modifier.weight(1f)) {
                                 Text("上传报告")
@@ -421,40 +437,47 @@ private fun SigMarkScreen(
                             Text("处理采集所需权限")
                         }
                     }
-                    Spacer(Modifier.height(Space.Md))
-                    SearchBox(query, onChange = { query = it })
-                    Spacer(Modifier.height(Space.Sm))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("采集目录", color = InkText, style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f))
-                        if (issueCount > 0) {
-                            Surface(onClick = { issuesOnly = !issuesOnly; selected = "all" },
-                                color = if (issuesOnly) Amber else CardColor,
-                                shape = RoundedCornerShape(RadiusSmall),
-                                border = BorderStroke(1.dp, if (issuesOnly) Amber else Stroke),
-                                modifier = Modifier.height(ChipHeight)) {
-                                Box(Modifier.fillMaxSize().padding(horizontal = Space.Md),
-                                    contentAlignment = Alignment.Center) {
-                                    Text(if (issuesOnly) "仅看待确认 · $issueCount" else "待确认 · $issueCount",
-                                        color = if (issuesOnly) Ink else Amber,
-                                        style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
                 }
             }
-            item {
-                androidx.compose.foundation.lazy.LazyRow(
-                    contentPadding = PaddingValues(horizontal = Space.Lg),
-                    horizontalArrangement = Arrangement.spacedBy(Space.Sm),
-                ) {
-                    item { CategoryChip("all", "全部", selected, onSelect = { selected = it }) }
-                    snapshot?.sections?.sortedBy {
-                        when (it.key) { "network" -> 0; "cellular" -> 1; else -> 2 }
-                    }?.forEach { section ->
-                        item { CategoryChip(section.key, section.title, selected,
-                            onSelect = { selected = it }) }
+            // ③ 搜索：独立一层，左右各留屏幕边距
+            item(key = "search") {
+                SearchBox(query, onChange = { query = it }, modifier = Modifier.padding(horizontal = Space.Lg))
+            }
+            // ④ 筛选：先一行「采集记录」标题 + 计数，再一条 chip 行。
+            //    「待确认 · N」不再是挂在标题右侧的悬浮横条，而是 chip 行里的一个筛选药丸——
+            //    标题独占一行、chip 独占下一行，两者物理上不可能叠在一起。
+            item(key = "filters") {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Space.Lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 标题只给字号与行高（headlineSmall 22/26），不写 height()，字形上下伸部完整
+                        Text("采集记录", color = InkText,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f))
+                        Text("${sections.sumOf { it.items.size }} 项", color = Muted,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.height(Space.Sm))
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = Space.Lg),
+                        horizontalArrangement = Arrangement.spacedBy(Space.Sm),
+                    ) {
+                        item { FilterChip("全部", selected == "all") { selected = "all" } }
+                        if (issueCount > 0) item {
+                            FilterChip(
+                                title = if (issuesOnly) "仅看待确认 · $issueCount" else "待确认 · $issueCount",
+                                selected = issuesOnly,
+                                accent = true,
+                                onClick = { issuesOnly = !issuesOnly; selected = "all" },
+                            )
+                        }
+                        snapshot?.sections?.sortedBy {
+                            when (it.key) { "network" -> 0; "cellular" -> 1; else -> 2 }
+                        }?.forEach { section ->
+                            item { FilterChip(section.title, selected == section.key) { selected = section.key } }
+                        }
                     }
                 }
             }
@@ -600,29 +623,40 @@ private fun windowDecorator(): (DeviceSnapshot) -> DeviceSnapshot {
 }
 
 @Composable
-private fun AppHeader(snapshot: DeviceSnapshot?, refreshing: Boolean, onRefresh: () -> Unit,
+private fun BrandHeader(snapshot: DeviceSnapshot?, busy: Boolean, onRefresh: () -> Unit,
     onExportRequest: () -> Unit) {
+    // ① 品牌区：固定的 Scaffold.topBar。这里只放「标题 + 一句状态」和两个动作，
+    //    不承载任何列表内容——它因此不会和下面的列表争空间，也不可能压住任何标题。
+    val statusLine = when {
+        snapshot == null -> "尚未采集 · 点按「刷新」开始本机采集"
+        else -> {
+            val total = snapshot.sections.sumOf { it.items.size }
+            val available = snapshot.sections.sumOf { s -> s.items.count { it.status == ValueStatus.AVAILABLE } }
+            "${snapshot.sections.size} 分类 · $total 项 · $available 已获取"
+        }
+    }
     Surface(color = Ink) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.Lg, vertical = Space.Sm),
             verticalAlignment = Alignment.CenterVertically) {
             Image(painter = painterResource(R.mipmap.ic_launcher), contentDescription = "SigMark 图标",
-                modifier = Modifier.size(39.dp))
-            Spacer(Modifier.width(Space.Sm))
+                modifier = Modifier.size(40.dp))
+            Spacer(Modifier.width(Space.Md))
             Column(Modifier.weight(1f)) {
+                // 品牌标题只给字阶、不写 height()：行高由 typography 提供，汉字上下伸部不会被裁
                 Text("印迹  SigMark", color = InkText, style = MaterialTheme.typography.titleMedium)
-                // 全大写 + 字距是设计里唯一允许的 letterSpacing 用法（caps pill 档）
-                Text("DEVICE INSPECTOR", color = Muted,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+                Spacer(Modifier.height(Space.Xs))
+                // 一句状态：这是品牌区的第二行，不是悬浮条
+                Text(statusLine, color = Muted, style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(onClick = onRefresh, enabled = !refreshing,
-                modifier = Modifier.height(39.dp),
+            Spacer(Modifier.width(Space.Sm))
+            OutlinedButton(onClick = onRefresh, enabled = !busy,
                 contentPadding = PaddingValues(horizontal = Space.Md),
                 shape = RoundedCornerShape(RadiusSmall), border = BorderStroke(1.dp, Stroke)) {
-                Text(if (refreshing) "采集中" else "刷新", style = MaterialTheme.typography.labelMedium)
+                Text(if (busy) "采集中" else "刷新", style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.width(Space.Sm))
             Button(onClick = onExportRequest, enabled = snapshot != null,
-                modifier = Modifier.height(39.dp),
                 contentPadding = PaddingValues(horizontal = Space.Md),
                 shape = RoundedCornerShape(RadiusSmall)) { Text("导出", style = MaterialTheme.typography.labelMedium) }
         }
@@ -676,8 +710,9 @@ private fun OverviewCard(snapshot: DeviceSnapshot?) {
     }
 }
 @Composable
-private fun SearchBox(value: String, onChange: (String) -> Unit) {
-    Surface(color = CardColor, shape = RoundedCornerShape(RadiusSmall), border = BorderStroke(1.dp, Stroke)) {
+private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, color = CardColor, shape = RoundedCornerShape(RadiusSmall),
+        border = BorderStroke(1.dp, Stroke)) {
         Row(Modifier.fillMaxWidth().height(45.dp).padding(horizontal = Space.Md),
             verticalAlignment = Alignment.CenterVertically) {
             // 这个放大镜是装饰字形，不做字阶（唯一允许的 fontSize 例外）
@@ -697,20 +732,29 @@ private fun SearchBox(value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun CategoryChip(key: String, title: String, selected: String, onSelect: (String) -> Unit) {
-    val isSelected = key == selected
+private fun FilterChip(title: String, selected: Boolean, accent: Boolean = false, onClick: () -> Unit) {
+    // 筛选药丸：形态对齐 design-tokens.css 的 `.chip`——胶囊形、Chip 灰底、16sp 字。
+    // 高度用 minHeight(ChipHeight) 兜底、由上下 padding 自然撑开，不写死 height()：
+    // 这样 16sp 的字在系统字体放大时也不会顶到边或被裁。
+    val fill = when {
+        selected && accent -> Amber          // 「待确认」选中：仍用唯一的提示色 Amber
+        selected -> Teal                     // 普通筛选选中：实心薄荷 + 舞台色字
+        else -> MintClover.Chip              // 未选：药丸炭灰
+    }
     Surface(
-        onClick = { onSelect(key) },
-        shape = RoundedCornerShape(RadiusSmall),
-        color = if (isSelected) Teal else CardColor,
-        border = BorderStroke(1.dp, if (isSelected) Teal else Stroke),
-        modifier = Modifier.height(ChipHeight),
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = fill,
+        border = if (accent && !selected) BorderStroke(1.dp, Amber.copy(alpha = 0.55f)) else null,
     ) {
-        // 药丸高度由 ChipHeight 固定，文字用 Box 居中：这样 16sp 的字在任何系统字体缩放下都不会顶到边
-        Box(Modifier.fillMaxSize().padding(horizontal = Space.Md), contentAlignment = Alignment.Center) {
-            Text(title, color = if (isSelected) Ink else Muted,
+        Box(
+            Modifier.defaultMinSize(minHeight = ChipHeight)
+                .padding(horizontal = Space.Md, vertical = Space.Xs),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(title, color = if (selected) Ink else MintClover.Text,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }
     }
 }

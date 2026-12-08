@@ -595,6 +595,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonBitnessMismatch,
 		scoreReasonGlesVersionMismatch,
 		scoreReasonDisplayResolutionMismatch,
+		scoreReasonDisplayRefreshMismatch,
 		scoreReasonReleaseApiMismatch,
 		scoreReasonUnknownSigner,
 		scoreReasonVerityNotEnforcingWhileVerified,
@@ -689,6 +690,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		{values: map[string]string{"cpu.hardware": "qcom", "media.avcDecoder": "c2.exynos.h264.decoder"}},
 		// RELEASE_API_MISMATCH：Android 14 却报 API 33。
 		{values: map[string]string{"system.release": "14", "system.api": "33"}},
+		// DISPLAY_REFRESH_MISMATCH：refresh 写 120、默认显示项是 90。
+		{values: map[string]string{"display.refresh": "120.0 Hz", "display.visibleDisplays": "默认显示 · 1080×2400 · 90.0 Hz"}},
 		// DISPLAY_RESOLUTION_MISMATCH：DisplayMetrics 与默认显示项不一致。
 		{values: map[string]string{"display.resolution": "1080 × 2400", "display.visibleDisplays": "默认显示 · 1440×3216 · 120.0 Hz"}},
 		// GLES_VERSION_MISMATCH：声明 3.2、驱动实测 3.1。

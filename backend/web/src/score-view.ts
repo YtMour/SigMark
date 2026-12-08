@@ -392,6 +392,8 @@ const reasonLabels: Record<string, string> = {
   SENSOR_FIFO_COUNT_EXCEEDS_TOTAL: '支持批处理的传感器数超过传感器总数（子集关系被违反）',
   // 采集器不是普通应用视角：报告里的读数不能当「App 可获得的值」。
   PRIVILEGED_SELINUX_DOMAIN: '采集器运行在特权 SELinux 域（不是普通应用视角）',
+  // 核集之和与声明核数不符，或已配置核数超过总数。
+  CPU_CORE_COUNT_MISMATCH: 'CPU 核集与声明核数对不上（核数被改写的典型形状）',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

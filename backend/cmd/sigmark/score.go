@@ -1439,6 +1439,10 @@ const scoreReasonSensorFifoCountExceedsTotal = "SENSOR_FIFO_COUNT_EXCEEDS_TOTAL"
 // 说明这份报告不是由普通应用上下文读出来的——其中读数不能当「App 可获得的值」。只记缺口。
 const scoreReasonPrivilegedSelinuxDomain = "PRIVILEGED_SELINUX_DOMAIN"
 
+// scoreReasonCoreCountMismatch：cpu.cpuParts 的核数之和与 cpu.cores 不符，
+// 或 coresConfigured 大于 cores（已配置核数不可能超过总数）。只记缺口。
+const scoreReasonCoreCountMismatch = "CPU_CORE_COUNT_MISMATCH"
+
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
 // 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
 const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
@@ -2297,6 +2301,9 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 采集器的 SELinux 域必须是普通应用域（不是 su/shell/system_app）。
 	if gap := selinuxDomainFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	if gap := coresConfiguredFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

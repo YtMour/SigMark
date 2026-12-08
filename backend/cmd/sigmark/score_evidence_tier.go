@@ -3,12 +3,14 @@
 // 从 score.go 拆出。这一块在 /7 之后不再信任设备自己写的那句话，改为一律过
 // attestationEvidence() 与 tierForState()。它是一根与 band 无关的独立判断，
 // 和评分主流程挤在一起时容易被当成「分数的一部分」——那正是 /7 要否掉的理解。
+//
+// 2026-12-09 二次拆分：本文件只留**类型与档位判定**（状态 → 档位是一条政策映射，
+// 四个分支就是全部政策），参数读取与状态组装搬到 score_evidence_tier_evidence.go。
+// 拆的理由不是行数：原 attestationEvidence 一个函数里同时放了「读参数」「解 base64」
+// 「验签」「判状态」四件事，而「拒绝是粘性的」这条纪律只在那段读循环中间出现一次，
+// 改动它的人字面上看不见它。分开之后，粘性纪律只存在于 readAttestationInputs 一处，
+// 档位政策只存在于 tierForState 一处，两边各自可读、各自可测。
 package main
-
-import (
-	"encoding/base64"
-	"strings"
-)
 
 // Evidence tier values. Ordered from weakest to strongest.
 const (
@@ -48,7 +50,7 @@ const (
 
 // AttestationEvidence is what the tier decision rests on, kept structured so the report
 // can show *why* a device did or did not reach ATTESTED. It is filled by
-// attestationEvidence below and consumed by evidenceTier.
+// attestationEvidence (score_evidence_tier_evidence.go) and consumed by evidenceTier.
 type AttestationEvidence struct {
 	// State is one of the AttestationState* constants.
 	State string
@@ -82,22 +84,6 @@ type AttestationEvidence struct {
 	Detail string
 }
 
-// attestationChainParameter is the wire key that carries the certificate chain, when a
-// capture includes one. It is deliberately NOT in the protocol allowlist yet: the App does
-// not transport the chain, so a report cannot carry this field today, and adding it to the
-// allowlist without the client half would reject every report that omitted it or accept a
-// field nothing fills.
-//
-// Reading it anyway is what makes the wiring real rather than decorative: the moment a
-// future field set adds this key (client + allowlist + registry together), the tier starts
-// using verified evidence with no change here. Until then every capture resolves to
-// AttestationStateAbsent, which is the truth, and the report says so out loud.
-const attestationChainParameter = "environment.attestationChain"
-
-// attestationChallengeParameter 与链成对。字段集 31 起进白名单；在此之前
-// ExpectedChallenge 恒为 nil，任何采集最多只能到 Unbound。
-const attestationChallengeParameter = "environment.attestationChallenge"
-
 func evidenceTierLabel(tier string) string {
 	switch tier {
 	case TierAttested:
@@ -107,166 +93,6 @@ func evidenceTierLabel(tier string) string {
 	default:
 		return "仅设备自述"
 	}
-}
-
-// attestationEvidence extracts the attestation material from a capture and decides which
-// of the four AttestationState* cases applies.
-//
-// ## Why this replaced a substring match
-//
-// The previous implementation read environment.keyProtection's detail text and returned
-// ATTESTED when it contained "信任根=Google 硬件认证根". That sentence is written by the App,
-// on the device, from a string comparison of the certificate's issuer name against the text
-// "Key Attestation CA". So the tier asserted "hardware-signed evidence" on the strength of
-// the device's own claim — exactly the property an attestation chain exists to escape. Any
-// ROM that emitted that sentence reached ATTESTED with no chain at all.
-//
-// ## What it does now
-//
-//  1. If the capture carries chain bytes (attestationChainParameter), the chain is run
-//     through VerifyAttestationChain. Trusted + Google hardware root + challenge match is
-//     the only path to AttestationStateVerified. A failure is AttestationStateRejected with
-//     the verifier's reason preserved; a chain that verifies but is not bound to this
-//     capture is AttestationStateUnbound.
-//  2. If the capture carries no chain, the state is AttestationStateAbsent — regardless of
-//     how confident the device's own summary sounds. The summary is still parsed, into
-//     AttestationEvidence.Claimed, because "the device claimed a Google root and submitted
-//     nothing" is a useful thing for a reviewer to see. It just cannot buy a tier.
-//
-// The three states are distinct on the wire because the tier decision must be able to say
-// "we could not look" (absent), "we looked and it is wrong" (rejected) and "it is right but
-// belongs to another capture" (unbound) — the collapse of those three into one boolean is
-// the defect this whole change is about.
-func attestationEvidence(parameters []Parameter) AttestationEvidence {
-	var chain, challenge string
-	var summary string
-	var haveChain, haveChallenge bool
-	// A refusal is sticky. A capture that carries a RESTRICTED row and an AVAILABLE row for the
-	// same key must not be read generously — the refusal is the one fact that must never be
-	// dropped, which is the same rule parameterStatus follows elsewhere in this file. Without
-	// this flag, a later AVAILABLE row would silently overwrite the denial.
-	var refused bool
-	for _, p := range parameters {
-		switch {
-		case p.Group+"."+p.Key == attestationChainParameter:
-			if p.Status != "AVAILABLE" {
-				refused = true
-				continue
-			}
-			if p.Value != nil {
-				chain, haveChain = *p.Value, true
-			}
-		case p.Group+"."+p.Key == attestationChallengeParameter:
-			// 挑战值只做「记录」，真正的消费校验在 submit 里做（那里有 db 与 ctx）。
-			// 这里保留读取，是因为离线校验（evidence-verify / romcheck）没有 db，
-			// 仍然需要把挑战值带进验签，只是无法判断它是否服务端下发。
-			if p.Status != "AVAILABLE" {
-				refused = true
-				continue
-			}
-			if p.Value != nil {
-				challenge, haveChallenge = *p.Value, true
-			}
-		case p.Key == "keyProtection":
-			if p.Value != nil {
-				summary = *p.Value
-			}
-			if p.Note != "" {
-				summary += "\x00" + p.Note
-			}
-		}
-	}
-	if refused {
-		haveChain = false
-	}
-
-	evidence := AttestationEvidence{State: AttestationStateAbsent}
-	// The claim is recorded even when no chain is submitted: it is what the device said,
-	// and comparing it to a verified result is the point of ATTESTATION_CONFLICT below.
-	switch {
-	case strings.Contains(summary, "信任根=Google 硬件认证根"):
-		evidence.Claimed = AttestationRootGoogleHardware
-	case strings.Contains(summary, "信任根=软件认证根"):
-		evidence.Claimed = "SOFTWARE"
-	case strings.Contains(summary, "信任根=非 Google 根"):
-		evidence.Claimed = "OEM"
-	}
-	// The boot state the device read out of its own certificate. Recorded the same way:
-	// useful for the conflict cross-check, never counted as verified.
-	evidence.ClaimedBootState = summaryBootState(summary)
-
-	// 线上格式是 base64 的单行字符串（字段值不能含换行），而验证器要的是 DER 字节。
-	// 解码失败时**不要**退回原文去验：那会把一段乱码当成"链"喂进解析器，
-	// 得到一个 PARSE_FAILED，看起来像"链是假的"。宁可显式说"这段值不是链"。
-	var chainBytes []byte
-	if haveChain {
-		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(chain))
-		if err != nil {
-			evidence.State = AttestationStateRejected
-			evidence.Reason = AttestationReasonParseFailed
-			evidence.Detail = "attestationChain 不是合法 base64，无法当作证书链验签。"
-			return evidence
-		}
-		chainBytes = decoded
-	}
-
-	if !haveChain || !AttestationChainSubmitted(chainBytes) {
-		// No material to verify. Say so plainly rather than inferring a tier from a
-		// sentence the device authored.
-		evidence.Detail = "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。"
-		if evidence.Claimed == AttestationRootGoogleHardware {
-			evidence.Detail = "本次采集没有提交可用于验签的证书链，" +
-				"但设备自述信任根为 Google 硬件认证根——这一句是设备自己写的，未经验签，不能作为证据。"
-		}
-		return evidence
-	}
-
-	// 字段集 31 起，挑战值随链一起传输。有挑战值才可能到 Verified：
-	// 只验签名只能证明「这条链是真的」，不能证明「它是这次采集的」。
-	var expectedChallenge []byte
-	if haveChallenge {
-		decoded, err := base64.StdEncoding.DecodeString(challenge)
-		if err != nil {
-			// 挑战值解不开时不要猜：显式记为未绑定，而不是当作没有挑战值放行。
-			evidence.State = AttestationStateUnbound
-			evidence.Reason = AttestationReasonParseFailed
-			evidence.Detail = "挑战值不是合法 base64，无法确认这条链属于本次采集。"
-			return evidence
-		}
-		expectedChallenge = decoded
-	}
-	result := VerifyAttestationChain(chainBytes, AttestationOptions{
-		ExpectedChallenge: expectedChallenge,
-	})
-	evidence.RootKind = result.RootKind
-	evidence.Reason = result.Reason
-	evidence.ChallengeChecked = result.ChallengeChecked
-	evidence.SecurityLevel = result.SecurityLevel
-	evidence.VerifiedBootState = result.VerifiedBootState
-
-	if !result.Trusted {
-		evidence.State = AttestationStateRejected
-		evidence.Detail = "提交了认证证书链，但验签失败（" + result.Reason + "，失败阶段 " +
-			result.FailedAt + "）。这是对证据本身的否定，不是「没读到」。"
-		return evidence
-	}
-	if result.RootKind != AttestationRootGoogleHardware {
-		evidence.State = AttestationStateRejected
-		evidence.Detail = "证书链自洽，但信任根不是 Google 硬件认证根（" + result.RootKind +
-			"），无法据此认定硬件签名证据。"
-		return evidence
-	}
-	if !result.ChallengeChecked {
-		// Verified, but nothing ties the statement to this capture. A chain copied from
-		// another device would pass every signature check above.
-		evidence.State = AttestationStateUnbound
-		evidence.Detail = "证书链验签通过，但本次采集没有挑战值可比对，" +
-			"无法确认这份声明属于本次采集（可能是从别的设备抄来的）。"
-		return evidence
-	}
-	evidence.State = AttestationStateVerified
-	evidence.Detail = "证书链验签通过并绑定本次采集，信任根为 Google 硬件认证根。"
-	return evidence
 }
 
 // evidenceTier derives the evidence tier from what the capture actually contains, and

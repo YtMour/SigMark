@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,40 @@ import (
 //
 // 例外：那个 IfStmt 自己的条件里调用的函数是合法的（它就是这条分支的判据）。
 func TestNoFindingCallNestsInsideAnotherBranch(t *testing.T) {
-	const path = "score.go"
+	// **扫描面必须是整个包，不是单个文件。**
+	// 2026-12-09 拆分 score.go（3667 → 754 行）之后，这里原来写死的 `const path = "score.go"`
+	// 会让守卫**静默变窄**：新文件 axis_declaration.go 里的 14 处判据调用直接脱离视野，
+	// 而测试仍然是绿的——「守卫还在跑」和「守卫还在保护」是两件事。
+	// 所以改成遍历包内全部非测试源文件：以后谁再拆文件，不需要回来改这里。
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("枚举包内源文件失败：%v", err)
+	}
+	scanned := 0
+	violations := []string{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		scanned++
+		violations = append(violations, nestingViolationsIn(t, path)...)
+	}
+	// 防御：如果哪天所有源文件都被排除（例如改成子包），这条会立刻发现「0 个文件被扫」，
+	// 而不是继续绿着什么都没检查。
+	if scanned == 0 {
+		t.Fatalf("一个源文件都没扫到——守卫失去保护面，必须先修它")
+	}
+	if len(violations) > 0 {
+		t.Fatalf("判据调用藏在了别人的分支里（它们只会在那条分支成立时才执行）：\n  %s",
+			strings.Join(violations, "\n  "))
+	}
+}
+
+// nestingViolationsIn 扫描单个源文件，返回「判据调用藏在别人 if 分支里」的违规描述。
+//
+// 抽成 helper 是为了让上面对整包遍历：文件数与判据数都在涨，扫描面不能靠人手维护。
+func nestingViolationsIn(t *testing.T, path string) []string {
+	t.Helper()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, 0)
 	if err != nil {
@@ -34,7 +68,6 @@ func TestNoFindingCallNestsInsideAnotherBranch(t *testing.T) {
 		t.Fatalf("读 %s 失败：%v", path, err)
 	}
 	lines := strings.Split(string(source), "\n")
-
 	violations := []string{}
 	ast.Inspect(file, func(node ast.Node) bool {
 		ifStmt, ok := node.(*ast.IfStmt)
@@ -72,10 +105,7 @@ func TestNoFindingCallNestsInsideAnotherBranch(t *testing.T) {
 		})
 		return true
 	})
-	if len(violations) > 0 {
-		t.Fatalf("判据调用藏在了别人的分支里（它们只会在那条分支成立时才执行）：\n  %s",
-			strings.Join(violations, "\n  "))
-	}
+	return violations
 }
 
 // isJudgementCall 只认本仓库的判据命名约定。

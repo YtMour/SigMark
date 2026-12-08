@@ -204,9 +204,48 @@ func TestDeclarationRegistryEmptyDoesNotPanic(t *testing.T) {
 	if deductions == nil || gaps == nil {
 		t.Fatalf("真注册表在空参数下返回了 nil：%v / %v", deductions, gaps)
 	}
-	if len(deductions) != 0 || len(gaps) != 0 {
-		t.Fatalf("空参数下示例判据不该说话，却产出了 %+v / %+v", deductions, gaps)
+	if len(deductions) != 0 {
+		t.Fatalf("空参数下不该有任何扣分，却产出了 %+v", deductions)
 	}
+	// 空参数下**唯一**允许出声的是批 4 的 ATTESTATION_UNSUBMITTED：一份连认证材料都没有的
+	// 报告，正是「压根没有东西可验」这个缺口最该说话的形状（见 score_reasons.go 里
+	// scoreReasonAttestationUnsubmitted 的说明）。它回答的不是「这台机可不可疑」，
+	// 所以它不是「示例判据在读数缺失时说话了」的反例。其余判据必须沉默。
+	if rest := declarationGapsWithoutAttestationUnsubmitted(t, gaps); len(rest) != 0 {
+		t.Fatalf("空参数下除「认证未提交」外不该有缺口，却还有 %+v", rest)
+	}
+}
+
+// declarationGapsWithoutAttestationUnsubmitted 摘掉「这份报告根本没有认证材料」那一条缺口，
+// 并断言它恰好出现一次、点名的是客户端将来会填的那一列。
+//
+// 为什么需要这个过滤器：①–⑤ 造的都是「只有几条字段行」的合成载荷，本来就不带认证链，
+// 所以 ATTESTATION_UNSUBMITTED 在它们身上**必然**出一次。它证明的是「这次没有东西可验」，
+// 与这些结构测试要守的事（Code 可指名、顺序即语义、空表不崩）互不相干。
+// 把这一条显式摘掉，而不是把断言放宽成「有缺口也行」：后者会让这几条测试再也看不出
+// 别的判据什么时候开始说话——那正是本仓库最怕的「绿着但不管事」。
+func declarationGapsWithoutAttestationUnsubmitted(t *testing.T, gaps []scoreUndetermined) []scoreUndetermined {
+	t.Helper()
+	out := make([]scoreUndetermined, 0, len(gaps))
+	found := 0
+	for _, gap := range gaps {
+		if gap.Reason != scoreReasonAttestationUnsubmitted {
+			out = append(out, gap)
+			continue
+		}
+		found++
+		if gap.Axis != axisDeclaration {
+			t.Fatalf("「认证未提交」的缺口落在 %q 轴上，应当在声明轴 %q 上", gap.Axis, axisDeclaration)
+		}
+		if !sameStrings(gap.Keys, []string{attestationChainParameter}) {
+			t.Fatalf("「认证未提交」的缺口点名了 %v，应当是 %q（那是客户端将来会填的那一列）",
+				gap.Keys, attestationChainParameter)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("「认证未提交」的缺口出现了 %d 次，应当在每份不带认证材料的载荷上恰好一次", found)
+	}
+	return out
 }
 
 // ⑤ 示例判据必须是活的：包一层不能变成空转。
@@ -219,6 +258,7 @@ func TestDeclarationRegistryPrivilegedSelinuxProbeEmitsGap(t *testing.T) {
 	_, gaps := runDeclarationProbes(declarationArgs{
 		Parameters: scoreFixture(map[string]string{"environment.selinuxDomain": "su"}, nil),
 	})
+	gaps = declarationGapsWithoutAttestationUnsubmitted(t, gaps)
 	if len(gaps) != 1 {
 		t.Fatalf("su 域应当产出 1 条缺口，实际 %d 条：%+v", len(gaps), gaps)
 	}
@@ -237,6 +277,7 @@ func TestDeclarationRegistryPrivilegedSelinuxProbeEmitsGap(t *testing.T) {
 		_, gaps := runDeclarationProbes(declarationArgs{
 			Parameters: scoreFixture(map[string]string{"environment.selinuxDomain": domain}, nil),
 		})
+		gaps = declarationGapsWithoutAttestationUnsubmitted(t, gaps)
 		if len(gaps) != 0 {
 			t.Fatalf("%q 是普通应用域，却报了缺口：%+v", domain, gaps)
 		}
@@ -246,6 +287,7 @@ func TestDeclarationRegistryPrivilegedSelinuxProbeEmitsGap(t *testing.T) {
 	_, gaps = runDeclarationProbes(declarationArgs{
 		Parameters: scoreFixture(map[string]string{}, nil),
 	})
+	gaps = declarationGapsWithoutAttestationUnsubmitted(t, gaps)
 	if len(gaps) != 0 {
 		t.Fatalf("没有读数却报了缺口：%+v", gaps)
 	}
@@ -482,6 +524,157 @@ func TestDeclarationRegistryBatchThreeKeepsInlineOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+// ⑩ 批 4 十二条的顺序必须等于原来内联的顺序。
+//
+// 与 ⑦⑧⑨ 同一个理由（顺序即语义），但这一批多守两件事：
+//
+//  1. **这是第一批搬扣分的判据**。前三批十七条只产出缺口，顺序错了最多少一条提示；
+//     这一批的扣分进轴分、轴分进总分、总分进 band，而 R2 的「同一根因只算一次」正是靠
+//     「哪条判据先定价」维持的（例如硬通道冲突先于 overlay 定价、认证矛盾先于缺口）。
+//  2. 其中两条是**双返回值**（DECLARATION_TIMELINE / SOC_FREQ_TABLE）。它们「要么扣分、
+//     要么缺口」的纪律由 ⑪ 单独钉住，这里只钉位置。
+//
+// 定位方式仍是「按 Code 找起点」，不假定自己在尾部：将来再有批次接在后面，这条不会
+// 因为它不再是尾部而红（⑧ 曾经写成「尾部六条」，批 3 接上就红了一次——红的原因是写法
+// 过期，不是判据错了）。
+func TestDeclarationRegistryBatchFourKeepsInlineOrder(t *testing.T) {
+	codes := declarationProbeCodes()
+	want := []string{
+		"OVERLAY_EVIDENCE_GAP",
+		scoreReasonModelCodenameMismatch,
+		"IDENTITY_COVERAGE_GAP",
+		scoreCodeModelCodenameConflict,
+		scoreCodeBuildIdCodenameConflict,
+		scoreCodeBoardProductCodenameConflict,
+		scoreCodeHardwareCodenameConflict,
+		"DECLARATION_TIMELINE",
+		"SOC_FREQ_TABLE",
+		"ATTESTATION_CONFLICT",
+		"ATTESTATION_GAP",
+		"ATTESTATION_UNSUBMITTED",
+	}
+	start := -1
+	for index, code := range codes {
+		if code == want[0] {
+			start = index
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("注册表里找不到批 4 的第一条 %q：%v", want[0], codes)
+	}
+	if start+len(want) > len(codes) {
+		t.Fatalf("批 4 从位置 %d 开始，但注册表只有 %d 条，放不下十二条：%v", start, len(codes), codes)
+	}
+	for index := range want {
+		if codes[start+index] != want[index] {
+			t.Fatalf("注册表位置 %d 是 %q，原来内联的顺序是 %q（顺序变了，扣分的先后与 R2 的「只算一次」就变了）",
+				start+index, codes[start+index], want[index])
+		}
+	}
+
+	// 批 4 必须紧跟在批 3 之后：批 3 是原内联顺序里紧邻的上一段，
+	// 十二条不能越过它们跑到更前面去（那会和 ⑨ 撞车，两批的顺序语义互相矛盾）。
+	batchThree := []string{
+		scoreReasonCoreCountMismatch,
+		"BOOT_STATE_SELF_CONSISTENCY",
+		"APP_PROVENANCE",
+		scoreReasonBitnessMismatch,
+		scoreReasonGlesVersionMismatch,
+		scoreReasonDisplayResolutionMismatch,
+		scoreReasonDisplayRefreshMismatch,
+		scoreReasonReleaseApiMismatch,
+	}
+	before := start - len(batchThree)
+	if before < 0 {
+		t.Fatalf("批 4 从位置 %d 开始，前面放不下批 3 的八条：%v", start, codes)
+	}
+	for index := range batchThree {
+		if codes[before+index] != batchThree[index] {
+			t.Fatalf("批 3 第 %d 条在注册表位置 %d 是 %q，应当是 %q（批 4 不该插到批 3 中间）",
+				index, before+index, codes[before+index], batchThree[index])
+		}
+	}
+}
+
+// ⑪ 双返回值判据必须二选一：`(deduction, gap)` 在 Run 里不许两边同时吐。
+//
+// 为什么值得单独立一条：declarationTimeline / declarationFreqTable 的返回值形状本来是
+// 「要么矛盾、要么缺口」。搬进注册表时最容易犯的错是「反正 Run 能返回两个切片，那就都
+// 返回」——那样同一件事既扣 5 / 12 分、又算作未定，读者只能得出「扣分是猜的」：
+// 扣分要进 band，缺口要进「这次没核成」的叙事，两个结论互相打架。
+//
+// 所以这条用例对每条判据各造两组载荷：一组必然扣分、一组必然缺口，然后断言
+// **另一侧是空的**。只断言「扣分那一组扣了分」不够——那证明不了它没有顺手也吐一条缺口。
+func TestDeclarationRegistryDoubleReturnProbesEmitExactlyOneSide(t *testing.T) {
+	cases := []struct {
+		code        string
+		deductPays  map[string]string
+		gapPays     map[string]string
+		deductCode  string
+		gapContains string
+	}{
+		{
+			// 真实伪装样本的形状：buildTime 2024-08-13 / patch 2026-07-05，晚 23 个月。
+			code:       "DECLARATION_TIMELINE",
+			deductPays: map[string]string{"system.buildTime": "2024-08-13T01:28:42Z", "system.patch": "2026-07-05"},
+			// 行在档、值读不懂 → 缺口（不是沉默）。patch 缺席不算缺口，所以只造一侧坏值。
+			gapPays:     map[string]string{"system.buildTime": "不是时间"},
+			deductCode:  "DECLARATION_TIMELINE_INVERSION",
+			gapContains: "system.buildTime",
+		},
+		{
+			// 声明的 SoC 已登记、而阶梯是另一颗芯片的 → 矛盾。
+			code:       "SOC_FREQ_TABLE",
+			deductPays: map[string]string{"system.socModel": "gs101", "cpu.cpufreqTable": sdm845Table},
+			// 阶梯读了，但声明里没有一颗登记过的 SoC → SOC_FREQ_UNCOMPARABLE。
+			gapPays:     map[string]string{"cpu.cpufreqTable": sdm845Table},
+			deductCode:  "SOC_FREQ_TABLE_MISMATCH",
+			gapContains: "cpu.cpufreqTable",
+		},
+	}
+
+	for _, c := range cases {
+		probe := declarationProbeByCode(t, c.code)
+
+		deductions, gaps := probe.Run(declarationArgs{Parameters: scoreFixture(c.deductPays, nil)})
+		if len(deductions) != 1 || deductions[0].Code != c.deductCode {
+			t.Fatalf("%s 的扣分侧应当恰好一条 %s，实际 %+v", c.code, c.deductCode, deductions)
+		}
+		if len(gaps) != 0 {
+			t.Fatalf("%s 已经扣分了，却又吐了 %d 条缺口：%+v（同一件事既扣分又算未定，读者只会认为扣分是猜的）",
+				c.code, len(gaps), gaps)
+		}
+
+		deductions, gaps = probe.Run(declarationArgs{Parameters: scoreFixture(c.gapPays, nil)})
+		if len(deductions) != 0 {
+			t.Fatalf("%s 的缺口侧不该扣分，却扣了 %+v（缺口是 0 分的判据，扣分说明两侧都吐了）",
+				c.code, deductions)
+		}
+		if len(gaps) != 1 {
+			t.Fatalf("%s 的缺口侧应当恰好一条缺口，实际 %d 条：%+v", c.code, len(gaps), gaps)
+		}
+		if !containsString(gaps[0].Keys, c.gapContains) {
+			t.Fatalf("%s 的缺口点名了 %v，应当含 %q", c.code, gaps[0].Keys, c.gapContains)
+		}
+	}
+}
+
+// declarationProbeByCode 按 Code 取一条判据，取不到就 Fatal。
+//
+// 取不到时 Fatal 而不是 Skip：上面那些用例守的是「这条判据还在注册表里、位置还对",
+// 一条被改名或被删掉的判据必须红，否则守卫会安静地不再检查任何东西。
+func declarationProbeByCode(t *testing.T, code string) declarationProbe {
+	t.Helper()
+	for _, probe := range declarationProbes() {
+		if probe.Code == code {
+			return probe
+		}
+	}
+	t.Fatalf("注册表里找不到判据 %q：%v", code, declarationProbeCodes())
+	return declarationProbe{}
 }
 
 // declarationGapKeys 把一组缺口里的全部字段键摊平并排序。

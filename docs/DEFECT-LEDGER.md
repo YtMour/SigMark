@@ -725,3 +725,7 @@ B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报�
 `Imagination`/`ARM`/`Qualcomm` 之外的厂商名一律放过（认不出不等于矛盾），
 这条纪律由 `TestGraphicsStackPassesUnknownVendors` 钉住——第一版把 `Imagination` 当成
 「认不出的厂商」写进测试，反而暴露了我把「认得出 PowerVR」写错了期望。
+**控制台已接（2026-12-08 夜）**：报告详情页现在有三块新面板——真值标注、反事实探针、判据盲区。
+盲区面板直接调 `POST /api/admin/reports/{id}/blindspot`，把「探了 N 个 / 发现 M 个 / 沉默 K 个」
+与沉默字段表摊在同一页；文案里写着「只算不改，不落库」与「沉默 ≠ 无害」。
+守卫 `test/blindspot-panel.test.mjs` 渲染真实 markup，断言首帧没有结果表。

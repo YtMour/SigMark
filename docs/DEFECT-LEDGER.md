@@ -982,4 +982,16 @@ app_provenance.go 的已知签名表」——让下一个人知道该改哪里�
 守卫四条，含「同一条证书的大小写与冒号写法都必须认」——不归一化会让一条证书看起来像两个。
 
 **第三次被同一条守卫抓到**：接入时我又把调用插进了 `declarationTimeline` 的 `if` 分支内部，
-`TestNoFindingCallNestsInsideAnotherBranch` 第三次当场发现。三次都是同一个位置、同一个错误。
+`TestNoFindingCallNestsInsideAnotherBranch` 第三次当场发现。三次都是同一个位置、同一个错误。| BL20 | **进程位宽与架构能力没人比**：64 位进程必须跑在 64 位 arch/ABI 上 | **已修·有守卫**（`process_bitness.go`，只判 64 方向，只记缺口） |
+
+**BL20 与 BL10 的分工**：BL10 比「abi64 ⊆ abis」与「64 位 ABI 配 32 位 arch」；这条补另一半——
+即使把 `arch` 与 `abi64` **一起**改成 32 位的自洽组合，`processBitness` 仍会说「我是 64 位」，
+那时只有这条能发现。
+
+**反方向不判**：32 位进程跑在 64 位内核上完全正常（很多应用至今只有 armeabi-v7a 包）。
+这条纪律由 `TestBitnessSilentOnRealAndPlausibleValues` 里 `32/aarch64` 那一组钉住。
+
+**实测**：离线重放 75 份 **0 变化**（库里全 `64 / aarch64 / arm64-v8a`）。
+
+**这轮接入位置是对的**：这次先查 `declarationTimeline` 的行号、插到它**前面**，
+`TestNoFindingCallNestsInsideAnotherBranch` 没再报——前三次的错法到此为止。

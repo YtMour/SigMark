@@ -406,6 +406,8 @@ const reasonLabels: Record<string, string> = {
   GLES_VERSION_MISMATCH: '系统声明的 GLES 版本与驱动实测不一致',
   // 同一块屏的两次读数对不上（DisplayMetrics vs visibleDisplays）。
   DISPLAY_RESOLUTION_MISMATCH: 'DisplayMetrics 与默认显示的分辨率对不上',
+  // Android 版本名与 API 级别不成对（标准映射）。
+  RELEASE_API_MISMATCH: 'Android 版本名与 API 级别不成对',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

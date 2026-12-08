@@ -1391,6 +1391,11 @@ const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 // 两侧都是我们认识的事实，凑在一份报告里只能说明其中一个是改的。
 const scoreCodeModelCodenameConflict = "MODEL_CODENAME_CONFLICT"
 
+// scoreCodeBuildIdCodenameConflict：构建号里带着别的已登记代号。
+// 10 分、不压档：与型号↔代号同档——它证明「有一处声明是改的」，不指认整台机器是假的。
+const scoreCodeBuildIdCodenameConflict = "BUILD_ID_CODENAME_CONFLICT"
+const scoreBuildIdCodenameConflictPoints = 10
+
 // 10 分、不压档：与 overlay 路径冲突同档。它证明「有一处声明是改的」，
 // 但不指认整台机器是假的（那要决定性上限，见 R11 的取舍）。
 const scoreModelCodenameConflictPoints = 10
@@ -2180,6 +2185,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 
+	// 构建号里带着别的已登记代号：不需要基线，靠的是构建号自身与声明代号的自洽。
+	if deduction := buildIdCodenameConflict(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	}
 	// virtual_build_markers belongs to the behavior axis and is deducted there, so the
 	// declaration axis never touches it (R2: one root cause, one hit). The frontend
 	// pins undetermined[].reason to the four field states, so this is deliberately not

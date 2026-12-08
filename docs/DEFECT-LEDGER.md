@@ -696,7 +696,7 @@ select count(*) from regexp_matches(value, '(?:rro|idmap|vendor_dir|...):([a-z0-
 | # | 缺陷 | 状态 |
 | --- | --- | --- |
 | BL1 | **读不到没人说话**：`buildId` / `brand` / `type` / `board` / `product` / `cpu.hardware` 在档但读不到时，判定文档里一个字都没有（rom-review 有 target-silent，但那是另一个端点，判定文档看不到） | **已修·有守卫**（`identity_coverage.go`，0 分只记缺口；三条沉默边界：不在档 / 可读 / 已被点名） |
-| BL2 | **改值没人发现**：`buildId` / `brand` / `type` 改成另一个合理值，判定完全不动 | **未修**——它需要**基线比对**（`rom_review` 已有，但没有基线时它沉默）；没有基线就不该判，凭空造基线比不判更糟 |
+| BL2 | **改值没人发现**：`buildId` / `brand` / `type` 改成另一个合理值，判定完全不动 | **半修·有守卫**：`buildId` 已补「构建号里的代号 ↔ 声明代号」自洽判据（`buildid_codename.go`，10 分不压档，不需要基线）；`brand`/`type` 仍要基线，等有可信样本 |
 | BL3 | `cpu.hardware` / `system.board` / `system.product` 抄成别的机型零成本（identity 三对只比 model/device/sku） | **未修**——与 R1 同源，需要「代号 ↔ 板级/产品级」的登记表；扩表是风险动作，先记录 |
 
 B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报告里这六个字段要么有值、要么整行不在档，

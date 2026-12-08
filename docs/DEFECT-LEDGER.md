@@ -1172,3 +1172,36 @@ security **35 PASS**、web **238 pass**、`tsc` 干净、`readyz` ready（fieldS
 每次都是 `TestNoFindingCallNestsInsideAnotherBranch` 事后抓出来的。注册表把「插在哪」这个问题取消掉，
 比那条守卫更彻底。分类迁移计划写在 `declaration_registry.go` 的注释里——
 **产 cap 的、三个覆盖率单元、三条互斥 if-else 明确不搬**（接口装不下，硬搬只是换个马甲）。
+---
+
+## 第十类缺陷：测试把「代码放在哪个文件」当成契约（2026-12-09）
+
+**同一形状出现六次**，全部发生在拆分大文件的过程中：
+
+| # | 位置 | 症状 |
+| --- | --- | --- |
+| 1 | `judgement_nesting_test.go` 写死 `score.go` | 静默变窄：axis_declaration.go 的 14 处判据调用脱离视野 |
+| 2 | `baseline_accuracy_test.go` 手写判定文件清单 | 静默变窄：新拆的 6 个文件漏检 |
+| 3 | `basis_whitelist_coverage_test.go` 写死 `hardware_facts.go` | 拆分者为迁就它，不敢把 basis 字面量搬走 |
+| 4 | `reason_labels_crosslang_test.go` 写死 `score-view.ts` | 拆成 7 个文件后直接变红 |
+| 5 | `device-profile-evidence.test.mjs` 写死 `hardware_facts.go` | 拆成 4 个文件后 TypeError |
+| 6 | `challenge_binding_test.go` 写死 `main.go` | 元守卫上线当天抓到（main.go 是下一个最可能被拆的） |
+
+**为什么这是一种缺陷而不是洁癖**：前三次是「守卫还在跑，但保护面少了一半」——测试是绿的，
+所以没人会去看它。后三次是「直接红」——但红的原因是测试过期，不是代码坏了，于是最省事的
+修法就是改断言，而那会把守卫改成只看新文件名，下一次拆分再犯一遍。
+
+**根治手段**：`TestNoTestPinsASingleSourceFile`（`source_scan_guard_test.go`）。
+它扫所有 `*_test.go` 与 `web/test/*.mjs`，凡是 `ReadFile("xxx.go")` 这类「按名字读单个源文件」
+的写法就报错，只放行写清理由的豁免项（目前只有语料快照 `report-bodies.json`）。
+
+**它上线当天就抓到第 6 例**，而且是其中最危险的一个：`main.go` 是路由 + 处理函数 + 启动逻辑
+挤在一起的文件，下一个该拆的就是它。
+
+**修第 6 例时踩到的第二个坑**：把「读一个文件」改成「拼起整个包」之后，那条守卫比的是
+**字节偏移量**（`reset < classify < assign`）。跨文件拼接的偏移量毫无意义——拼接顺序决定结论。
+所以正确改法不是「拼起来」，而是「找到包含锚点的那一个文件，在它内部比较顺序」。
+这条写进了那条测试的注释。
+
+**顺带记一条元教训**：这六次里有五次是别的 agent 做的，一次是我做的。它们的共同点是
+「测试里写了一个文件名字符串」——而字符串不会报错、不会过期报警，它只是慢慢地不再覆盖新代码。

@@ -72,9 +72,11 @@ def scan_other(path: Path):
     decls = len([l for l in lines if re.match(r"^(export\s+)?(type|interface|enum)\b", l)])
     return len(lines), funcs, longest, longest_name, decls
 
-
-def shape_of(lines, funcs, longest):
-    if funcs <= 6 and longest < FUNC_LIMIT:
+def shape_of(lines, funcs, longest, decls):
+    # 只有**同时又长又简单**才算数据型：行数超一半阈值、或声明块超阈值，
+    # 且函数少、无长函数。否则一个 60 行 2 函数的小文件也会被误判成「数据」，
+    # 把真正的超标量掩盖掉（第一次跑出 178 个"数据型"就是这么来的）。
+    if funcs <= 6 and longest < FUNC_LIMIT and (lines > LINE_LIMIT // 2 or decls > DECL_LIMIT):
         return "数据/配置型（长但简单）"
     if longest >= 200:
         return "巨型函数型（一个函数吃掉全文）"
@@ -86,6 +88,7 @@ def shape_of(lines, funcs, longest):
 def main() -> int:
     root = Path(__file__).resolve().parents[2]
     rows = []
+    data_rows = []
     for label, relative, pattern, is_go in ROOTS:
         base = root / relative
         if not base.exists():
@@ -98,6 +101,22 @@ def main() -> int:
             except OSError:
                 continue
             lines, funcs, longest, longest_name, decls = numbers
+            shape = shape_of(lines, funcs, longest, decls)
+            # 数据型不参与打分（2026-12-09 加）。
+            #
+            # 为什么：上一轮我人工否掉了 declaration_registry_batch4.go（272 行字面量）与
+            # score_reasons.go（41 个常量块）——它们是**数据**，拆开只会把同一张表摊成几个文件，
+            # 而「顺序即可观察语义」的核对反而更难。人工每次否一遍等于每轮都要重新判断，
+            # 所以把这条判定写进脚本：函数少、无长函数、声明多 → 判数据型，单独列出、不计分。
+            if shape.startswith("数据/配置型"):
+                data_rows.append({
+                    "group": label,
+                    "file": str(path.relative_to(root)).replace("\\", "/"),
+                    "lines": lines, "funcs": funcs, "longest": longest,
+                    "longest_name": longest_name, "decls": decls,
+                    "score": 0.0, "shape": shape,
+                })
+                continue
             score = 0
             if lines > LINE_LIMIT:
                 score += (lines - LINE_LIMIT) / 100
@@ -115,12 +134,12 @@ def main() -> int:
                 "lines": lines, "funcs": funcs, "longest": longest,
                 "longest_name": longest_name, "decls": decls,
                 "score": round(score, 1),
-                "shape": shape_of(lines, funcs, longest),
+                "shape": shape_of(lines, funcs, longest, decls),
             })
 
     rows.sort(key=lambda r: r["score"], reverse=True)
     print(f"阈值：行数 > {LINE_LIMIT} / 最长函数 > {FUNC_LIMIT} 行 / 函数数 > {FUNC_COUNT_LIMIT} / 声明块 > {DECL_LIMIT}")
-    print(f"超标文件：{len(rows)} 个\n")
+    print(f"超标文件：{len(rows)} 个（另有 {len(data_rows)} 个数据型文件，按设计不参与打分）")
     print(f"{'分数':>5}  {'行数':>5} {'函数':>4} {'最长':>4} {'声明':>4}  形态 / 文件")
     print("-" * 100)
     for row in rows:
@@ -136,3 +155,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+def decls_hint(lines):
+    """粗略数一下顶层声明块，供 shape_of 判断「长且简单」。"""
+    return sum(1 for line in lines if line.startswith(("type ", "const ", "var ")))

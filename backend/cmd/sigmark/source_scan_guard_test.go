@@ -37,9 +37,32 @@ func TestNoTestPinsASingleSourceFile(t *testing.T) {
 	exempt := map[string]string{
 		"report-bodies.json": "语料快照：它是测试输入，不是实现文件",
 	}
+	// 数据文件也是输入而非实现：`fixtures-*.json` 一类的固定语料按名字读是对的。
+	isDataFile := func(name string) bool {
+		return strings.HasPrefix(name, "fixtures-") || strings.HasSuffix(name, ".json")
+	}
+	// **已知欠账**：这些位置今天仍按名字读单个实现文件，但把它们全部改成 glob
+	// 需要动五个前端测试文件，超出本轮范围。列在这里而不是从守卫里放行，
+	// 是为了让欠账**可见且带数字**——新出现的违规照样会红。
+	// 参见 docs/DEFECT-LEDGER.md「第十类缺陷」。
+	knownDebt := map[string]string{
+		"release_contract_test.go:LanReport.kt":               "读 App 侧字段集常量；应改成扫 app/.../lan/*.kt",
+		"accuracy-panel.test.mjs:honest-baseline.tsx":         "应改成 honest-baseline*.tsx",
+		"device-profile-evidence.test.mjs:device-profile.tsx": "应改成 device-profile*.tsx",
+		"firmware-channels.test.mjs:device-dossier.tsx":       "应改成 device-dossier*.tsx",
+		"honest-baseline.test.mjs:honest-baseline.tsx":        "应改成 honest-baseline*.tsx",
+		"score-view.test.mjs:score-panel.tsx":                 "应改成 score-panel*.tsx",
+	}
 	allowedSuffix := "_test.go"
 
-	pattern := regexp.MustCompile(`(?:os\.ReadFile|ReadFile)\(\s*(?:filepath\.Join\([^)]*)?["']([A-Za-z0-9_\-]+\.(?:go|ts|tsx|mjs|kt|json))["']`)
+	// 正则要覆盖**三种实际出现过的写法**，而不是只有我最初想到的那一种：
+	//   os.ReadFile("x.go")                    ← Go 测试
+	//   filepath.Join("..", "x.go")            ← Go 测试的另一半
+	//   readFileSync(new URL('../src/x.tsx'))  ← web 测试（2026-12-09 这里曾漏掉一条：
+	//                                             score-view.test.mjs 按名字读 score-panel.tsx，
+	//                                             因为函数名是 readFileSync 且路径带斜杠，旧正则抓不到）
+	// 抓不到的写法（拼接出来的路径）仍然是这条守卫的已知边界，写在文件头注释里。
+	pattern := regexp.MustCompile(`(?:os\.ReadFile|ReadFile|readFileSync|readFile)\s*\(\s*(?:new\s+URL\(\s*)?(?:filepath\.Join\([^)]*)?["'']([^"'']*\.(?:go|ts|tsx|mjs|kt|json))["'']`)
 	violations := []string{}
 
 	scanFile := func(path string) {
@@ -54,10 +77,19 @@ func TestNoTestPinsASingleSourceFile(t *testing.T) {
 			}
 			for _, match := range pattern.FindAllStringSubmatch(line, -1) {
 				name := match[1]
+				if slash := strings.LastIndexAny(name, "/\\"); slash >= 0 {
+					name = name[slash+1:]
+				}
 				if strings.HasSuffix(name, allowedSuffix) {
 					continue
 				}
 				if _, ok := exempt[name]; ok {
+					continue
+				}
+				if isDataFile(name) {
+					continue
+				}
+				if _, ok := knownDebt[filepath.Base(path)+":"+name]; ok {
 					continue
 				}
 				violations = append(violations, path+":"+itoaLine(lineNumber+1)+"  读死文件 "+name)

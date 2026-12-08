@@ -26,10 +26,23 @@ type dictionaryField struct {
 	Path          string   `json:"path,omitempty"`
 }
 
+// describeField 是字段字典的说明生成器，只做三步：
+//
+//  1. 铺默认值（线上类型、值种类、观察范围、时态、敏感度）；
+//  2. 把「这个字段自己怎么说自己」交给 field_dictionary_describe.go 里的族函数；
+//  3. 收尾推导跨族不变式（有 plan 即实验字段、epoch_ms 即整数、运营上下文敏感度）。
+//
+// ## 为什么这么拆（2026-12-09）
+//
+// 拆之前这个函数 149 行，其中 85 行是 `key → 单位/值种类/观察者` 的纯查表，
+// 真正的计算只有上面三步。两种改动混在一起时，「加了个字段但忘了写观察者」
+// 这种错没有任何地方能被看见——它既不是编译错，也不会让任何断言变红。
+// 查表搬成数据后：加字段只改表，改规则才动函数，两者在 diff 里长得不一样。
 func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 	group, key, _ := strings.Cut(f.Key, ".")
 	f.WireType, f.ValueKind, f.Scope = "string_or_null", "display_text", "lan_projection"
 	f.Temporal, f.Sensitivity = dossierFieldKind(group, key), "technical"
+	// sysfs 读数：单位与路径来自节点规格表，是这个节点自己的属性，不是字段的。
 	if sys, ok := sysfsFields[f.Key]; ok {
 		f.Unit, f.MinAPI, f.Observer, f.Path = sys.unit, 26, "APP_SYSFS", sys.path()
 		f.ValueKind = "kernel_cpu_list"
@@ -37,118 +50,50 @@ func describeField(f *dictionaryField, requirements map[string]dossierRule) {
 			f.ValueKind = "integer_text"
 		}
 	}
+	// 清单规则先铺一遍，族函数里的逐字段表在后面覆盖它：
+	// 书写顺序就是优先级——具体字段 > 清单规则 > 默认值。
 	if rule, ok := requirements[f.Key]; ok {
 		f.MinAPI, f.Plan = rule.minAPI, rule.plan
 		if rule.fine {
 			f.Requires = []string{"android.permission.ACCESS_FINE_LOCATION", "system_location_enabled"}
 		}
 	}
-	switch {
-	case group == "network" && strings.HasPrefix(key, "check"):
-		f.Plan = "network"
-	case group == "media" && strings.HasPrefix(key, "avc"), group == "runtime" && strings.HasPrefix(key, "gles"):
-		f.Plan = "rom"
-	case group == "runtime" && strings.HasPrefix(key, "usb"):
-		f.Plan = "usb"
-	case group == "system" && strings.HasPrefix(key, "gnssCheck"):
-		f.Plan = "gnss"
-	}
+	describeFamily(f, group, key)
+	// 「有 plan 就是实验字段」跨所有族成立，所以放在族函数之后统一推导：
+	// 族函数只回答「这个字段属于哪个 plan」，不回答「实验字段长什么样」。
 	if f.Plan != "" {
 		f.Temporal = "experiment"
 	}
 	if f.Plan == "rom" {
 		f.AlsoPlans = []string{"full"}
 	}
-	switch f.Key {
-	case "battery.present":
-		f.ValueKind = "enum_text"
-	case "battery.cycleCount":
-		f.ValueKind, f.MinAPI = "integer_text", 34
-	case "cellular.dataSubscriptionService", "cellular.carrierBandwidths":
-		f.MinAPI = 28
-		f.Requires = []string{"android.permission.READ_PHONE_STATE", "api_28_to_32:android.permission.ACCESS_FINE_LOCATION", "api_28_to_32:system_location_enabled"}
-	case "cpu.processBitness", "system.gnssHardwareYear", "system.initialSdk", "system.bootCount",
-		"system.mediaPerformanceClass", "sensors.fifoCount", "runtime.usbStartCount", "runtime.usbEndCount":
-		f.ValueKind = "integer_text"
-	case "runtime.glesProbeVersion", "runtime.vulkanVersion":
-		f.ValueKind = "version_text"
-	case "system.patch", "system.vendorSpl", "system.systemSpl":
-		f.ValueKind = "date_text"
-	case "environment.capturePlan", "environment.capturePhoneAccess", "environment.captureLocationAccess", "environment.captureLocationSwitch",
-		"runtime.glesProbeResult", "runtime.glesProbeStage", "media.avcFirstFrame", "media.avcStage", "system.gnssProvider",
-		"system.gnssAntennaSupport", "system.gnssModelReported", "system.gnssCheckStatus", "system.gnssCheckMeasurements", "system.gnssCheckPrerequisite":
-		f.ValueKind = "enum_text"
-	case "environment.tracerPid":
-		f.ValueKind, f.Unit = "integer_text", "pid"
-	case "cpu.coresConfigured":
-		f.ValueKind, f.Unit = "integer_text", "count"
-	case "environment.hookSignals", "environment.rootMountHints", "environment.rootManagerVisible":
-		f.ValueKind, f.Unit = "enum_text", "code_list"
-	case "environment.userProfile", "environment.drmSecurityLevel", "environment.verityMode",
-		"environment.buildDebuggable", "system.selinuxEvidence":
-		f.ValueKind = "enum_text"
-	case "system.partitionBuildDates":
-		f.Unit = "partition_date_list"
-	case "system.boardPlatform", "system.bootHardware":
-		f.ValueKind, f.Unit = "enum_text", "platform_code"
-	case "system.hardwareSku":
-		f.ValueKind, f.Unit = "enum_text", "sku_code"
-	case "system.propertyModel", "system.propertyDevice":
-		f.ValueKind, f.Observer = "declaration_text", "APP_GETPROP"
-	case "environment.overlayDeviceCodename":
-		f.ValueKind, f.Unit, f.Observer = "enum_text", "device_codename", "APP_PROC_MAPS"
-	case "environment.overlayEvidence":
-		f.ValueKind, f.Unit, f.Observer = "enum_text", "overlay_evidence", "APP_PROC_MAPS+APP_DIR_LIST"
-	case "cpu.cpuCapacity":
-		f.ValueKind, f.Unit, f.Observer = "enum_text", "capacity_profile", "APP_SYSFS"
-	case "memory.cmaTotal":
-		f.ValueKind, f.Unit, f.Observer = "display_text", "MiB", "APP_PROC"
-	// The OPP table is a sysfs read like the two CPU lists above, but it is not a CPU list:
-	// each block is a cluster's frequency ladder, so it gets its own kind rather than
-	// inheriting kernel_cpu_list from the sysfsFields branch.
-	case "cpu.cpufreqTable":
-		f.ValueKind, f.Unit, f.Observer = "enum_text", "khz_cluster_table", "APP_SYSFS"
-	// The capability bounding set is published as the raw kernel hex string, not as a decoded
-	// capability list. A reader that wants to see "NET_RAW" must not depend on the server
-	// having agreed with the client about names, and the raw string is what the kernel said.
-	// display_text is the honest kind for that, and APP_PROC names the channel correctly —
-	// it is /proc/self/status, not a sysfs node, which is why it is not in sysfsFields.
-	//
-	// What the field is for: it records a fact and nothing prices it. Measured on a Pixel 6
-	// and on LDPlayer 14, the archived value is 0000000000000000 for every app process,
-	// because zygote forks app processes with the bounding set cleared. The field exists so a
-	// reviewer can see what the process was actually given — including the difference between
-	// "given 0" and "could not be read", which the row's status carries.
-	case "environment.attestationChain":
-		// 二进制证据：base64 的 DER 证书链。观察者写成 APP_KEYMINT 而不是某个路径。
-		f.ValueKind, f.Unit, f.Observer = "base64_der_chain", "attestation_chain", "APP_KEYMINT"
-	case "environment.attestationChallenge":
-		// 与链成对：只有挑战值可比对，验签结果才能绑到这一次采集。
-		f.ValueKind, f.Unit, f.Observer = "base64_bytes", "attestation_challenge", "APP_KEYMINT"
-	case "environment.kernelProvenance":
-		// 这不是读数，是「读数背后那个文件是谁」。观察者写成 APP_PROC 里的 fstat/lstat 语义，
-		// 单位写成文件对象身份：把它当普通文本字段，读者会以为这是内容的一部分。
-		f.ValueKind, f.Unit, f.Observer = "kernel_file_identity", "file_identity", "APP_PROC"
-	case "environment.fileIntegrity":
-		// 这是 stat 与 read 两侧的对照表，不是文件内容。观察者写 APP_STAT_READ：
-		// 只写 APP_FILE 会让人以为「读了某个文件」，而这一项的核心恰恰是**两个来源**。
-		f.ValueKind, f.Unit, f.Observer = "file_size_crosscheck", "byte_counts", "APP_STAT_READ"
-	case "environment.selinuxVendorEvidence":
-		// 这是**词表计数**，不是策略文本。观察者写成 APP_FILE，路径写不出来（读了三个文件），
-		// 所以只标来源类型：把它当成「读了某个文件」会让维护者去找一个并不存在的单一路径。
-		f.ValueKind, f.Unit, f.Observer = "vendor_token_counts", "token_counts", "APP_FILE"
-	case "system.romArtifactSha256":
-		// 声明字段：值来自构建流水线，App 只是承载。观察者写成 DECLARED 而不是某个路径，
-		// 是因为这一行永远不来自读取——把声明写成观察就是整套取证叙事里最便宜的一种谎。
-		f.ValueKind, f.Observer = "hex_sha256", "DECLARED"
-	case "environment.capBnd":
-		f.ValueKind, f.Unit, f.Observer = "display_text", "capability_bitmap", "APP_PROC"
-	}
+	// epoch_ms 是单位决定的，不是字段决定的：表里写了 unit 就够了，不再加一遍值种类。
 	if f.Unit == "epoch_ms" {
 		f.ValueKind = "integer_text"
 	}
 	if oneOf(group, "network", "cellular", "environment", "app") || f.Key == "runtime.externalInputTypes" {
 		f.Sensitivity = "operational_context"
+	}
+}
+
+// describeFamily 按 group 分发到族函数。分组依据是「这个字段从哪读、属于哪个探针」，
+// 不是 key 的字母序：同族共享 plan 与值种类，跨族几乎没有共同点。
+// 分发只做选择，不写任何说明——所以它没有分支表可搬，长度天然稳定。
+func describeFamily(f *dictionaryField, group, key string) {
+	switch group {
+	case "network", "cellular":
+		describeNetworkFields(f, group, key)
+	case "media", "runtime":
+		describeRuntimeFields(f, group, key)
+	case "system":
+		describeSystemFields(f, key)
+	case "battery", "cpu", "memory", "sensors":
+		describeHardwareFields(f, key)
+	case "environment":
+		// environment 一族里混着两类东西：这次采集看到的画像，和读数的取证证据。
+		// 后者要解释「谁给的、哪个通道」，说明方式完全不同，所以拆成两张表。
+		describeEnvironmentFields(f, key)
+		describeEvidenceFields(f, key)
 	}
 }
 

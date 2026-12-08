@@ -327,11 +327,14 @@ func TestDeclarationRegistryArithmeticProbesEmitGap(t *testing.T) {
 	}
 }
 
-// ⑦ 注册表尾部三条的顺序必须等于原来内联的顺序。
+// ⑦ 批 1 的三条顺序必须等于原来内联的顺序。
 //
-// 顺序是语义：这条用例把它变成数据。写成「尾部三条」而不是「全表」，是因为
-// 前面还有二十多条等着分批搬，钉死整张表会让每一批都要改这里——那不是守卫，
-// 那是搬家时的额外负担。
+// 顺序是语义：这条用例把它变成数据。写成「定位到批 1 的第一条再比后两条」而不是
+// 「钉死整张表」，是因为后面还有二十多条等着分批搬，钉死整张表会让每一批都要改这里
+// ——那不是守卫，那是搬家时的额外负担。
+//
+// 也不能再写成「尾部三条」了：批 2 的六条已经接在批 1 后面（见 ⑧），批 1 不再是尾部。
+// 所以这里改成「按 Code 定位批 1 起始位置，再逐条比后两条」，无论后面再接多少批都成立。
 func TestDeclarationRegistryBatchOneKeepsInlineOrder(t *testing.T) {
 	codes := declarationProbeCodes()
 	want := []string{
@@ -339,14 +342,69 @@ func TestDeclarationRegistryBatchOneKeepsInlineOrder(t *testing.T) {
 		scoreReasonWindowLargerThanDisplay,
 		scoreReasonAbiInconsistent,
 	}
+	start := -1
+	for index, code := range codes {
+		if code == want[0] {
+			start = index
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("注册表里找不到批 1 的第一条 %q：%v", want[0], codes)
+	}
+	if start+len(want) > len(codes) {
+		t.Fatalf("批 1 从位置 %d 开始，但注册表只有 %d 条，放不下三条：%v", start, len(codes), codes)
+	}
+	for index := range want {
+		if codes[start+index] != want[index] {
+			t.Fatalf("注册表位置 %d 是 %q，原来内联的顺序是 %q（顺序变了，deductions/gaps 的次序就变了）",
+				start+index, codes[start+index], want[index])
+		}
+	}
+}
+
+// ⑧ 批 2 六条的尾部顺序必须等于原来内联的顺序。
+//
+// 照 ⑦ 的写法：只钉尾部六条，因为前面还有二十多条等着分批搬，钉死整张表会让每一批
+// 都要改这里。这里额外守一件事——批 2 的六条里，heap 与 refresh 虽然同在
+// runtime_consistency.go 一个文件、共用一段文件头注释，但它们是**两个独立函数**，
+// 所以必须是**两条**注册条目（顺序 heap 在 refresh 前）。如果哪天有人「为了好看」
+// 把它们合并成一条，这里的长度/顺序断言会立刻红。
+func TestDeclarationRegistryBatchTwoKeepsInlineOrder(t *testing.T) {
+	codes := declarationProbeCodes()
+	want := []string{
+		scoreReasonGraphicsStackInconsistent,
+		scoreReasonHeapLimitInconsistent,
+		scoreReasonRefreshNotInModes,
+		scoreReasonWifiFrequencyOutOfBand,
+		scoreReasonCodecVendorMismatch,
+		scoreReasonSensorFifoCountExceedsTotal,
+	}
 	if len(codes) < len(want) {
-		t.Fatalf("注册表只有 %d 条，不足以包含批 1 的三条：%v", len(codes), codes)
+		t.Fatalf("注册表只有 %d 条，不足以包含批 2 的六条：%v", len(codes), codes)
 	}
 	tail := codes[len(codes)-len(want):]
 	for index := range want {
 		if tail[index] != want[index] {
-			t.Fatalf("注册表尾部第 %d 条是 %q，原来内联的顺序是 %q（顺序变了，deductions/gaps 的次序就变了）",
+			t.Fatalf("注册表尾部第 %d 条是 %q，原来内联的顺序是 %q（顺序变了，gaps 的次序/去重就变了）",
 				index, tail[index], want[index])
+		}
+	}
+	// 批 2 必须紧跟在批 1 之后：批 1 的三条是原内联顺序里更早的那一段，
+	// 六条不能越过它们跑到更前面去（那会和 ⑦ 撞车，两批的顺序语义就互相矛盾了）。
+	batchOne := []string{
+		scoreReasonDisplayGeometryInconsistent,
+		scoreReasonWindowLargerThanDisplay,
+		scoreReasonAbiInconsistent,
+	}
+	start := len(codes) - len(want) - len(batchOne)
+	if start < 0 {
+		t.Fatalf("注册表只有 %d 条，放不下批 1 + 批 2 共 %d 条：%v", len(codes), len(want)+len(batchOne), codes)
+	}
+	for index := range batchOne {
+		if codes[start+index] != batchOne[index] {
+			t.Fatalf("批 1 第 %d 条在注册表位置 %d 是 %q，应当是 %q（批 2 不该插到批 1 中间）",
+				index, start+index, codes[start+index], batchOne[index])
 		}
 	}
 }

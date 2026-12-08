@@ -1205,3 +1205,53 @@ security **35 PASS**、web **238 pass**、`tsc` 干净、`readyz` ready（fieldS
 
 **顺带记一条元教训**：这六次里有五次是别的 agent 做的，一次是我做的。它们的共同点是
 「测试里写了一个文件名字符串」——而字符串不会报错、不会过期报警，它只是慢慢地不再覆盖新代码。
+---
+
+## 重构本身的教训（2026-12-09，上帝模块清理）
+
+### 1. A/B 对拍抓到过一次真正的行为改变
+
+拆 `protocol_catalog.go` 时，用「254 键 × 5003 值 = 1,270,762 组」的对拍矩阵验证。
+矩阵红了两次，**第二次是真 bug**：
+
+> `system.propertyDevice ← "有服务"` 新实现判 true、旧实现判 false。
+> 原因：原实现 propertyModel 用 `productModelCode`、propertyDevice 用 `productDeviceCode`；
+> 合并 case 时两边都用了 model 的正则，等于**放宽了 device 代号的字符集**
+> （中文能过 `\p{L}`，过不了 ASCII 正则）。
+
+如果没有这条对拍，它会以「编译通过、单测全绿、**协议悄悄放宽**」的形态进库——
+这正是本仓库最怕的一类缺陷：没有任何东西报错，但接受面变宽了。
+
+**结论**：像 `validXXX` 这种「输入检查」函数，重构后必须用**矩阵对拍**而不是「跑几个例子」。
+例子只能证明你想得到的分支没坏；矩阵能证明你想不到的分支也没变。
+
+### 2. 工具自己会误判，量级复查是必须的
+
+给 `god_module_scan.py` 加「数据型不参与打分」之后，第一次跑出 **178 个数据型文件**——
+明显不对。原因是判据只看「函数少、无长函数」，于是 60 行 2 函数的小文件全被算成“数据型”。
+改成「**必须同时又长又简单**」（行数超半阈值或声明块超阈值）后变成 4 个，都是真的数据表。
+
+**如果不复核输出量级**，这次修改会被当成「优化了扫描器」，实际是把大部分真实超标项藏起来了。
+
+### 3. 元守卫的正则要按「实际出现过的写法」写
+
+`TestNoTestPinsASingleSourceFile` 第一版只匹配 `os.ReadFile("x.go")`。
+放宽到 `readFileSync(new URL('../src/x.tsx'))` 之后，**一次从 1 处涨到 7 处**——
+说明这一类缺陷的规模比最初的观察大得多。
+
+守则：写「禁止某种写法」的守卫时，先把仓库里**所有真实出现过的写法**枚举一遍，
+不要只写自己脑子里那一种。
+
+### 4. 进度（第 5 轮结束时）
+
+超标文件：**27 → 4**（另有 4 个数据型文件按设计不计分）。
+拆掉的大文件：`score.go` 3667、`attestation_verify.go` 1184、`rom_diagnose.go` 1152、
+`hardware_facts.go` 1138、`rom_review.go` 943、`protocol.go` 889、`main.go` 740、
+`score-view.ts` 651、`cluster_store.go` 519、`device_profile.go` 430、`evidence_verify.go` 411、
+`protocol_catalog.go` 400、`core_family.go` 353、`score_evidence_tier.go` 317、
+`identity_summary.go` 310、`security.tsx` 249、`assets.tsx` 229、`field_dictionary.go` 223、
+`score-panel.tsx` 158。
+
+**每一次都要求重放 SHA256 与 `D0F3B3BF…E458` 逐字节相同**，而拆掉的路径里有一半
+（`romcheck` / `cluster` / `valid` / `evidence-log-verify` / `core_family` / `identity_summary`）
+**根本不在重放覆盖内**——那些都另外做了 A/B，并在回话里写清「用什么证明的」。

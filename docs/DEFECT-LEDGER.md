@@ -1110,6 +1110,15 @@ app_provenance.go 的已知签名表」——让下一个人知道该改哪里�
 两处都是**采集侧的缺陷**（App 读数写错或读错节点），不是判定链的问题。修它要改 App 并重新发版，
 本轮只做记录——按准入清单，**没有可靠输入的判据不写**：`systemBarInsets` 从今天起不能用来判断任何事。
 
+**一处必须补充的事实（2026-12-09 复核）**：`310` 的来源**仍未确定**，别当成已经查清。
+
+- 采集器读的是 `/sys/class/power_supply/battery/temp`（`SysfsReadings.kt` 的 `BATTERY_TEMP`），
+  它在设备上读出来是 **241**；备选节点 `/sys/class/power_supply/bms/temp` 在那台机上**不存在**
+  （`No such file or directory`），所以「主节点失败走了备选」这个解释**不成立**。
+- 那么 310 只能来自别处：可能是 App 进程读该节点被 SELinux 拒绝后走了另一条代码路径，
+  也可能是某个旧版本留下的常量。**要确定它，必须抓一份新报告并对照 App 版本**
+  ——本轮只有 shell 视角，拿不到 app uid 的读数。
+
 **若未来修这两处**：改 `app/src/main/java/com/sigmark/app/collector/` 里对应的探针，
 并确认 `dumpsys battery` 与 `WindowInsets` 的取值口径一致（一个是十分之一度，一个是 px）。 我尝试在线上设备上用 `dumpsys window` 复核内边距，
 但一台离线（`1B261FDF6000Q3 offline`）、另一台的 `dumpsys window` 没有输出可用行，

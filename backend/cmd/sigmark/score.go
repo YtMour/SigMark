@@ -1401,6 +1401,11 @@ const scoreBuildIdCodenameConflictPoints = 10
 const scoreCodeBoardProductCodenameConflict = "BOARD_PRODUCT_CODENAME_CONFLICT"
 const scoreBoardProductCodenamePoints = 10
 
+// scoreCodeHardwareCodenameConflict：cpu.hardware 写着另一台已登记机型的代号。
+// 10 分、不压档；平台名（qcom/mtk/exynos）不在登记集合里，因此不会误报。
+const scoreCodeHardwareCodenameConflict = "HARDWARE_CODENAME_CONFLICT"
+const scoreHardwareCodenamePoints = 10
+
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
 // 只记缺口：板级命名与设备名不相等在真机上是真实存在的，不能当罪名。
 const scoreReasonBoardProductCodenameMismatch = "BOARD_PRODUCT_CODENAME_MISMATCH"
@@ -2206,6 +2211,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 	// declaration axis never touches it (R2: one root cause, one hit). The frontend
+	// cpu.hardware：只认「另一台已登记机型的代号」，平台名一律沉默。
+	if deduction := hardwareCodenameConflict(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	}
 	// pins undetermined[].reason to the four field states, so this is deliberately not
 	// emitted as a fifth reason code: the reader can already see the marker in the
 	// behavior ledger, and inventing a status would corrupt the reason enum.

@@ -587,6 +587,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonWindowLargerThanDisplay,
 		scoreReasonWifiFrequencyOutOfBand,
 		scoreReasonAbiInconsistent,
+		scoreReasonSensorFifoCountExceedsTotal,
 		scoreReasonCodecVendorMismatch,
 	}
 }
@@ -676,6 +677,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		}},
 		// CODEC_VENDOR_MISMATCH：qcom 的 hardware 配 exynos 的解码器。
 		{values: map[string]string{"cpu.hardware": "qcom", "media.avcDecoder": "c2.exynos.h264.decoder"}},
+		// SENSOR_FIFO_COUNT_EXCEEDS_TOTAL：FIFO 数超过总数。
+		{values: map[string]string{"sensors.count": "10", "sensors.fifoCount": "20"}},
 		// ABI_INCONSISTENT：abi64 不在 abis 里。
 		{values: map[string]string{"cpu.abi64": "arm64-v8a", "cpu.abis": "armeabi-v7a, armeabi"}},
 		// WIFI_FREQUENCY_OUT_OF_BAND：频率不在任何合法频段。

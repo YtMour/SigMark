@@ -406,6 +406,8 @@ const reasonLabels: Record<string, string> = {
   GLES_VERSION_MISMATCH: '系统声明的 GLES 版本与驱动实测不一致',
   // 同一块屏的两次读数对不上（DisplayMetrics vs visibleDisplays）。
   DISPLAY_RESOLUTION_MISMATCH: 'DisplayMetrics 与默认显示的分辨率对不上',
+  // 同一块屏的刷新率对不上（改刷新率能让机器看起来更新）。
+  DISPLAY_REFRESH_MISMATCH: '当前刷新率与默认显示项的刷新率对不上',
   // Android 版本名与 API 级别不成对（标准映射）。
   RELEASE_API_MISMATCH: 'Android 版本名与 API 级别不成对',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。

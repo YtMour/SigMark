@@ -1465,6 +1465,10 @@ const scoreReasonGlesVersionMismatch = "GLES_VERSION_MISMATCH"
 // 「默认显示」那一项不一致——同一块屏的两次读数对不上。只记缺口。
 const scoreReasonDisplayResolutionMismatch = "DISPLAY_RESOLUTION_MISMATCH"
 
+// scoreReasonDisplayRefreshMismatch：display.refresh 与 visibleDisplays 里默认项的刷新率不一致。
+// 改刷新率（90→120）能让机器看起来更新，而当前模式不会跟着改。只记缺口。
+const scoreReasonDisplayRefreshMismatch = "DISPLAY_REFRESH_MISMATCH"
+
 // scoreReasonReleaseApiMismatch：Android 版本名与 API 级别不成对（标准映射表里对不上）。
 // 表外的版本名一律沉默（认不出就不判）；只记缺口。
 const scoreReasonReleaseApiMismatch = "RELEASE_API_MISMATCH"
@@ -2354,6 +2358,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 同一块屏的两次读数：DisplayMetrics vs visibleDisplays 的默认项。
 	if gap := displayDefaultResolutionFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 同一块屏的刷新率也要对得上。
+	if gap := defaultDisplayRefreshFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	// Android 版本名与 API 级别必须成对（标准映射）。

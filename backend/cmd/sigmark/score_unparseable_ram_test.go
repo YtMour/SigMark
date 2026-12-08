@@ -587,6 +587,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonWindowLargerThanDisplay,
 		scoreReasonWifiFrequencyOutOfBand,
 		scoreReasonWifiBandMismatch,
+		scoreReasonAbiInconsistent,
 	}
 }
 
@@ -673,6 +674,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// ABI_INCONSISTENT：abi64 不在 abis 里。
+		{values: map[string]string{"cpu.abi64": "arm64-v8a", "cpu.abis": "armeabi-v7a, armeabi"}},
 		// WIFI_FREQUENCY_OUT_OF_BAND：频率不在任何合法频段。
 		{values: map[string]string{"network.wifiFrequency": "900 MHz"}},
 		// WIFI_BAND_MISMATCH：5220 MHz（5G）却声明 2.4GHz。

@@ -375,6 +375,8 @@ const reasonLabels: Record<string, string> = {
   UNPARSEABLE_RAM: '读到内存值，但按它声明的单位读不出数',
   // 读得出、但不合理：例如 totalRam = 0.10 GiB。与上一条分开——修法不同（补解析器 vs 查采集端单位）。
   IMPLAUSIBLE_RAM_VALUE: '读到内存值，但数值不可能是它声称的那个量（查采集端单位）',
+  // 分辨率 ÷ 密度 算不出声明的对角线尺寸。改 densityDpi 是最省事的「换一台机器」手法。
+  DISPLAY_GEOMETRY_INCONSISTENT: '屏幕分辨率、密度与声明的对角线尺寸算不到一起（容差 25%）',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。
   UNPARSEABLE_VALUE: '读到了，但值不是这个字段该有的形状',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，

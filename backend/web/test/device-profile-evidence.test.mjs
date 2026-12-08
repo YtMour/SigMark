@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 
 // The panel renders whatever evidence rows the backend returns, so the ten-row shape is a
 // wire contract shared by three artifacts: the Go evidence list, the browser fixture and the
 // card that draws them. Keep them in step without duplicating the list a fourth time.
-const go=readFileSync(new URL('../../cmd/sigmark/hardware_facts.go',import.meta.url),'utf8');
+// **读整个 hardware_facts 家族。**
+// 2026-12-09 把 1138 行的 hardware_facts.go 拆成 4 个文件后，`hardwareKeys` 搬进了
+// hardware_facts_labels.go，而这里原来只读一个文件 → 这条断言直接 TypeError。
+// 守卫要跟代码走：枚举 `hardware_facts*.go`，以后谁再拆都不用回来改。
+const goDir=new URL('../../cmd/sigmark/',import.meta.url);
+const go=readdirSync(goDir)
+  .filter(name=>name.startsWith('hardware_facts')&&name.endsWith('.go')&&!name.endsWith('_test.go'))
+  .sort()
+  .map(name=>readFileSync(new URL(name,goDir),'utf8'))
+  .join('\n');
 const qa=readFileSync(new URL('../qa/device-profile.cjs',import.meta.url),'utf8');
 const panel=readFileSync(new URL('../src/device-profile.tsx',import.meta.url),'utf8');
 

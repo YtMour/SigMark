@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,11 +58,38 @@ func TestChallengeBindingOmittedWhenAbsent(t *testing.T) {
 //
 // 两个顺序错误都不会编译失败、不会让任何功能测试变红，所以只能靠源码守卫钉住。
 func TestSubmitWipesClientClaimBeforeClassifying(t *testing.T) {
-	source, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatalf("读不到 main.go：%v", err)
+	// **整个包的源码，不只 main.go。**
+	// 这条守卫钉的是「submit 里重置客户端声明 与 判定的先后顺序」。
+	// 它们现在都在 main.go，但 main.go 是下一个最可能被拆的文件（路由 + 处理函数 +
+	// 启动逻辑挤在一起）。写死文件名的守卫会在拆完那天静默变窄或直接变红——
+	// 2026-12-09 同一形状已经出现过五次，元守卫 TestNoTestPinsASingleSourceFile 正在盯它。
+	paths, globErr := filepath.Glob("*.go")
+	if globErr != nil {
+		t.Fatalf("枚举包内源文件失败：%v", globErr)
 	}
-	text := string(source)
+	// 顺序比较**必须在同一个文件内**：三处代码的相对位置是这条守卫的全部内容，
+	// 把多个文件拼起来比字节偏移量毫无意义（拼接顺序会决定结论）。
+	scanned := 0
+	text := ""
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("读 %s 失败：%v", path, err)
+		}
+		scanned++
+		if strings.Contains(string(data), "classifyAttestationChallenge(ctx") {
+			text = string(data)
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("一个源文件都没扫到——守卫失去保护面")
+	}
+	if text == "" {
+		t.Fatal("包内没有任何文件包含 classifyAttestationChallenge(ctx —— 守卫失去锚点")
+	}
 
 	reset := strings.Index(text, `report.ChallengeBinding = ""`)
 	if reset < 0 {

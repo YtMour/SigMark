@@ -105,16 +105,36 @@ func TestFrontendLabelsHaveNoOrphanCodes(t *testing.T) {
 // 但本地跑全量时这条守卫必须生效。
 func frontendScoreViewSource(t *testing.T) string {
 	t.Helper()
-	candidates := []string{
-		filepath.Join("..", "..", "web", "src", "score-view.ts"),
-		filepath.Join("backend", "web", "src", "score-view.ts"),
+	// **读整个 score-view 家族，不只读 score-view.ts。**
+	// 2026-12-09 把 651 行的 score-view.ts 按职责拆成 7 个文件（labels / format / sections /
+	// authenticity / version / types + 入口）之后，reasonLabels 搬进了 score-view-labels.ts，
+	// 而这里原来只读入口文件 → 守卫**静默变窄**成「入口文件里有没有这个码」，
+	// 那是这条跨语言守卫第一次告红的真实原因。
+	// 后来者还会继续拆，所以这里枚举**整个 score-view* 家族**。
+	roots := []string{
+		filepath.Join("..", "..", "web", "src"),
+		filepath.Join("backend", "web", "src"),
 	}
-	for _, path := range candidates {
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return string(data)
+	for _, root := range roots {
+		matches, err := filepath.Glob(filepath.Join(root, "score-view*.ts"))
+		if err != nil || len(matches) == 0 {
+			continue
+		}
+		var builder strings.Builder
+		read := 0
+		for _, path := range matches {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			read++
+			builder.Write(data)
+			builder.WriteString("\n")
+		}
+		if read > 0 {
+			return builder.String()
 		}
 	}
-	t.Skip("找不到 web/src/score-view.ts：跨语言守卫只在完整仓库里生效")
+	t.Skip("找不到 web/src/score-view*.ts：跨语言守卫只在完整仓库里生效")
 	return ""
 }

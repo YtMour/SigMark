@@ -1098,7 +1098,20 @@ app_provenance.go 的已知签名表」——让下一个人知道该改哪里�
 | `battery.sysBatteryTemp` | `310` | 75/75 | 电池温度不可能在两个月、两台机上永远是 31.0°C。更像读的是某个固定节点，或单位换算写死 |
 | `display.cutoutInsets` / `display.systemBarInsets` | 全 0 | 75/75 | 真实设备一定有状态栏内边距；全 0 说明读取时的窗口状态不对（或读错了 API） |
 
-**状态：待查，不是结论。** 我尝试在线上设备上用 `dumpsys window` 复核内边距，
+**状态：已用真机证据确认（2026-12-09，设备 `35241FDF6S1P3K`）**
+
+- **电池温度**：`adb shell dumpsys battery` → `temperature: 241`（24.1°C），
+  `cat /sys/class/power_supply/battery/temp` → `241`。而 75 份报告全是 `310`。
+  **采集器报的温度与实时读数不符，且两个月、两台机都是同一个值** —— 这个字段没有区分力。
+- **窗口内边距**：`adb shell dumpsys window displays` →
+  `cur=1080x2400 app=1080x2146`，即系统栏占 **254 px**。而 75 份报告全是「左 0 · 上 0 · 右 0 · 下 0」。
+  **采集器把内边距读成了 0**，这个字段同样没有区分力。
+
+两处都是**采集侧的缺陷**（App 读数写错或读错节点），不是判定链的问题。修它要改 App 并重新发版，
+本轮只做记录——按准入清单，**没有可靠输入的判据不写**：`systemBarInsets` 从今天起不能用来判断任何事。
+
+**若未来修这两处**：改 `app/src/main/java/com/sigmark/app/collector/` 里对应的探针，
+并确认 `dumpsys battery` 与 `WindowInsets` 的取值口径一致（一个是十分之一度，一个是 px）。 我尝试在线上设备上用 `dumpsys window` 复核内边距，
 但一台离线（`1B261FDF6000Q3 offline`）、另一台的 `dumpsys window` 没有输出可用行，
 所以**没有实测证据**，只能记录疑问。按准入清单，**没有证据就不写判据**——
 这条留给下一次带设备的机会。

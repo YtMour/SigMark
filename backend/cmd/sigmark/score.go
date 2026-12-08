@@ -1418,6 +1418,11 @@ const scoreReasonGraphicsStackInconsistent = "GRAPHICS_STACK_INCONSISTENT"
 // scoreReasonRefreshNotInModes：当前刷新率不在可用模式列表里。
 // 两条都是「同一份报告内部的算术」，不需要基线；都只记缺口。
 const scoreReasonHeapLimitInconsistent = "HEAP_LIMIT_INCONSISTENT"
+
+// scoreReasonWindowLargerThanDisplay：窗口比屏幕还大（纯几何包含关系，真机不可能）。
+// 窗口与屏幕相等或更小则沉默——60px 的差异在真机上是导航栏算进窗口高度，不是缺陷。
+const scoreReasonWindowLargerThanDisplay = "WINDOW_LARGER_THAN_DISPLAY"
+
 const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
 
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
@@ -2249,6 +2254,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 
+	// 窗口不可能比屏幕大（允许 2% 余量）。
+	if gap := windowFitsDisplayFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	// timeline: is the declared security patch newer than the declared build?
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)

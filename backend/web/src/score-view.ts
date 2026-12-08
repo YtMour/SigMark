@@ -382,6 +382,8 @@ const reasonLabels: Record<string, string> = {
   // 同一份报告内部的算术：真机不可能违反。改一处不改另一处就会露。
   HEAP_LIMIT_INCONSISTENT: '堆分配量超过堆上限（真机不可能出现）',
   REFRESH_NOT_IN_MODES: '当前刷新率不在可用显示模式列表里',
+  // 窗口比屏幕大：纯几何包含关系，真机不可能。
+  WINDOW_LARGER_THAN_DISPLAY: '窗口尺寸大于屏幕分辨率（真机不可能出现）',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。
   UNPARSEABLE_VALUE: '读到了，但值不是这个字段该有的形状',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，

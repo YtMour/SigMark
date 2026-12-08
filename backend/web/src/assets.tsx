@@ -1,21 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { request, requestResponse, errorMessage } from './console-api';
 import { invalidateApi, useApi } from './api-cache';
-import { caption, date, saveJson, saveDownload, type Page, type Report, type Row } from './reports';
+import { saveJson, saveDownload, type Page, type Report, type Row } from './reports';
 import {linkedReportFilters,reportWorkspaceLink,type ReportFilters} from './facets';
-import {ReportFiltersBar} from './asset-filters';
 // 这一页的轮询随取数一起交给共享层（useApi 的 pollSeconds），只剩「读用户设的间隔」还用 live。
 import { refreshSeconds } from './live';
 import { RepositoryStats } from './stats';
 import {IdentitySummaryPage} from './identity-summary';
 import { DeviceInventory, AssignDevice, InventorySummary } from './device-assets';
 import {assetTab,hashParams} from './workspace-route';
-import {listPages,openFromList,useRestoreList} from './reader-history';
-import {EmptyState,PageHead,WorkspaceTabs} from './workspace-ui';
+import {listPages,useRestoreList} from './reader-history';
+import {PageHead,WorkspaceTabs} from './workspace-ui';
+import {AssetEmptyState,AssetFiltersHead,AssetNotices,AssetPager,AssetTable,AssetToolbar,type Action,type View} from './assets-parts';
+import {Confirm} from './assets-dialogs';
 
-type View = 'archive' | 'trash';
-type Action = 'trash' | 'restore' | 'purge';
-const actionNames = {trash:'移入回收站',restore:'恢复报告',purge:'永久删除'};
+// 这三个文件的边界是「谁必须知道什么」：
+//   assets-parts.tsx   只知道要画什么（纯表现，props 进出，没有一处取数）
+//   assets-dialogs.tsx 只知道一次危险操作怎么确认（自己管模态生命周期）
+//   assets.tsx         只知道数据从哪来、写完要失效什么（本文件）
+// 页头、表格、对话框原先都在 AssetsPage 那一段 JSX 里，加起来 150 行；
+// 拆开的直接收益是「改版式」和「改取数」不再需要同时在一段代码里数括号。
 
 export function AssetsWorkspace(){
   const hash=()=>location.hash;
@@ -49,11 +53,14 @@ export function AssetsWorkspace(){
   </main>;
 }
 
-function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
+// 取数与写入收在一个 hook 里。
+// 为什么合成一处：page / total / busy / error 本来就是同一份读数的四个副本，
+// 改一次口径要四处同步，漏一处不报错、只会静默不一致；而「写完先失效再重取」
+// 也是对同一批 path 的一次动作，拆成两半就有一次忘掉失效的机会。
+// 原来那九个 state 直接摊在组件里，JSX 因此长到 150 行——现在它们只在这里出现一次。
+function useAssets(view:View){
   const [filter]=useState<ReportFilters>(linkedReportFilters);
   const [cursors,setCursors]=useState(listPages);
-  // 读数交给共享层之后，page / total / busy / error / revision 五个 state 一起没了：
-  // 它们本来就是同一份读数的五个副本，改一次口径要五处同步，漏一处不报错，只会静默地不一致。
   const [checked,setChecked]=useState<string[]>([]);
   const [pending,setPending]=useState<{action:Action;rows:Row[]}>();
   const [assign,setAssign]=useState<Row[]>();
@@ -79,10 +86,9 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
   const pollSeconds=polling?refreshSeconds():0;
   const pageApi=useApi<Page>('/api/admin/reports?'+pageParams,{pollSeconds});
   const countApi=useApi<{total:number}>('/api/admin/report-count?'+scope,{pollSeconds});
-
   const page=pageApi.data;
   const total=countApi.data?.total;
-  // busy / error 收敛回原来的名字，下面整段 JSX 一行不用改：迁移只换数据来源，不动界面语义。
+  // busy / error 收敛回原来的名字，表现层不必知道数据来自共享层还是本地 state：
   // busy 就是共享层的 loading——首次加载、换页、手动刷新都算它；
   // 轮询那一轮不置 loading，所以首页不会每 N 秒把表格闪成一次空白。
   const busy=pageApi.loading;
@@ -93,18 +99,22 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
   // 少了失效这一步，一条早发起、晚返回的旧回答会把刚删掉的行写回缓存。
   const reloadAfterWrite=()=>{invalidateApi('/api/admin/report');reload();};
   const selected=page?.items.filter(row=>checked.includes(row.id))??[];
+  // 只有恰好两份才谈得上「对比安全变化」，并按采集时间排好：基线在前、重测在后。
+  // 排错顺序会让读者把后来的一次当成基线，看到一组反过来的「退步」。
   const securityPair=view==='archive'&&selected.length===2?[...selected].sort((a,b)=>
     (a.report.capturedAtEpochMs??Date.parse(a.receivedAt))-(b.report.capturedAtEpochMs??Date.parse(b.receivedAt))):undefined;
-  const all=useRef<HTMLInputElement>(null);
-  useEffect(()=>{if(all.current)all.current.indeterminate=selected.length>0&&selected.length!==page?.items.length;},
-    [selected.length,page?.items.length]);
+  const securityHref=securityPair&&!busy?reportWorkspaceLink('security',filter,
+    {baseline:securityPair[0].id,report:securityPair[1].id,retest:true}):undefined;
   useRestoreList(!busy&&!!page);
-
   function resetSelection(){setChecked([]);setCursors(['']);}
   function navigateScope(next:ReportFilters,nextView=view){
     location.hash=reportWorkspaceLink('assets',next,{view:nextView});
   }
   function propose(action:Action){if(selected.length)setPending({action,rows:selected});}
+  function toggleRow(id:string,next:boolean){setChecked(prev=>next?[...prev,id]:prev.filter(item=>item!==id));}
+  function prevPage(){setChecked([]);setCursors(p=>p.slice(0,-1));}
+  // 下一页只认服务端给的游标：客户端自己算「还有没有下一页」在实时插入报告时会算错。
+  function nextPage(){const next=page?.nextCursor;if(next){setChecked([]);setCursors(p=>[...p,next]);}}
   async function exportZip(mode:'selected'|'filtered'){
     setExporting(true);setActionError('');setNotice('');
     try{
@@ -124,105 +134,43 @@ function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
     catch(err){setActionError(errorMessage(err));}
     finally{setDownloadId('');}
   }
-  return <>
-    <section className="panel asset-panel" aria-label="报告资产列表">
-      <div className="pane-title"><div><h2>{view==='trash'?'回收站':'在库报告'}</h2>
-        <small>{total!=null?`${total} 份匹配报告`:'按当前筛选查询'}</small></div>
-        <div className="actions">
-          <button className="secondary" onClick={()=>{resetSelection();reload();}} disabled={busy||!!checked.length}>刷新</button>
-          <button className="secondary" disabled={busy||exporting||!page?.items.length||(total??0)>250}
-            onClick={()=>void exportZip('filtered')}>{exporting?'正在打包…':'导出筛选结果 ZIP'}</button>
-        </div>
-      </div>
-      <ReportFiltersBar filters={filter} view={view} apply={navigateScope}/>
-      <div className="asset-toolbar" data-selection={selected.length>0}>
-        <div className="asset-selection">
-          {(busy||selected.length>0)&&<strong>{busy?'正在读取…':`本页已选 ${selected.length} 份`}</strong>}
-          <span>{selected.length?'已暂停刷新，保护当前勾选':!refreshSeconds()?'自动刷新已关闭':cursor?'历史页保持当前位置':`首页每 ${refreshSeconds()} 秒同步`}</span></div>
-        {selected.length>0&&<div className="actions" role="group" aria-label="所选报告操作">
-          {view==='archive'&&<button className="secondary" disabled={busy||!selected.length||selected.some(r=>r.report.assetId)}
-            onClick={()=>setAssign(selected)}>归入同一设备</button>}
-          {securityPair&&!busy&&<a className="subtle-link" href={reportWorkspaceLink('security',filter,{baseline:securityPair[0].id,report:securityPair[1].id,retest:true})}>对比安全变化 →</a>}
-          <button className="secondary" disabled={busy||exporting||!selected.length} onClick={()=>void exportZip('selected')}>导出所选 ZIP</button>
-          {view==='archive'?<button className="secondary" disabled={busy||!selected.length} onClick={()=>propose('trash')}>移入回收站</button>:<>
-            <button disabled={busy||!selected.length} onClick={()=>propose('restore')}>恢复</button>
-            <button className="danger" disabled={busy||!selected.length} onClick={()=>propose('purge')}>永久删除</button>
-          </>}
-          <button type="button" className="text-button" onClick={()=>setChecked([])}>取消选择</button>
-        </div>}
-      </div>
-      {(total??0)>250&&<p className="hint inset">单次导出上限为 250 份。请缩小范围或仅导出本页所选。</p>}
-      {notice&&<p className="asset-notice" role="status">{notice}</p>}
-      {error&&<p className="error inset" role="alert">{error}</p>}
-      {!busy&&!error&&!page?.items.length&&<EmptyState title={view==='trash'?'回收站中没有匹配报告':'没有匹配的在库报告'}>试试调整上方筛选条件。</EmptyState>}
-      {!busy&&!!page?.items.length&&<div className="asset-table-frame"><table className="asset-table">
-        <thead><tr>
-          <th scope="col"><input type="checkbox" aria-label="选择本页" ref={all} checked={selected.length===page.items.length}
-            onChange={e=>setChecked(e.target.checked?page.items.map(row=>row.id):[])}/></th>
-          <th scope="col">设备 / 报告编号</th><th scope="col">批次</th><th scope="col">版本</th>
-          <th scope="col">{view==='trash'?'移入时间':'接收时间'}</th><th scope="col">操作</th>
-        </tr></thead>
-        <tbody>{page.items.map(row=><tr key={row.id} data-selected={checked.includes(row.id)}>
-          <td><input type="checkbox" aria-label={`选择 ${row.report.model} ${row.id.slice(0,8)}`} checked={checked.includes(row.id)}
-            onChange={e=>setChecked(prev=>e.target.checked?[...prev,row.id]:prev.filter(id=>id!==row.id))}/></td>
-          <td><strong>{row.report.model}</strong><small><code>{row.id.slice(0,8)}</code> · {caption(row.report.network)}
-            {' · '}{row.report.assetId?<a className="subtle-link" href={'#assets?q=asset%3A'+row.report.assetId}>设备 {row.report.assetId.slice(0,8)}</a>:'未归组'}</small></td>
-          <td data-label="批次">{row.batch}</td>
-          <td data-label="版本">API {row.report.androidApi||'—'}<small>App {row.report.appVersion}</small></td>
-          <td data-label={view==='trash'?'移入时间':'接收时间'}>{date(row.trashedAt??row.receivedAt)}</td>
-          <td><div className="actions">{view==='archive'?<>
-            <a id={'asset-read-'+row.id} className="subtle-link" onClick={e=>openFromList(e,cursors,'返回资产管理')}
-              href={reportWorkspaceLink('reports',filter,{report:row.id})}>查看报告</a>
-          </>:
-            <button className="secondary" onClick={()=>setPending({action:'restore',rows:[row]})}>恢复此报告</button>}
-            <button className="text-button" disabled={!!downloadId} onClick={()=>void download(row)}>{downloadId===row.id?'下载中…':'下载 JSON'}</button>
-          </div></td>
-        </tr>)}</tbody>
-      </table></div>}
-      <nav className="pages" aria-label="资产分页">
-        <button className="secondary" disabled={busy||cursors.length===1} onClick={()=>{setChecked([]);setCursors(p=>p.slice(0,-1));}}>上一页</button>
-        <span>第 {cursors.length} 页 · 每页 30 份</span>
-        <button className="secondary" disabled={busy||!page?.nextCursor} onClick={()=>{if(page?.nextCursor){
-          setChecked([]);setCursors(p=>[...p,page.nextCursor]);
-        }}}>下一页</button>
-      </nav>
-    </section>
-    {pending&&<Confirm {...pending} close={()=>setPending(undefined)} done={()=>{
-      const {rows,action}=pending;
-      setPending(undefined);resetSelection();reloadAfterWrite();
-      changed();
-      setNotice(`${rows.length} 份报告${action==='trash'?'已移入回收站':action==='restore'?'已恢复':'已永久删除'}。`);
-    }}/>}
-    {assign&&<AssignDevice rows={assign} close={()=>setAssign(undefined)} done={()=>{
-      setAssign(undefined);resetSelection();reloadAfterWrite();setNotice(`已归组 ${assign.length} 份报告，原始报告均保留。`);
-      changed();
-    }}/>}
-  </>;
+  return {filter,cursors,checked,setChecked,page,total,busy,error,notice,setNotice,exporting,downloadId,
+    pending,setPending,assign,setAssign,selected,securityHref,refresh:refreshSeconds(),
+    assignBusy:selected.some(row=>row.report.assetId),
+    resetSelection,reload,reloadAfterWrite,navigateScope,propose,toggleRow,prevPage,nextPage,exportZip,download};
 }
 
-function Confirm({action,rows,close,done}:{action:Action;rows:Row[];close:()=>void;done:()=>void}){
-  const dialog=useRef<HTMLDialogElement>(null);
-  const [confirmation,setConfirmation]=useState('');
-  const [saving,setSaving]=useState(false);
-  const [error,setError]=useState('');
-  useEffect(()=>{const node=dialog.current;node?.showModal();return ()=>node?.close();},[]);
-  return <dialog ref={dialog} aria-labelledby="asset-confirm-title" className="manage-dialog" onCancel={e=>{e.preventDefault();if(!saving)close();}}>
-    <form onSubmit={async event=>{
-      event.preventDefault();
-      if(saving)return;
-      setSaving(true);setError('');
-      try{
-        await request('/api/admin/reports/manage',{method:'POST',body:JSON.stringify({action,ids:rows.map(r=>r.id),confirmation})});
-        done();
-      }catch(err){setError(errorMessage(err));setSaving(false);}
-    }}>
-      <h2 id="asset-confirm-title">{actionNames[action]} · {rows.length} 份</h2>
-      <p className="muted">{action==='purge'?'报告将从数据库永久移除。':action==='trash'?'报告将从档案隐藏，可在回收站恢复。':'报告将重新出现在档案库。'}</p>
-      <ul>{rows.map(row=><li key={row.id}>{row.report.model} · {row.batch} · <code>{row.id.slice(0,8)}</code></li>)}</ul>
-      {action==='purge'&&<label>输入 DELETE 确认<input autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}
-      {error&&<p className="error" role="alert">{error}</p>}
-      <div className="actions"><button type="button" className="secondary" disabled={saving} onClick={close}>取消</button>
-      <button disabled={saving||(action==='purge'&&confirmation!=='DELETE')} className={action==='purge'?'danger':undefined}>{saving?'处理中…':actionNames[action]}</button></div>
-    </form>
-  </dialog>;
+// 主组件只剩「拼装」：读一组数，按区块发下去。
+// 这里不应该出现第二轮判断——每个区块的门槛（有没有行、是不是在加载、有没有错误）
+// 都跟着区块走，否则门槛会散在两处，改一处就出现「空态和表格同时出现」。
+function AssetsPage({view,changed}:{view:View;changed:()=>void}) {
+  const a=useAssets(view);
+  return <>
+    <section className="panel asset-panel" aria-label="报告资产列表">
+      <AssetFiltersHead view={view} total={a.total} busy={a.busy} checkedCount={a.checked.length}
+        canExport={!!a.page?.items.length} exporting={a.exporting} filters={a.filter} apply={a.navigateScope}
+        refresh={()=>{a.resetSelection();a.reload();}} exportFiltered={()=>void a.exportZip('filtered')}/>
+      <AssetToolbar view={view} busy={a.busy} count={a.checked.length} cursorBeyondFirst={a.cursors.length>1}
+        refresh={a.refresh} securityHref={a.securityHref} assignBusy={a.assignBusy} exporting={a.exporting}
+        assign={()=>a.setAssign(a.selected)} exportSelected={()=>void a.exportZip('selected')}
+        propose={a.propose} clear={()=>a.setChecked([])}/>
+      <AssetNotices total={a.total} notice={a.notice} error={a.error}/>
+      {!a.busy&&!a.error&&!a.page?.items.length&&<AssetEmptyState view={view}/>}
+      {!a.busy&&!!a.page?.items.length&&<AssetTable view={view} items={a.page.items} checked={a.checked}
+        downloadId={a.downloadId} filters={a.filter} history={a.cursors} onCheckAll={a.setChecked}
+        onToggleRow={a.toggleRow} onDownload={a.download}
+        onRestore={row=>a.setPending({action:'restore',rows:[row]})}/>}
+      <AssetPager busy={a.busy} pageNumber={a.cursors.length} nextCursor={a.page?.nextCursor??''}
+        prev={a.prevPage} next={a.nextPage}/>
+    </section>
+    {a.pending&&<Confirm {...a.pending} close={()=>a.setPending(undefined)} done={()=>{
+      const {rows,action}=a.pending!;
+      a.setPending(undefined);a.resetSelection();a.reloadAfterWrite();changed();
+      a.setNotice(`${rows.length} 份报告${action==='trash'?'已移入回收站':action==='restore'?'已恢复':'已永久删除'}。`);
+    }}/>}
+    {a.assign&&<AssignDevice rows={a.assign} close={()=>a.setAssign(undefined)} done={()=>{
+      a.setAssign(undefined);a.resetSelection();a.reloadAfterWrite();
+      a.setNotice(`已归组 ${a.assign!.length} 份报告，原始报告均保留。`);changed();
+    }}/>}
+  </>;
 }

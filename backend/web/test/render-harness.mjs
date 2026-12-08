@@ -21,11 +21,13 @@ import {renderToStaticMarkup} from 'react-dom/server.browser';
 import {ScorePanel} from './src/score-panel.tsx';
 import {ReaderParameters} from './src/reader-parameters.tsx';
 import {HonestBaselinePanel, AccuracyPanel} from './src/honest-baseline.tsx';
+import {TruthLabeller} from './src/truth-labeller.tsx';
 export function render(name, props){
   const C = name === 'ScorePanel' ? ScorePanel
     : name === 'ReaderParameters' ? ReaderParameters
     : name === 'HonestBaselinePanel' ? HonestBaselinePanel
     : name === 'AccuracyPanel' ? AccuracyPanel
+    : name === 'TruthLabeller' ? TruthLabeller
     : null;
   if (!C) throw Error('unknown component: ' + name);
   return renderToStaticMarkup(createElement(C, props));

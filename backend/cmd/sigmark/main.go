@@ -301,9 +301,10 @@ func (s server) routes() http.Handler {
 				// 挂在 admin（写）组是因为它读全库，且 POST 要求 X-SigMark-Admin，
 				// 不是一个能被跨站表单触发的只读面。
 				admin.Post("/reports/score-snapshot", s.scoreSnapshotHandler)
-	admin.Post("/reports/{id}/truth", s.reportTruthHandler)
-	admin.Post("/reports/{id}/trash", s.reportTrashHandler)
-	admin.Post("/reports/{id}/restore", s.reportRestoreHandler)
+				admin.Get("/reports/{id}/truth", s.reportTruthGetHandler)
+				admin.Post("/reports/{id}/truth", s.reportTruthHandler)
+				admin.Post("/reports/{id}/trash", s.reportTrashHandler)
+				admin.Post("/reports/{id}/restore", s.reportRestoreHandler)
 				admin.Post("/reports/manage", s.manageReports)
 				admin.Get("/report-mutations", s.listReportMutations)
 				admin.Post("/device-clusters/rebuild", s.rebuildDeviceClusters)

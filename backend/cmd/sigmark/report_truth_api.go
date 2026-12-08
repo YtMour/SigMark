@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // 真值标注：把「多标注几台」从一条 SQL 变成一次点击。
@@ -129,4 +132,46 @@ func uuidShaped(value string) bool {
 		}
 	}
 	return true
+}
+
+// reportTruthGetHandler 读一份报告的真值。没有任何标注时返回 labelled=false，
+// 而不是 404 ——「没标过」是一个正常状态，页面要据此显示「未标注」并给按钮。
+func (s server) reportTruthGetHandler(w http.ResponseWriter, r *http.Request) {
+	reportID := strings.TrimSpace(r.PathValue("id"))
+	if !uuidShaped(reportID) {
+		fail(w, 400, "invalid_report_id")
+		return
+	}
+	if s.db == nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+
+	out := reportTruthState{ReportID: reportID}
+	err := s.db.QueryRow(ctx, `
+		select ground_truth, note, to_char(labelled_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+		from report_truth where report_id = $1`, reportID).
+		Scan(&out.GroundTruth, &out.Note, &out.LabelledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		send(w, 200, out)
+		return
+	}
+	if err != nil {
+		log.Printf("truth get failed: %v", err)
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	out.Labelled = true
+	send(w, 200, out)
+}
+
+// reportTruthState 是 GET 的返回体：Labelled 为 false 时其余字段为空。
+type reportTruthState struct {
+	ReportID    string `json:"reportId"`
+	Labelled    bool   `json:"labelled"`
+	GroundTruth string `json:"groundTruth,omitempty"`
+	Note        string `json:"note,omitempty"`
+	LabelledAt  string `json:"labelledAt,omitempty"`
 }

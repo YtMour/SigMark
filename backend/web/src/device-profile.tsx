@@ -4,6 +4,7 @@ import {errorMessage,request} from './console-api';
 import {date,saveDownload} from './reports';
 import {followReadLink} from './reader-history';
 import {ScorePanel} from './score-panel';
+import {TruthLabeller} from './truth-labeller';
 import type {ScorePayload} from './score-view';
 
 type State='hit'|'not_observed'|'insufficient';
@@ -56,6 +57,7 @@ export function DeviceProfilePanel({reportId}:{reportId:string}) {
         '同一已归组资产 · 采样前 '+data.historyDays+' 天内的 '+data.historySamples+' 份先前报告'+(data.historyLimited?'（仅计最近 '+data.historyLimit+' 份）':'')+'。'}</p>
       <div className="profile-body">
       <ScorePanel score={data.score}/>
+      <TruthLabeller reportId={reportId}/>
       <div className="security-readings">{data.labels.map(l=><details key={l.code} className="panel security-card" data-profile={l.code}>
         <summary><strong>{rules[l.code]?.[0]??l.code}</strong> <span className={'tag security-'+(l.state==='hit'?'review':l.state==='insufficient'?'unknown':'context')}>{states[l.state]}</span>
           <span className="security-finding">{!data.linked?'未作历史关联':data.historySamples===0?'暂无此前采样':!l.historyEvaluable?'此前采样证据不足':'历史观察到 '+l.historyHits+' / '+l.historyEvaluable+' 份可判断报告'}</span></summary>

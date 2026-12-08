@@ -1,67 +1,67 @@
 /* 设备安全打分：等级大字、分数小字、账本可展开。
    320px 不许横向溢出：全部用 minmax(0,1fr) 与 overflow-wrap，不写死宽度。 */
 .score-panel { min-inline-size: 0; overflow-wrap: anywhere; }
-.score-body { display: grid; gap: .7rem; padding: clamp(.7rem, 2vw, 1.1rem); min-inline-size: 0; }
+.score-body { display: grid; gap: 12px; padding: clamp(12px,2vw,16px); min-inline-size: 0; }
 .score-tag[data-tone="consistent"] { color: var(--mint); border-color: var(--mint); }
 .score-tag[data-tone="doubt"],.score-tag[data-tone="suspect"],.score-tag[data-tone="high"] { color: var(--amber); border-color: var(--amber); }
 .score-tag[data-tone="unknown"] { color: var(--muted); }
 
 /* 决定性项置顶警告 */
-.score-cap { min-inline-size: 0; padding: .6rem .75rem; border: 1px solid var(--amber);
-  border-inline-start-width: 3px; border-radius: var(--radius-control); background: var(--surface-recessed); }
-.score-cap h3 { margin: 0 0 .3rem; font-size: .95rem; color: var(--amber); }
-.score-cap p { margin-block: .2rem; }
-.score-cap ul { margin: .25rem 0; padding-inline-start: 1.1rem; }
-.score-cap li { margin-block: .2rem; }
+.score-cap { min-inline-size: 0; padding: 8px 12px; border: 1px solid var(--amber);
+  border-inline-start-width: 3px; border-radius: var(--mc-web-radius-row); background: var(--surface-recessed); }
+.score-cap h3 { margin: 0 0 4px; font-size: .95rem; color: var(--amber); }
+.score-cap p { margin-block: 4px; }
+.score-cap ul { margin: 4px 0; padding-inline-start: 16px; }
+.score-cap li { margin-block: 4px; }
 .score-cap code { color: var(--amber); }
 .score-cap li span { display: block; }
 
 /* band 是主产物：大字；分数是次产物：小字 + 「仅用于排序」限定 */
-.score-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; min-inline-size: 0; }
+.score-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; min-inline-size: 0; }
 .score-band { font-size: clamp(1.55rem, 6vw, 2.1rem); line-height: 1.2; }
 .score-band[data-band="A"] { color: var(--mint); }
 .score-band[data-band="B"],.score-band[data-band="C"] { color: var(--amber); }
-.score-band[data-band="D"] { color: #ffaaa6; }
+.score-band[data-band="D"] { color: var(--tone-error-fg); }
 .score-band[data-band="?"] { color: var(--muted); }
-.score-figure { display: inline-flex; align-items: baseline; gap: .35rem; margin: 0; color: var(--muted); }
+.score-figure { display: inline-flex; align-items: baseline; gap: 4px; margin: 0; color: var(--muted); }
 .score-figure b { font-size: 1rem; font-variant-numeric: tabular-nums; color: var(--muted); }
-.score-figure small { font-size: .76rem; border: 1px solid var(--line-subtle); border-radius: .35rem; padding: .02rem .32rem; }
+.score-figure small { font-size: .76rem; border: 1px solid var(--line-subtle); border-radius: var(--mc-web-radius-tag); padding: 4px; }
 .score-meta { margin: 0; color: var(--muted); font-size: .85rem; }
 .score-note { margin: 0; color: var(--muted); }
 
 /* 三条轴各一行 */
-.score-axes { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; min-inline-size: 0; }
-.score-axis { min-inline-size: 0; padding: .5rem .65rem; border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-control); background: var(--surface-recessed); }
-.score-axis-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: .15rem .7rem; align-items: baseline; }
+.score-axes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; min-inline-size: 0; }
+.score-axis { min-inline-size: 0; padding: 8px 12px; border: 1px solid var(--line-subtle);
+  border-radius: var(--mc-web-radius-row); background: var(--surface-recessed); }
+.score-axis-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 4px 12px; align-items: baseline; }
 .score-axis-name { min-inline-size: 0; font-weight: 600; }
 .score-axis-score { font-variant-numeric: tabular-nums; }
 .score-axis-coverage { color: var(--muted); font-size: .83rem; }
 .score-axis[data-axis-counted="false"] .score-axis-score { color: var(--muted); }
-.score-axis-flag { margin: .25rem 0 0; color: var(--amber); font-size: .83rem; }
+.score-axis-flag { margin: 4px 0 0; color: var(--amber); font-size: .83rem; }
 
 /* 扣分账本：一条一行，可展开，不折叠成合计 */
-.score-ledger { margin-block-start: .3rem; }
-.score-ledger > summary { cursor: pointer; color: var(--mint); padding-block: .25rem; }
-.score-ledger > p { margin: .2rem 0; color: var(--muted); }
-.score-ledger ul { list-style: none; margin: .3rem 0 0; padding: 0; display: grid; gap: .45rem; min-inline-size: 0; }
-.score-deduction { min-inline-size: 0; padding-block-start: .4rem; border-block-start: 1px solid var(--line-subtle); }
-.score-deduction p { margin-block: .15rem; }
+.score-ledger { margin-block-start: 4px; }
+.score-ledger > summary { cursor: pointer; color: var(--mint); padding-block: 4px; }
+.score-ledger > p { margin: 4px 0; color: var(--muted); }
+.score-ledger ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; min-inline-size: 0; }
+.score-deduction { min-inline-size: 0; padding-block-start: 8px; border-block-start: 1px solid var(--line-subtle); }
+.score-deduction p { margin-block: 4px; }
 .score-deduction-head b { font-variant-numeric: tabular-nums; color: var(--amber); }
-.score-deduction-keys { list-style: none; margin: .2rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem; }
-.score-deduction-keys li { border: 1px solid var(--line-subtle); border-radius: .35rem; padding: .02rem .32rem; font-size: .78rem; }
+.score-deduction-keys { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.score-deduction-keys li { border: 1px solid var(--line-subtle); border-radius: var(--mc-web-radius-tag); padding: 4px; font-size: .78rem; }
 .score-deduction small { display: block; color: var(--muted); }
 
 /* undetermined：判断缺口，不是「这些通道正常」 */
-.score-undetermined { min-inline-size: 0; padding: .55rem .7rem; border: 1px dashed var(--border);
-  border-radius: var(--radius-control); }
-.score-undetermined h3 { margin: 0 0 .25rem; font-size: .92rem; }
-.score-undetermined p { margin-block: .2rem; }
-.score-undetermined ul { list-style: none; margin: .3rem 0; padding: 0; display: grid; gap: .3rem; }
+.score-undetermined { min-inline-size: 0; padding: 8px 12px; border: 1px dashed var(--border);
+  border-radius: var(--mc-web-radius-row); }
+.score-undetermined h3 { margin: 0 0 4px; font-size: .92rem; }
+.score-undetermined p { margin-block: 4px; }
+.score-undetermined ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
 .score-undetermined li { min-inline-size: 0; }
-.score-undetermined-reason { margin-inline-start: .45rem; color: var(--muted); font-size: .85rem; }
-.score-undetermined-keys { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .2rem; }
-.score-undetermined-keys code { border: 1px solid var(--line-subtle); border-radius: .35rem; padding: .02rem .32rem; font-size: .78rem; }
+.score-undetermined-reason { margin-inline-start: 8px; color: var(--muted); font-size: .85rem; }
+.score-undetermined-keys { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 4px; }
+.score-undetermined-keys code { border: 1px solid var(--line-subtle); border-radius: var(--mc-web-radius-tag); padding: 4px; font-size: .78rem; }
 
 @media (max-width: 600px) {
   .score-axis-head { grid-template-columns: minmax(0,1fr) auto; }
@@ -70,18 +70,18 @@
 
 /* 版本不一致提示。用中性灰蓝而不是琥珀/红色：这不是「设备可疑」，是「界面过期了」。
    用警示色会让人以为设备有问题，而真正该做的是刷新页面。 */
-.score-version { min-inline-size: 0; padding: .6rem .75rem; border: 1px solid var(--line);
-  border-inline-start-width: 3px; border-radius: var(--radius-control); background: var(--surface-recessed); }
-.score-version h3 { margin: 0 0 .3rem; font-size: .95rem; color: var(--muted); }
-.score-version p { margin-block: .2rem; }
+.score-version { min-inline-size: 0; padding: 8px 12px; border: 1px solid var(--line-subtle);
+  border-inline-start-width: 3px; border-radius: var(--mc-web-radius-row); background: var(--surface-recessed); }
+.score-version h3 { margin: 0 0 4px; font-size: .95rem; color: var(--muted); }
+.score-version p { margin-block: 4px; }
 
 /* 证据层级：与 band 正交的第二个结论，所以整块用中性色。
    它既不是「更可疑」（不该用琥珀/红），也不是「通过」（不该用薄荷绿）——
    给任何一种颜色都会让人把「来源不同」读成「更安全 / 更危险」。 */
-.score-tier { min-inline-size: 0; padding: .55rem .75rem; border: 1px solid var(--line-subtle);
-  border-inline-start-width: 3px; border-radius: var(--radius-control); background: var(--surface-recessed); }
-.score-tier h3 { margin: 0 0 .25rem; font-size: .92rem; }
-.score-tier p { margin-block: .2rem; }
+.score-tier { min-inline-size: 0; padding: 8px 12px; border: 1px solid var(--line-subtle);
+  border-inline-start-width: 3px; border-radius: var(--mc-web-radius-row); background: var(--surface-recessed); }
+.score-tier h3 { margin: 0 0 4px; font-size: .92rem; }
+.score-tier p { margin-block: 4px; }
 /* 说明文字很长（一句话讲清这一层意味着什么），所以给一点行高，别挤成一坨。 */
 .score-tier p:not(.muted) { line-height: 1.55; }
 /* 认证状态行：短句、加粗一点点，好让运维一眼看到「没提交链」和「验签失败」的区别。

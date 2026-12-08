@@ -363,13 +363,18 @@ func TestDeclarationRegistryBatchOneKeepsInlineOrder(t *testing.T) {
 	}
 }
 
-// ⑧ 批 2 六条的尾部顺序必须等于原来内联的顺序。
+// ⑧ 批 2 六条的顺序必须等于原来内联的顺序。
 //
-// 照 ⑦ 的写法：只钉尾部六条，因为前面还有二十多条等着分批搬，钉死整张表会让每一批
+// 照 ⑦ 的写法：只钉这六条，因为前面还有二十多条等着分批搬，钉死整张表会让每一批
 // 都要改这里。这里额外守一件事——批 2 的六条里，heap 与 refresh 虽然同在
 // runtime_consistency.go 一个文件、共用一段文件头注释，但它们是**两个独立函数**，
 // 所以必须是**两条**注册条目（顺序 heap 在 refresh 前）。如果哪天有人「为了好看」
 // 把它们合并成一条，这里的长度/顺序断言会立刻红。
+//
+// ⚠ 这一条原来写的是 `codes[len(codes)-len(want):]`（「尾部六条」）。批 3 接上之后
+// 尾部就不是批 2 了，那个写法会立刻红——而它红的原因是**写法过期**，不是判据错了。
+// 所以改成和 ⑦ 一样的「按 Code 定位起点」：钉的是「这六条相邻且顺序如此」，
+// 与它们后面还有没有别的批无关。
 func TestDeclarationRegistryBatchTwoKeepsInlineOrder(t *testing.T) {
 	codes := declarationProbeCodes()
 	want := []string{
@@ -380,14 +385,23 @@ func TestDeclarationRegistryBatchTwoKeepsInlineOrder(t *testing.T) {
 		scoreReasonCodecVendorMismatch,
 		scoreReasonSensorFifoCountExceedsTotal,
 	}
-	if len(codes) < len(want) {
-		t.Fatalf("注册表只有 %d 条，不足以包含批 2 的六条：%v", len(codes), codes)
+	start := -1
+	for index, code := range codes {
+		if code == want[0] {
+			start = index
+			break
+		}
 	}
-	tail := codes[len(codes)-len(want):]
+	if start < 0 {
+		t.Fatalf("注册表里找不到批 2 的第一条 %q：%v", want[0], codes)
+	}
+	if start+len(want) > len(codes) {
+		t.Fatalf("批 2 从位置 %d 开始，但注册表只有 %d 条，放不下六条：%v", start, len(codes), codes)
+	}
 	for index := range want {
-		if tail[index] != want[index] {
-			t.Fatalf("注册表尾部第 %d 条是 %q，原来内联的顺序是 %q（顺序变了，gaps 的次序/去重就变了）",
-				index, tail[index], want[index])
+		if codes[start+index] != want[index] {
+			t.Fatalf("注册表位置 %d 是 %q，原来内联的顺序是 %q（顺序变了，gaps 的次序/去重就变了）",
+				start+index, codes[start+index], want[index])
 		}
 	}
 	// 批 2 必须紧跟在批 1 之后：批 1 的三条是原内联顺序里更早的那一段，
@@ -397,14 +411,75 @@ func TestDeclarationRegistryBatchTwoKeepsInlineOrder(t *testing.T) {
 		scoreReasonWindowLargerThanDisplay,
 		scoreReasonAbiInconsistent,
 	}
-	start := len(codes) - len(want) - len(batchOne)
-	if start < 0 {
-		t.Fatalf("注册表只有 %d 条，放不下批 1 + 批 2 共 %d 条：%v", len(codes), len(want)+len(batchOne), codes)
+	before := start - len(batchOne)
+	if before < 0 {
+		t.Fatalf("批 2 从位置 %d 开始，前面放不下批 1 的三条：%v", start, codes)
 	}
 	for index := range batchOne {
-		if codes[start+index] != batchOne[index] {
+		if codes[before+index] != batchOne[index] {
 			t.Fatalf("批 1 第 %d 条在注册表位置 %d 是 %q，应当是 %q（批 2 不该插到批 1 中间）",
-				index, start+index, codes[start+index], batchOne[index])
+				index, before+index, codes[before+index], batchOne[index])
+		}
+	}
+}
+
+// ⑨ 批 3 八条的顺序必须等于原来内联的顺序。
+//
+// 与 ⑦⑧ 同一个理由：只钉这八条，不钉整张表。
+//
+// 这里还钉两件本批特有的事：
+//
+//  1. **两条「一个函数两种原因码」的判据必须是相邻的两条**，且 Code 不是任何一个原因码。
+//     bootStateFinding 与 appProvenanceFinding 各自会写 BOOT_STATE_UNKNOWN /
+//     VERITY_NOT_ENFORCING_WHILE_VERIFIED、FOREIGN_PACKAGE / UNKNOWN_SIGNER 里的一个。
+//     如果哪天有人「为了对称」把它们拆成四条，这条断言会红——拆分会让同一个函数在一次
+//     评分里被调两遍，而函数是短路的，第二遍永远是空转。
+//  2. 八条都排在这两张「一个函数两条码」的位置上，顺序必须是原来的内联顺序，
+//     不是字母序、也不是「缺口优先/扣分优先」那种想当然的分组。
+func TestDeclarationRegistryBatchThreeKeepsInlineOrder(t *testing.T) {
+	codes := declarationProbeCodes()
+	want := []string{
+		scoreReasonCoreCountMismatch,
+		"BOOT_STATE_SELF_CONSISTENCY",
+		"APP_PROVENANCE",
+		scoreReasonBitnessMismatch,
+		scoreReasonGlesVersionMismatch,
+		scoreReasonDisplayResolutionMismatch,
+		scoreReasonDisplayRefreshMismatch,
+		scoreReasonReleaseApiMismatch,
+	}
+	start := -1
+	for index, code := range codes {
+		if code == want[0] {
+			start = index
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("注册表里找不到批 3 的第一条 %q：%v", want[0], codes)
+	}
+	if start+len(want) > len(codes) {
+		t.Fatalf("批 3 从位置 %d 开始，但注册表只有 %d 条，放不下八条：%v", start, len(codes), codes)
+	}
+	for index := range want {
+		if codes[start+index] != want[index] {
+			t.Fatalf("注册表位置 %d 是 %q，原来内联的顺序是 %q（顺序变了，gaps 的次序就变了）",
+				start+index, codes[start+index], want[index])
+		}
+	}
+
+	// 多码判据的 Code 不得与任何一个它可能写下的原因码相同：登记项的身份是「一次判据
+	// 调用」，不是「一个原因码」。取等就等于宣称「这条探针只会产出那个码」，而它不会。
+	multiCodeProbes := []string{"BOOT_STATE_SELF_CONSISTENCY", "APP_PROVENANCE"}
+	reasonCodes := []string{
+		scoreReasonBootStateUnknown, scoreReasonVerityNotEnforcingWhileVerified,
+		scoreReasonForeignPackage, scoreReasonUnknownSigner,
+	}
+	for _, probeCode := range multiCodeProbes {
+		for _, reasonCode := range reasonCodes {
+			if probeCode == reasonCode {
+				t.Fatalf("多码判据的 Code %q 与原因码同名：它会在报告里被读成「只出这一个码」", probeCode)
+			}
 		}
 	}
 }

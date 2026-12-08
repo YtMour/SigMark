@@ -1457,6 +1457,10 @@ const scoreReasonForeignPackage = "FOREIGN_PACKAGE"
 // 只判 64 位方向：32 位进程跑在 64 位内核上是正常的。只记缺口。
 const scoreReasonBitnessMismatch = "PROCESS_BITNESS_MISMATCH"
 
+// scoreReasonGlesVersionMismatch：系统声明的 GLES 版本与驱动实测的版本不一样。
+// 只在探测通过时比；只记缺口（厂商声明保守/驱动高一级是可能的）。
+const scoreReasonGlesVersionMismatch = "GLES_VERSION_MISMATCH"
+
 const scoreReasonUnknownSigner = "UNKNOWN_SIGNER"
 
 const scoreReasonVerityNotEnforcingWhileVerified = "VERITY_NOT_ENFORCING_WHILE_VERIFIED"
@@ -2334,6 +2338,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 进程位宽：64 位进程必须跑在 64 位能力上（只判这个方向）。
 	if gap := processBitnessFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 同一个事实的两次读数：系统声明 vs 驱动实测的 GLES 版本。
+	if gap := glesVersionFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

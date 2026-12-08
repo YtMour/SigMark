@@ -580,6 +580,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonModelCodenameMismatch,
 		scoreReasonImplausibleRam,
 		scoreReasonUnparseableValue,
+		scoreReasonDisplayGeometryInconsistent,
 	}
 }
 
@@ -666,6 +667,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// DISPLAY_GEOMETRY_INCONSISTENT：分辨率与密度算不出声明的尺寸。
+		{values: map[string]string{"display.resolution": "1080 × 2400", "display.densityDpi": "160 dpi", "display.sizeEstimate": "6.4 英寸"}},
 		// UNPARSEABLE_VALUE：非内存字段的值读不懂（cpu.cpuCapacity 是垃圾串）。
 		{values: map[string]string{"environment.fileIntegrity": "garbage"}},
 		// IMPLAUSIBLE_RAM_VALUE：单位读懂了、数值不可能是 RAM（0.10 GiB）。

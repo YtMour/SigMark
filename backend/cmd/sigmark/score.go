@@ -1406,6 +1406,10 @@ const scoreBoardProductCodenamePoints = 10
 const scoreCodeHardwareCodenameConflict = "HARDWARE_CODENAME_CONFLICT"
 const scoreHardwareCodenamePoints = 10
 
+// scoreReasonDisplayGeometryInconsistent：分辨率 / 密度 / 物理尺寸三者算不到一起。
+// 纯几何关系，不依赖登记表；容差 25%，只记缺口不扣分（真机的密度桶与物理 dpi 本来就不等）。
+const scoreReasonDisplayGeometryInconsistent = "DISPLAY_GEOMETRY_INCONSISTENT"
+
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
 // 只记缺口：板级命名与设备名不相等在真机上是真实存在的，不能当罪名。
 const scoreReasonBoardProductCodenameMismatch = "BOARD_PRODUCT_CODENAME_MISMATCH"
@@ -2216,6 +2220,11 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 	// pins undetermined[].reason to the four field states, so this is deliberately not
+	// 屏幕几何：分辨率 ÷ 密度 与声明的对角线尺寸必须算得过来（容差 25%）。
+	// 改 densityDpi 是最省事的「换一台机器」手法，而分辨率与尺寸不会跟着变。
+	if gap := displayGeometryFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	// emitted as a fifth reason code: the reader can already see the marker in the
 	// behavior ledger, and inventing a status would corrupt the reason enum.
 

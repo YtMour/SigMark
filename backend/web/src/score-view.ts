@@ -402,6 +402,8 @@ const reasonLabels: Record<string, string> = {
   UNKNOWN_SIGNER: '报告的签名不在已知签名表里（改包或重签名）',
   // 64 位进程却报 32 位能力：只判这个方向，32 位进程跑 64 位内核是正常的。
   PROCESS_BITNESS_MISMATCH: '64 位进程却报 32 位架构或 ABI',
+  // 同一个事实的两次读数：系统声明的 GLES 版本 vs 驱动实测。
+  GLES_VERSION_MISMATCH: '系统声明的 GLES 版本与驱动实测不一致',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

@@ -994,4 +994,14 @@ app_provenance.go 的已知签名表」——让下一个人知道该改哪里�
 **实测**：离线重放 75 份 **0 变化**（库里全 `64 / aarch64 / arm64-v8a`）。
 
 **这轮接入位置是对的**：这次先查 `declarationTimeline` 的行号、插到它**前面**，
-`TestNoFindingCallNestsInsideAnotherBranch` 没再报——前三次的错法到此为止。
+`TestNoFindingCallNestsInsideAnotherBranch` 没再报——前三次的错法到此为止。| BL21 | **同一个事实的两次读数没人比**：`runtime.openGlEs`（系统声明）与 `runtime.glesProbeVersion`（驱动实测） | **已修·有守卫**（`gles_version.go`，只在探测通过时比，只记缺口） |
+
+**为什么值得做**：这两个字段是**同一个事实的两次独立观测**——一个来自 `PackageManager` 的系统声明，
+一个来自真正建了 EGL 上下文后读到的驱动版本。不相等意味着「系统配置被改过」或「驱动被换过而配置没跟着改」。
+这是本批判据里第一种「同一事实两次读数」的形状，比跨字段推断硬。
+
+**两条纪律**：
+- **只在 `glesProbeResult=pass` 时比**：探测失败时版本可能是残值，拿它比会得出假结论；
+- 只比主次版本（`3.2` vs `3.2.0` 视为相同），且只记缺口——厂商声明保守、驱动高一级是可能合法的。
+
+**实测**：离线重放 75 份 **0 变化**（库里两者都是 `3.2`）。

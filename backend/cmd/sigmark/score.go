@@ -1410,6 +1410,10 @@ const scoreHardwareCodenamePoints = 10
 // 纯几何关系，不依赖登记表；容差 25%，只记缺口不扣分（真机的密度桶与物理 dpi 本来就不等）。
 const scoreReasonDisplayGeometryInconsistent = "DISPLAY_GEOMETRY_INCONSISTENT"
 
+// scoreReasonGraphicsStackInconsistent：图形栈自己前后不一致（vendor 与 renderer 不是一家，
+// 或探测结果 pass 但读数其实是垃圾）。只记缺口：vendor↔renderer 的对应不是硬规则。
+const scoreReasonGraphicsStackInconsistent = "GRAPHICS_STACK_INCONSISTENT"
+
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
 // 只记缺口：板级命名与设备名不相等在真机上是真实存在的，不能当罪名。
 const scoreReasonBoardProductCodenameMismatch = "BOARD_PRODUCT_CODENAME_MISMATCH"
@@ -2226,6 +2230,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 	// emitted as a fifth reason code: the reader can already see the marker in the
+	// 图形栈自洽：vendor 与 renderer 必须指向同一家（认不出的厂商一律放过）。
+	if gap := graphicsStackFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	// behavior ledger, and inventing a status would corrupt the reason enum.
 
 	// timeline: is the declared security patch newer than the declared build?

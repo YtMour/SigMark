@@ -377,6 +377,8 @@ const reasonLabels: Record<string, string> = {
   IMPLAUSIBLE_RAM_VALUE: '读到内存值，但数值不可能是它声称的那个量（查采集端单位）',
   // 分辨率 ÷ 密度 算不出声明的对角线尺寸。改 densityDpi 是最省事的「换一台机器」手法。
   DISPLAY_GEOMETRY_INCONSISTENT: '屏幕分辨率、密度与声明的对角线尺寸算不到一起（容差 25%）',
+  // vendor 与 renderer 不是一家：把 GPU 字符串改成另一家，vendor 往往没跟着改。
+  GRAPHICS_STACK_INCONSISTENT: '图形栈自己前后不一致（vendor 与 renderer 不是同一家）',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。
   UNPARSEABLE_VALUE: '读到了，但值不是这个字段该有的形状',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，

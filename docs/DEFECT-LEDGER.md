@@ -937,4 +937,12 @@ BL8 会在真实数据上误报，一眼看得出；死代码只会永远沉默�
 
 **这轮又被结构守卫救了一次**：我第一次把调用插进了 `declarationTimeline` 的 `if` 分支内部，
 `TestNoFindingCallNestsInsideAnotherBranch` 当场红并精确指出位置——第 13 轮加的那条守卫，
-第一次实战就抓到了新代码。这条记在案。
+第一次实战就抓到了新代码。这条记在案。| BL14 | **采集器的 SELinux 域没人验**：报告若不是由普通应用上下文读出的（`su` / `shell` / `system_app`），其中读数不能当「App 可获得的值」——而这条纪律只写在文档里，没有判据 | **已修·有守卫**（`selinux_domain.go`，前缀判断，只记缺口） |
+
+**BL14 实测**：离线重放 75 份 **0 变化**——库里 5 份全是 `untrusted_app`。
+判据只做**前缀**判断（`untrusted_app` 与 `untrusted_app_NN`），因为域后缀随 targetSdk 变；
+不做枚举，避免「targetSdk 一升级就误报」。
+
+这条补的是一个**口径漏洞**而不是新信号：AGENTS.md 第 3 条写着「不以 ADB shell 或特权上下文读数
+冒充 App 可获得的值」，但在此之前**没有任何判据检查过视角**——报告的 `selinuxDomain` 一直只是
+一个展示字段。现在它若是特权域，报告会自己说出来。

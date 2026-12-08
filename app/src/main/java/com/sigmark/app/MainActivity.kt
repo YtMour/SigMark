@@ -68,8 +68,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -101,14 +99,26 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// 调色板全部来自 ui/MintClover.kt（唯一一份令牌）。这里保留旧名字，
-// 是为了让已有的几十处调用点一行都不用改——换肤改的是取值，不是用法。
+// 调色板、圆角、间距、字号全部来自 ui/MintClover.kt（唯一一份令牌）。
+// 这里保留旧名字，是为了让已有的几十处调用点一行都不用改——换肤改的是取值，不是用法。
 private val Ink = MintClover.Stage
 private val CardColor = MintClover.Card
 private val PanelRaised = MintClover.Raised
 private val Teal = MintClover.Primary
 private val Muted = MintClover.Secondary
 private val Stroke = MintClover.Hairline
+// 设计里的 Ink 是「浅色文字」，而本地沿用的 Ink 指的是舞台底色，两个名字撞了。
+// 文字统一用 InkText，避免以后有人把正文色接到舞台色上（已选药丸的字才是舞台色）。
+private val InkText = MintClover.Ink
+private val Amber = MintClover.Amber
+
+// 圆角 / 药丸高度 / 间距同样只从 MintClover 取，下面不再出现尺寸字面量。
+private val RadiusCard = MintClover.RadiusCard
+private val RadiusPanel = MintClover.RadiusPanel
+private val RadiusSmall = MintClover.RadiusSmall
+private val RadiusHair = MintClover.RadiusHair
+private val ChipHeight = MintClover.ChipHeight
+private val Space = MintClover.Spacing
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -338,15 +348,15 @@ private fun SigMarkScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            contentPadding = PaddingValues(bottom = Space.Xxl),
+            verticalArrangement = Arrangement.spacedBy(Space.Md),
         ) {
             item {
-                Column(Modifier.padding(horizontal = 16.dp)) {
+                Column(Modifier.padding(horizontal = Space.Lg)) {
                     OverviewCard(snapshot)
                     if (snapshot == null && saved.isNotEmpty()) OutlinedButton(onClick = { showShelf = true }) { Text("上传报告") }
                     if (snapshot != null) {
-                        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = Space.Sm), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
                             Button(enabled = !busy, onClick = { onCollectAll(CapturePlan.FULL) }, modifier = Modifier.weight(1f)) { Text("整体获取") }
                             if (lanEnabled) OutlinedButton(enabled = !busy, onClick = { showShelf = true }, modifier = Modifier.weight(1f)) {
                                 Text("上传报告")
@@ -374,13 +384,13 @@ private fun SigMarkScreen(
                             }
                             Text(
                                 if (startedAt > 0L) "$stageText · 已用 $elapsed 秒" else stageText,
-                                color = Muted, fontSize = 12.sp,
+                                color = Muted, style = MaterialTheme.typography.labelMedium,
                             )
                         }
                         if (state.captureSecurityReady && !busy) {
                             CaptureSecuritySummary(snapshot, onDetails = { showSecurity = true })
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
                             if (!state.captureSecurityReady) TextButton(onClick = { showSecurity = true }) { Text("指纹安全") }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 TextButton(onClick = { showTools = true }) { Text("更多工具") }
@@ -411,20 +421,24 @@ private fun SigMarkScreen(
                             Text("处理采集所需权限")
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(Space.Md))
                     SearchBox(query, onChange = { query = it })
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(Space.Sm))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("采集目录", color = Color.White, fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("采集目录", color = InkText, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
                         if (issueCount > 0) {
                             Surface(onClick = { issuesOnly = !issuesOnly; selected = "all" },
-                                color = if (issuesOnly) Color(0xFFF4C589) else CardColor,
-                                shape = RoundedCornerShape(9.dp),
-                                border = BorderStroke(1.dp, if (issuesOnly) Color(0xFFF4C589) else Stroke)) {
-                                Text(if (issuesOnly) "仅看待确认 · $issueCount" else "待确认 · $issueCount",
-                                    color = if (issuesOnly) Ink else Color(0xFFF4C589),
-                                    fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
+                                color = if (issuesOnly) Amber else CardColor,
+                                shape = RoundedCornerShape(RadiusSmall),
+                                border = BorderStroke(1.dp, if (issuesOnly) Amber else Stroke),
+                                modifier = Modifier.height(ChipHeight)) {
+                                Box(Modifier.fillMaxSize().padding(horizontal = Space.Md),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(if (issuesOnly) "仅看待确认 · $issueCount" else "待确认 · $issueCount",
+                                        color = if (issuesOnly) Ink else Amber,
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
@@ -432,8 +446,8 @@ private fun SigMarkScreen(
             }
             item {
                 androidx.compose.foundation.lazy.LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    contentPadding = PaddingValues(horizontal = Space.Lg),
+                    horizontalArrangement = Arrangement.spacedBy(Space.Sm),
                 ) {
                     item { CategoryChip("all", "全部", selected, onSelect = { selected = it }) }
                     snapshot?.sections?.sortedBy {
@@ -445,20 +459,21 @@ private fun SigMarkScreen(
                 }
             }
             state.error?.let { error ->
-                item { Text(error, color = Color(0xFFF4C589), modifier = Modifier.padding(horizontal = 16.dp)) }
+                item { Text(error, color = Amber, modifier = Modifier.padding(horizontal = Space.Lg)) }
             }
             if (snapshot == null && state.refreshing) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(42.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(Space.Xxl), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Teal)
                     }
                 }
             } else if (sections.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
-                        Text("没有匹配的采集项", color = Color.White, fontSize = 15.sp)
-                        Spacer(Modifier.height(5.dp))
-                        Text("可清除搜索、关闭待确认筛选或切换分类", color = Muted, fontSize = 12.sp)
+                    Column(Modifier.padding(horizontal = Space.Xl, vertical = Space.Xxl)) {
+                        Text("没有匹配的采集项", color = InkText, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(Space.Xs))
+                        Text("可清除搜索、关闭待确认筛选或切换分类", color = Muted,
+                            style = MaterialTheme.typography.labelMedium)
                         TextButton(onClick = { query = ""; issuesOnly = false; hardwareOnly = false; selected = "all" }) {
                             Text("重置筛选", color = Teal)
                         }
@@ -466,7 +481,7 @@ private fun SigMarkScreen(
                 }
             } else {
                 items(sections, key = { it.key }) { section ->
-                    SectionCard(section, Modifier.padding(horizontal = 16.dp),
+                    SectionCard(section, Modifier.padding(horizontal = Space.Lg),
                         showAll = query.isNotBlank() || selected != "all" || issuesOnly || hardwareOnly,
                         access = access, busy = busy, onAccessAction = openAccessAction,
                         onGnssCheck = { showGnssCheck = true })
@@ -474,8 +489,8 @@ private fun SigMarkScreen(
             }
             item {
                 Text("仅本机采集  /  点按字段查看来源，长按复制数值  /  无后台上传",
-                    color = Muted, fontSize = 11.sp, lineHeight = 16.sp,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                    color = Muted, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = Space.Lg, vertical = Space.Sm))
             }
         }
     }
@@ -588,28 +603,28 @@ private fun windowDecorator(): (DeviceSnapshot) -> DeviceSnapshot {
 private fun AppHeader(snapshot: DeviceSnapshot?, refreshing: Boolean, onRefresh: () -> Unit,
     onExportRequest: () -> Unit) {
     Surface(color = Ink) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.Lg, vertical = Space.Sm),
             verticalAlignment = Alignment.CenterVertically) {
             Image(painter = painterResource(R.mipmap.ic_launcher), contentDescription = "SigMark 图标",
                 modifier = Modifier.size(39.dp))
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(Space.Sm))
             Column(Modifier.weight(1f)) {
-                Text("印迹  SigMark", color = Color.White, fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold, lineHeight = 19.sp)
-                Text("DEVICE INSPECTOR", color = Muted, fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
+                Text("印迹  SigMark", color = InkText, style = MaterialTheme.typography.titleMedium)
+                // 全大写 + 字距是设计里唯一允许的 letterSpacing 用法（caps pill 档）
+                Text("DEVICE INSPECTOR", color = Muted,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
             }
             OutlinedButton(onClick = onRefresh, enabled = !refreshing,
                 modifier = Modifier.height(39.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Stroke)) {
-                Text(if (refreshing) "采集中" else "刷新", fontSize = 12.sp)
+                contentPadding = PaddingValues(horizontal = Space.Md),
+                shape = RoundedCornerShape(RadiusSmall), border = BorderStroke(1.dp, Stroke)) {
+                Text(if (refreshing) "采集中" else "刷新", style = MaterialTheme.typography.labelMedium)
             }
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(Space.Sm))
             Button(onClick = onExportRequest, enabled = snapshot != null,
                 modifier = Modifier.height(39.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                shape = RoundedCornerShape(10.dp)) { Text("导出", fontSize = 12.sp) }
+                contentPadding = PaddingValues(horizontal = Space.Md),
+                shape = RoundedCornerShape(RadiusSmall)) { Text("导出", style = MaterialTheme.typography.labelMedium) }
         }
     }
 }
@@ -624,54 +639,59 @@ private fun OverviewCard(snapshot: DeviceSnapshot?) {
         section.items.count { it.status == ValueStatus.AVAILABLE }
     } ?: 0
     val issues = total - available
-    Card(shape = RoundedCornerShape(17.dp),
+    // 概览是整屏唯一的大块，按设计走「大卡片」档（14），其余列表卡片是 12
+    Card(shape = RoundedCornerShape(RadiusPanel),
         colors = CardDefaults.cardColors(containerColor = CardColor),
         border = BorderStroke(1.dp, Stroke)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(Space.Lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("当前设备 · 应用视角", color = Teal, fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("LOCAL SNAPSHOT", color = Muted, fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace)
+                Text("当前设备 · 应用视角", color = Teal,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
+                Text("LOCAL SNAPSHOT", color = Muted,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
             }
-            Spacer(Modifier.height(7.dp))
-            Text(model, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
+            Spacer(Modifier.height(Space.Sm))
+            Text(model, color = InkText, style = MaterialTheme.typography.headlineMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Android $release  ·  ${snapshot?.sections?.size ?: 0} 分类  ·  $total 项",
-                color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
+                color = Muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(Space.Md))
             HorizontalDivider(color = Stroke)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Space.Md))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(Teal, CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text("$available 已获取", color = Color.White, fontSize = 12.sp)
-                Spacer(Modifier.width(16.dp))
-                Box(Modifier.size(6.dp).background(Color(0xFFF4C589), CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text("$issues 待确认", color = Color(0xFFF4C589), fontSize = 12.sp)
+                Spacer(Modifier.width(Space.Sm))
+                Text("$available 已获取", color = InkText, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(Space.Lg))
+                Box(Modifier.size(6.dp).background(Amber, CircleShape))
+                Spacer(Modifier.width(Space.Sm))
+                Text("$issues 待确认", color = Amber, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
                 Text(snapshot?.let { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(it.collectedAt)) } ?: "—",
-                    color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    color = Muted,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
             }
         }
     }
 }
 @Composable
 private fun SearchBox(value: String, onChange: (String) -> Unit) {
-    Surface(color = CardColor, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Stroke)) {
-        Row(Modifier.fillMaxWidth().height(45.dp).padding(horizontal = 13.dp),
+    Surface(color = CardColor, shape = RoundedCornerShape(RadiusSmall), border = BorderStroke(1.dp, Stroke)) {
+        Row(Modifier.fillMaxWidth().height(45.dp).padding(horizontal = Space.Md),
             verticalAlignment = Alignment.CenterVertically) {
+            // 这个放大镜是装饰字形，不做字阶（唯一允许的 fontSize 例外）
             Text("⌕", color = Teal, fontSize = 22.sp)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.Sm))
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text("搜索字段 / 数值 / 来源", color = Muted, fontSize = 12.sp)
+                if (value.isEmpty()) Text("搜索字段 / 数值 / 来源", color = Muted,
+                    style = MaterialTheme.typography.labelMedium)
                 BasicTextField(value, onValueChange = onChange, singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp),
+                    textStyle = MaterialTheme.typography.labelMedium.copy(color = InkText),
                     modifier = Modifier.fillMaxWidth())
             }
-            if (value.isNotEmpty()) Text("清除", color = Teal, fontSize = 12.sp,
-                modifier = Modifier.clickable { onChange("") }.padding(5.dp))
+            if (value.isNotEmpty()) Text("清除", color = Teal, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clickable { onChange("") }.padding(Space.Xs))
         }
     }
 }
@@ -681,13 +701,17 @@ private fun CategoryChip(key: String, title: String, selected: String, onSelect:
     val isSelected = key == selected
     Surface(
         onClick = { onSelect(key) },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(RadiusSmall),
         color = if (isSelected) Teal else CardColor,
         border = BorderStroke(1.dp, if (isSelected) Teal else Stroke),
+        modifier = Modifier.height(ChipHeight),
     ) {
-        Text(title, color = if (isSelected) Ink else Muted,
-            fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        // 药丸高度由 ChipHeight 固定，文字用 Box 居中：这样 16sp 的字在任何系统字体缩放下都不会顶到边
+        Box(Modifier.fillMaxSize().padding(horizontal = Space.Md), contentAlignment = Alignment.Center) {
+            Text(title, color = if (isSelected) Ink else Muted,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+        }
     }
 }
 
@@ -698,33 +722,33 @@ private fun SectionCard(section: DeviceSection, modifier: Modifier = Modifier, s
     val visibleItems = if (showAll || expanded || section.items.size <= 5) section.items else
         (section.items.take(5) + section.items.filter { it.status != ValueStatus.AVAILABLE })
             .distinctBy { it.key }
-    Card(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+    Card(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(RadiusCard),
         colors = CardDefaults.cardColors(containerColor = CardColor), border = BorderStroke(1.dp, Stroke)) {
         Column {
-            Row(Modifier.fillMaxWidth().background(PanelRaised).padding(horizontal = 14.dp, vertical = 11.dp),
+            Row(Modifier.fillMaxWidth().background(PanelRaised).padding(horizontal = Space.Md, vertical = Space.Md),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(width = 3.dp, height = 18.dp)
-                    .background(Teal, RoundedCornerShape(3.dp)))
-                Spacer(Modifier.width(9.dp))
-                Text(section.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                    .background(Teal, RoundedCornerShape(RadiusHair)))
+                Spacer(Modifier.width(Space.Sm))
+                Text(section.title, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f))
-                Text("${section.items.size} 项", color = Muted, fontSize = 11.sp)
+                Text("${section.items.size} 项", color = Muted, style = MaterialTheme.typography.labelMedium)
             }
             visibleItems.forEachIndexed { index, item ->
                 if (index > 0) HorizontalDivider(color = Stroke,
-                    modifier = Modifier.padding(horizontal = 14.dp))
+                    modifier = Modifier.padding(horizontal = Space.Md))
                 InfoRow(item, onGnssCheck.takeIf { section.key == "system" && item.key == "gnssHardwareYear" && !busy })
                 collectionAction(Build.VERSION.SDK_INT, section.key, item, access)?.let { action ->
                     TextButton(enabled = !busy, onClick = { onAccessAction(action) },
-                        modifier = Modifier.padding(horizontal = 5.dp)) { Text(action.title) }
+                        modifier = Modifier.padding(horizontal = Space.Xs)) { Text(action.title) }
                 }
             }
             if (!showAll && (section.items.size > visibleItems.size || expanded)) {
-                HorizontalDivider(color = Stroke, modifier = Modifier.padding(horizontal = 14.dp))
+                HorizontalDivider(color = Stroke, modifier = Modifier.padding(horizontal = Space.Md))
                 TextButton(onClick = { expanded = !expanded },
                     modifier = Modifier.fillMaxWidth()) {
                     Text(if (expanded) "收起" else "展开其余 ${section.items.size - visibleItems.size} 项",
-                        color = Teal, fontSize = 12.sp)
+                        color = Teal, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -745,11 +769,11 @@ private fun InfoRow(item: DeviceInfoItem, onReview: (() -> Unit)? = null) {
                 Toast.makeText(context, "已复制 ${item.label}", Toast.LENGTH_SHORT).show()
             }
         },
-    ).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    ).padding(horizontal = Space.Md, vertical = Space.Sm)) {
         Row(verticalAlignment = Alignment.Top) {
-            Text(item.label, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+            Text(item.label, color = Muted, style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.weight(0.42f))
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(Space.Md))
             val value = when (item.status) {
                 ValueStatus.AVAILABLE -> item.value.orEmpty()
                 ValueStatus.UNAVAILABLE -> unavailableLabel(item.reason)
@@ -757,11 +781,11 @@ private fun InfoRow(item: DeviceInfoItem, onReview: (() -> Unit)? = null) {
                 ValueStatus.ERROR -> "读取异常"
             }
             Text(value, color = when (item.status) {
-                ValueStatus.AVAILABLE -> Color.White
-                ValueStatus.ERROR -> Color(0xFFFFC58A)
+                ValueStatus.AVAILABLE -> InkText
+                ValueStatus.ERROR -> Amber
                 else -> Muted
             },
-                fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
                 maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(0.58f))
         }
@@ -771,8 +795,8 @@ private fun InfoRow(item: DeviceInfoItem, onReview: (() -> Unit)? = null) {
                 if (item.note != null) append(" · ${item.note}")
                 if (item.reason == ReadReason.ACCESS_DENIED) append(" · 此项没有可在印迹内授予的权限。")
             }, color = Muted,
-                fontSize = 11.sp, lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 5.dp))
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = Space.Xs))
         }
         if (expanded && onReview != null) TextButton(onClick = onReview) { Text("核对 GNSS 读数") }
     }

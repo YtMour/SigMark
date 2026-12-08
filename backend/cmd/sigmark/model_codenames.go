@@ -143,6 +143,8 @@ func modelCodenameConflict(parameters []Parameter) *scoreDeduction {
 		Detail: "型号 " + reading.model + " 的代号应为 " +
 			strings.Join(reading.family.codenames, " / ") + "，实测却报 " + reading.device +
 			"——那是另一台已登记型号 " + reading.foreignModel + " 的代号。" +
-			"两个声明各自都真实存在，凑在同一份报告里只能说明其中一个是改的",
+			"两个声明各自都真实存在，凑在同一份报告里只能说明其中一个是改的。" +
+			"这可能由二手机、工程机、运营商定制版或第三方 ROM 造成，不必然是伪造——" +
+			"人工复核时先看这台机器的来源，再决定是否采信",
 	}
 }

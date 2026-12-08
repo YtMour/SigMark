@@ -45,6 +45,11 @@ type truthVerdict struct {
 	ReportID string
 	Band     string
 	Value    *int
+	// Codes 是这份报告命中的**扣分原因码**（去重、已排序）。
+	//
+	// 2026-12-08：为了让「某一条判据冤枉了几台诚实机器」可数。只给总分与 band 的混淆矩阵
+	// 回答不了这个问题——一台诚实机器掉到 B，是这条判据造成的还是别的，看不出来。
+	Codes []string
 }
 
 // confusionCell 是混淆矩阵的一格，附带样本明细——只给数字的矩阵没法复核。
@@ -70,7 +75,23 @@ type accuracyReport struct {
 	} `json:"honest"`
 	Undecided int      `json:"undecided"`
 	Accuracy  *float64 `json:"accuracy"`
-	Note      string   `json:"note"`
+	// ByCode 是「每一条扣分判据」的误报/命中计数，按误报数降序。
+	//
+	// 它回答矩阵回答不了的问题：一条判据扣了 10 分，究竟是抓到了伪装，还是冤枉了诚实机器。
+	// 没有这张表，我们就永远不知道自己错杀了几台——只能等用户投诉。
+	ByCode []codeTally `json:"byCode"`
+	Note   string      `json:"note"`
+}
+
+// codeTally 是一条扣分判据的真值对照。
+type codeTally struct {
+	Code string `json:"code"`
+	// Caught：已知伪装、且这条命中。
+	Caught int `json:"caught"`
+	// FalseAlarm：已知诚实、却仍被这条扣分。**这几个 ID 要人工复核**。
+	FalseAlarm int `json:"falseAlarm"`
+	// FalseAlarmItems 只列诚实那几份——伪装那份不需要复核。
+	FalseAlarmItems []string `json:"falseAlarmItems"`
 }
 
 // truthIsDisguisedBand 回答「这个 band 算不算认定可疑」。
@@ -99,6 +120,8 @@ func accuracyOf(truths []reportTruth, verdicts map[string]truthVerdict) accuracy
 			continue
 		}
 		disguisedBand := truthIsDisguisedBand(verdict.Band)
+		// 逐条判据的账：不管这份被判成哪一档，只要某条判据命中就记一笔。
+		tallyByCode(&report, truth, verdict)
 		switch truth.GroundTruth {
 		case "disguised":
 			if disguisedBand {
@@ -125,6 +148,16 @@ func accuracyOf(truths []reportTruth, verdicts map[string]truthVerdict) accuracy
 	sort.Strings(report.Disguised.Missed.Items)
 	sort.Strings(report.Honest.Passed.Items)
 	sort.Strings(report.Honest.FalseAlarm.Items)
+	for i := range report.ByCode {
+		sort.Strings(report.ByCode[i].FalseAlarmItems)
+	}
+	// 误报多的排前面：运维先看最该复核的那条。
+	sort.SliceStable(report.ByCode, func(i, j int) bool {
+		if report.ByCode[i].FalseAlarm != report.ByCode[j].FalseAlarm {
+			return report.ByCode[i].FalseAlarm > report.ByCode[j].FalseAlarm
+		}
+		return report.ByCode[i].Code < report.ByCode[j].Code
+	})
 
 	decided := report.Disguised.Caught.N + report.Disguised.Missed.N +
 		report.Honest.Passed.N + report.Honest.FalseAlarm.N
@@ -203,7 +236,8 @@ func (s server) loadTruthVerdicts(ctx context.Context, reportIDs []string) (map[
 			return nil, err
 		}
 		score := scoreReportDocument(doc)
-		out[reportID] = truthVerdict{ReportID: reportID, Band: score.Band, Value: score.Value}
+		out[reportID] = truthVerdict{ReportID: reportID, Band: score.Band, Value: score.Value,
+			Codes: deductionCodesOf(score)}
 	}
 	return out, rows.Err()
 }
@@ -229,4 +263,49 @@ func (s server) accuracyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, accuracyOf(truths, verdicts))
+}
+
+// deductionCodesOf 收集一份判定命中的扣分原因码（去重排序）。
+//
+// 只收 Deductions：上限（cap）不是扣分，不进这本账——它另有专门的统计。
+func deductionCodesOf(score deviceScore) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(score.Axes))
+	for _, axis := range score.Axes {
+		for _, deduction := range axis.Deductions {
+			if deduction.Code == "" || seen[deduction.Code] {
+				continue
+			}
+			seen[deduction.Code] = true
+			out = append(out, deduction.Code)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// tallyByCode 按原因码汇总「抓到 / 误报」。纯函数，单测直接钉。
+func tallyByCode(report *accuracyReport, truth reportTruth, verdict truthVerdict) {
+	if len(verdict.Codes) == 0 {
+		return
+	}
+	index := map[string]int{}
+	for i, tally := range report.ByCode {
+		index[tally.Code] = i
+	}
+	for _, code := range verdict.Codes {
+		i, ok := index[code]
+		if !ok {
+			report.ByCode = append(report.ByCode, codeTally{Code: code})
+			i = len(report.ByCode) - 1
+			index[code] = i
+		}
+		switch truth.GroundTruth {
+		case "honest":
+			report.ByCode[i].FalseAlarm++
+			report.ByCode[i].FalseAlarmItems = append(report.ByCode[i].FalseAlarmItems, truth.ReportID)
+		case "disguised":
+			report.ByCode[i].Caught++
+		}
+	}
 }

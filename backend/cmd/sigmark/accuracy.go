@@ -75,6 +75,14 @@ type accuracyReport struct {
 	} `json:"honest"`
 	Undecided int      `json:"undecided"`
 	Accuracy  *float64 `json:"accuracy"`
+	// Coverage 是标注覆盖率。样本少的时候，byCode 与矩阵都只说明「已知的那几份」，
+	// 不说明整体准确率——这个数字就是为了让人一眼看出「分母够不够」。
+	Coverage struct {
+		Labelled int `json:"labelled"`
+		Active   int `json:"active"`
+		// Note 是「这个覆盖率够不够下结论」的人话，不留给读者自己判断。
+		Note string `json:"note"`
+	} `json:"coverage"`
 	// ByCode 是「每一条扣分判据」的误报/命中计数，按误报数降序。
 	//
 	// 它回答矩阵回答不了的问题：一条判据扣了 10 分，究竟是抓到了伪装，还是冤枉了诚实机器。
@@ -262,7 +270,16 @@ func (s server) accuracyHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
-	send(w, 200, accuracyOf(truths, verdicts))
+	report := accuracyOf(truths, verdicts)
+	// 覆盖率由 handler 补：accuracyOf 是纯函数，不该碰数据库。
+	// 没有这个数字，读者看到 accuracy=1.0 会以为「全对」，
+	// 而真相可能是「77 份报告里只标了 2 份」。分母必须摆在数字旁边。
+	active := 0
+	if err := s.db.QueryRow(ctx, `select count(*) from reports where trashed_at is null`).Scan(&active); err != nil {
+		log.Printf("active report count failed: %v", err)
+	}
+	report.Coverage = accuracyCoverage(len(truths), active)
+	send(w, 200, report)
 }
 
 // deductionCodesOf 收集一份判定命中的扣分原因码（去重排序）。
@@ -308,4 +325,31 @@ func tallyByCode(report *accuracyReport, truth reportTruth, verdict truthVerdict
 			report.ByCode[i].Caught++
 		}
 	}
+}
+
+// accuracyCoverage 把「标了几份 / 一共几份」翻译成一句人话。
+//
+// 阈值 20 来自对外口径：少于 20 份标注时，任何准确率数字都只是「已知那几份」的表现，
+// 不是整体表现。这条不比读者自己猜更宽松，也不更严格。
+func accuracyCoverage(labelled, active int) struct {
+	Labelled int    `json:"labelled"`
+	Active   int    `json:"active"`
+	Note     string `json:"note"`
+} {
+	out := struct {
+		Labelled int    `json:"labelled"`
+		Active   int    `json:"active"`
+		Note     string `json:"note"`
+	}{Labelled: labelled, Active: active}
+	switch {
+	case active == 0:
+		out.Note = "库里没有活跃报告，先采集再谈标注。"
+	case labelled == 0:
+		out.Note = "一份都没标：下面的矩阵与逐条表都是空的，不是「零误报」。"
+	case labelled < 20:
+		out.Note = "标注样本少于 20 份：这些数字只说明已知的那几份，不能当整体准确率对外报。"
+	default:
+		out.Note = "标注样本已达 20 份以上；仍要按机型/SoC 分层看，跨品牌结论需要多台设备。"
+	}
+	return out
 }

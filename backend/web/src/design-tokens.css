@@ -1,0 +1,227 @@
+/* Mint Clover —— 唯一一份设计令牌。
+ *
+ * 参数来自项目根目录的 DESIGN.md（https://stringers.io/styles/cards/mint-clover.md），
+ * 参考图：assets/mint-clover-ref.jpg。改风格只改这一个文件，不要去改各页的色值。
+ *
+ * 这套风格的三条硬规矩（照抄原文档）：
+ *   1. 舞台近黑、卡片炭灰、药丸炭灰——只有三层中性色，没有边框、没有阴影；
+ *   2. 薄荷渐变**只**给进度、徽记、图表和「已选」状态；主按钮永远是纯白胶囊 + 黑字；
+ *   3. 标题与问句用衬线（New York 一类的编辑体），其余用系统无衬线。
+ *
+ * 命名分两段：`--mc-*` 是设计令牌（照参数的词），下面「语义别名」把仓库里既有的
+ * `--panel / --alt / --border / --muted / --mint` 指过来——这样几十个组件的既有 CSS
+ * 一行都不用改，换肤是改这里而不是改它们。
+ */
+
+:root {
+  /* 品牌色：薄荷只用于强调，不用来铺面 */
+  --mc-primary: #4CE09D;
+  --mc-primary-high: #8EEDB4;
+  --mc-primary-low: #2EB878;
+  --mc-primary-deep: #0F2A1E;
+  --mc-primary-on-light: #1FA567;
+  --mc-cta: #FFFFFF;
+  --mc-cta-ink: #000000;
+
+  /* 暗色三层：舞台 → 卡片 → 药丸 */
+  --mc-stage: #070809;
+  --mc-card: #151719;
+  --mc-chip: #1D2024;
+  --mc-raised: #26292E;
+  --mc-hairline: #2A2D31;
+  --mc-ink: #F4F1EA;
+  --mc-text: #D9D6CF;
+  --mc-secondary: #8D9196;
+  --mc-tertiary: #5C6065;
+
+  /* 圆角：卡片级一律大圆角，胶囊 9999 */
+  --mc-radius-tag: 12px;
+  --mc-radius-row: 24px;
+  --mc-radius-card: 28px;
+  --mc-radius-panel: 32px;
+  --mc-radius-full: 9999px;
+
+  /* 间距 */
+  --mc-space-screen: 20px;
+  --mc-space-panel: 14px;
+  --mc-space-card: 20px;
+  --mc-chip-height: 40px;
+  --mc-chip-gap: 8px;
+  --mc-cta-height: 58px;
+  --mc-space-section: 26px;
+
+  /* 字阶：衬线负责标题，无衬线负责其余 */
+  --mc-serif: "New York", "Iowan Old Style", "Palatino Linotype", "Songti SC", Georgia, serif;
+  --mc-sans: system-ui, "Microsoft YaHei", -apple-system, "Segoe UI", sans-serif;
+
+  --mc-type-hero: 600 34px/1.08 var(--mc-serif);
+  --mc-type-page-title: 600 34px/1.1 var(--mc-serif);
+  --mc-type-detail-title: 700 38px/1.05 var(--mc-serif);
+  --mc-type-card-title: 600 26px/1.15 var(--mc-serif);
+  --mc-type-section: 600 22px/1.2 var(--mc-serif);
+  --mc-type-question: 400 20px/1.25 var(--mc-sans);
+  --mc-type-cta: 600 18px/1 var(--mc-sans);
+  --mc-type-row-title: 600 17px/1.25 var(--mc-sans);
+  --mc-type-chip: 400 16px/1 var(--mc-sans);
+  --mc-type-body: 400 15px/1.4 var(--mc-sans);
+  --mc-type-meta: 400 13px/1.3 var(--mc-sans);
+
+  /* 薄荷渐变：只给这几处用 */
+  --mc-gradient: linear-gradient(180deg, #8EEDB4 0%, #4CE09D 52%, #2EB878 100%);
+
+  /* 语义别名：把仓库里既有的变量名指到令牌上。
+     `--mint` 改成品牌薄荷；`--amber` 只用于提示，别拿它当第二个强调色。 */
+  --panel: var(--mc-card);
+  --alt: var(--mc-chip);
+  --border: var(--mc-hairline);
+  --muted: var(--mc-secondary);
+  --mint: var(--mc-primary);
+  --amber: #F5CA96;
+  background: var(--mc-stage);
+  color: var(--mc-text);
+}
+
+/* 浅色：同一套令牌换一列值。页面本身没有切主题的开关，这里只保证「系统要求浅色」时不瞎。 */
+@media (prefers-color-scheme: light) {
+  :root {
+    --mc-stage: #F6F5F1;
+    --mc-card: #FFFFFF;
+    --mc-chip: #ECEBE6;
+    --mc-raised: #E2E1DB;
+    --mc-hairline: #E0DED8;
+    --mc-ink: #101213;
+    --mc-text: #2A2D30;
+    --mc-secondary: #6E7277;
+    --mc-tertiary: #A3A6AA;
+    --mc-primary: #1FA567;
+    --mc-primary-high: #34C97F;
+    --mc-primary-low: #178450;
+    --mc-primary-deep: #DDF6E8;
+    color-scheme: light;
+  }
+}
+
+/* ── 基础面：舞台、正文、衬线标题 ───────────────────────────── */
+body {
+  background: var(--mc-stage) !important;
+  color: var(--mc-text);
+  font-family: var(--mc-sans);
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4,
+.page-title, .panel-title, .section-title, .console-title {
+  font-family: var(--mc-serif);
+  color: var(--mc-ink);
+  letter-spacing: -0.01em;
+}
+h1 { font-size: 34px; font-weight: 600; line-height: 1.1; }
+h2 { font-size: 26px; font-weight: 600; line-height: 1.15; }
+h3 { font-size: 22px; font-weight: 600; line-height: 1.2; }
+h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
+
+.muted { color: var(--mc-secondary); }
+
+/* ── 卡片与面板：靠「黑→炭」的两级抬升分层，不加边框与阴影 ────────── */
+.panel, .card, .console-panel, .metric-card, .inset, .release-front, .build-status-strip {
+  background: var(--mc-card);
+  border: 0;
+  border-radius: var(--mc-radius-card);
+  box-shadow: none;
+}
+
+/* 药丸：标签、筛选、段控的底 */
+.chip, .pill, .tag {
+  background: var(--mc-chip);
+  color: var(--mc-text);
+  border: 0;
+  border-radius: var(--mc-radius-full);
+  min-height: var(--mc-chip-height);
+  padding: 0 16px;
+  font-size: 16px;
+}
+
+/* 「已选」状态才允许用实心薄荷 + 舞台色字 */
+.chip[aria-pressed="true"], .chip.is-active, .chip.selected,
+.pill[aria-pressed="true"], .pill.is-active {
+  background: var(--mc-primary);
+  color: var(--mc-stage);
+  font-weight: 600;
+}
+
+/* ── 动作：主按钮纯白胶囊 + 黑字；次要动作是安静的炭灰胶囊 ────────── */
+button {
+  border-radius: var(--mc-radius-full);
+  font-family: var(--mc-sans);
+  border: 0;
+}
+button.primary, button[type="submit"], .cta, .button-primary {
+  background: var(--mc-cta);
+  color: var(--mc-cta-ink);
+  font-weight: 600;
+  font-size: 18px;
+  min-height: var(--mc-cta-height);
+  padding: 0 26px;
+}
+button.primary:hover, .cta:hover, .button-primary:hover {
+  background: #F2F0EA;
+}
+button.ghost, button.secondary, .button-secondary {
+  background: var(--mc-chip);
+  color: var(--mc-text);
+  min-height: 44px;
+  padding: 0 18px;
+}
+button.ghost:hover, .button-secondary:hover { background: var(--mc-raised); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ── 输入：卡片色底 + 无边框，聚焦时才亮起薄荷 ──────────────── */
+input, select, textarea {
+  background: var(--mc-card);
+  color: var(--mc-text);
+  border: 1px solid var(--mc-hairline);
+  border-radius: var(--mc-radius-row);
+  padding: 12px 16px;
+  font-family: var(--mc-sans);
+  font-size: 15px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--mc-primary);
+  box-shadow: 0 0 0 3px rgba(76, 224, 157, .16);
+}
+::placeholder { color: var(--mc-tertiary); }
+
+/* ── 表格：去掉框线，用留白与发丝线分隔 ───────────────────── */
+table { border-collapse: collapse; width: 100%; }
+th {
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--mc-tertiary);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--mc-hairline);
+}
+td { padding: 12px; border-bottom: 1px solid var(--mc-hairline); }
+tbody tr:hover { background: var(--mc-chip); }
+
+/* ── 进度与强调：只有这几处允许绿 ──────────────────────── */
+progress, .progress-bar, .meter > span {
+  accent-color: var(--mc-primary);
+}
+.progress-bar > span, .meter > span { background: var(--mc-gradient); }
+
+a { color: var(--mc-primary-high); text-decoration: none; }
+a:hover { color: var(--mc-primary); }
+hr { border: 0; border-top: 1px solid var(--mc-hairline); }
+code, pre, kbd {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--mc-chip);
+  border-radius: var(--mc-radius-tag);
+  padding: 2px 6px;
+}
+pre { padding: 14px 16px; overflow: auto; }

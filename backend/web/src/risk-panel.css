@@ -1,8 +1,8 @@
 .risk-panel { min-inline-size: 0; overflow-wrap: anywhere; }
-.risk-level[data-level=red] { color: #ffaaa6; }
-.risk-level[data-level=yellow] { color: #f7cd88; }
-.risk-level[data-level=gray] { color: #bec8cc; }
-.risk-level[data-level=blue] { color: #a5d8ff; }
-.risk-rule-status { margin-inline-start: .35rem; color: var(--muted); font-size: .875rem; }
-.risk-all-checks, .risk-rule-evidence { margin-block-start: .65rem; }
-.risk-all-checks > summary, .risk-rule-evidence > summary { cursor: pointer; color: var(--mint); padding-block: .35rem; }
+.risk-level[data-level=red] { color: var(--tone-error-fg); }
+.risk-level[data-level=yellow] { color: var(--tone-warn-fg); }
+.risk-level[data-level=gray] { color: var(--muted); }
+.risk-level[data-level=blue] { color: var(--mc-primary-high); }
+.risk-rule-status { margin-inline-start: 4px; color: var(--muted); font-size: .875rem; }
+.risk-all-checks, .risk-rule-evidence { margin-block-start: 12px; }
+.risk-all-checks > summary, .risk-rule-evidence > summary { cursor: pointer; color: var(--mint); padding-block: 4px; }

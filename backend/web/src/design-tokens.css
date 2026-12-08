@@ -34,12 +34,23 @@
   --mc-secondary: #8D9196;
   --mc-tertiary: #5C6065;
 
-  /* 圆角：卡片级一律大圆角，胶囊 9999 */
+  /* 圆角：DESIGN.md 的原始值是**手机**基准（402pt 宽），照搬到桌面会把小卡片啃成胶囊，
+     视觉上发黏。所以这里分两套：
+       --mc-radius-*     ：原文档值，留给 App / 对照文档用；
+       --mc-web-radius-* ：按桌面尺度缩放后的值，页面规则只用这一套。
+     缩放比例约 1/2～1/3：卡片 28→12、面板 32→14、行 24→10、标签 12→8。
+     胶囊（9999）只保留给两类东西：筛选药丸与主行动按钮——它们是这套风格的签名，
+     其余的直角/小圆角才是桌面该有的密度。 */
   --mc-radius-tag: 12px;
   --mc-radius-row: 24px;
   --mc-radius-card: 28px;
   --mc-radius-panel: 32px;
   --mc-radius-full: 9999px;
+
+  --mc-web-radius-tag: 8px;
+  --mc-web-radius-row: 10px;
+  --mc-web-radius-card: 12px;
+  --mc-web-radius-panel: 14px;
 
   /* 间距 */
   --mc-space-screen: 20px;
@@ -128,7 +139,7 @@ h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
 .panel, .card, .console-panel, .metric-card, .inset, .release-front, .build-status-strip {
   background: var(--mc-card);
   border: 0;
-  border-radius: var(--mc-radius-card);
+  border-radius: var(--mc-web-radius-card);
   box-shadow: none;
 }
 
@@ -138,8 +149,8 @@ h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
   color: var(--mc-text);
   border: 0;
   border-radius: var(--mc-radius-full);
-  min-height: var(--mc-chip-height);
-  padding: 0 16px;
+  min-height: 32px; /* 40pt 是手机药丸；桌面上缩到 32 才像标签而不像按钮 */
+  padding: 0 12px;
   font-size: 16px;
 }
 
@@ -153,7 +164,7 @@ h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
 
 /* ── 动作：主按钮纯白胶囊 + 黑字；次要动作是安静的炭灰胶囊 ────────── */
 button {
-  border-radius: var(--mc-radius-full);
+  border-radius: var(--mc-web-radius-card); /* 一般按钮不用胶囊：胶囊只留给筛选药丸与主行动 */
   font-family: var(--mc-sans);
   border: 0;
 }
@@ -182,7 +193,7 @@ input, select, textarea {
   background: var(--mc-card);
   color: var(--mc-text);
   border: 1px solid var(--mc-hairline);
-  border-radius: var(--mc-radius-row);
+  border-radius: var(--mc-web-radius-row);
   padding: 12px 16px;
   font-family: var(--mc-sans);
   font-size: 15px;
@@ -221,7 +232,7 @@ hr { border: 0; border-top: 1px solid var(--mc-hairline); }
 code, pre, kbd {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
   background: var(--mc-chip);
-  border-radius: var(--mc-radius-tag);
+  border-radius: var(--mc-web-radius-tag);
   padding: 2px 6px;
 }
 pre { padding: 14px 16px; overflow: auto; }

@@ -1432,6 +1432,10 @@ const scoreReasonWifiFrequencyOutOfBand = "WIFI_FREQUENCY_OUT_OF_BAND"
 // ABI 名是 Android NDK 的标准枚举，不是厂商自由发挥，所以这条不依赖机型表；只记缺口。
 const scoreReasonAbiInconsistent = "ABI_INCONSISTENT"
 
+// scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
+// 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
+const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
+
 const scoreReasonWifiBandMismatch = "WIFI_BAND_MISMATCH"
 
 const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
@@ -2278,6 +2282,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 	// timeline: is the declared security patch newer than the declared build?
+	// 编解码器厂商前缀必须与 SoC 厂商一致（只认明确关键字）。
+	if gap := codecVendorFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
 	} else if gap != nil {

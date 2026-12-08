@@ -591,6 +591,8 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonPrivilegedSelinuxDomain,
 		scoreReasonCoreCountMismatch,
 		scoreReasonBootStateUnknown,
+		scoreReasonForeignPackage,
+		scoreReasonUnknownSigner,
 		scoreReasonVerityNotEnforcingWhileVerified,
 		scoreReasonCodecVendorMismatch,
 	}
@@ -681,6 +683,10 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		}},
 		// CODEC_VENDOR_MISMATCH：qcom 的 hardware 配 exynos 的解码器。
 		{values: map[string]string{"cpu.hardware": "qcom", "media.avcDecoder": "c2.exynos.h264.decoder"}},
+		// FOREIGN_PACKAGE：报告的包名不是我们的采集器。
+		{values: map[string]string{"app.package": "com.evil.collector"}},
+		// UNKNOWN_SIGNER：签名不在已知签名表里。
+		{values: map[string]string{"app.certSha256": strings.Repeat("a", 64)}},
 		// BOOT_STATE_UNKNOWN：verifiedBoot 取值不认识。
 		{values: map[string]string{"environment.verifiedBoot": "purple"}},
 		// VERITY_NOT_ENFORCING_WHILE_VERIFIED：green 却 logging。

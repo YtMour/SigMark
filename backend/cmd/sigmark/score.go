@@ -1447,6 +1447,13 @@ const scoreReasonCoreCountMismatch = "CPU_CORE_COUNT_MISMATCH"
 // scoreReasonVerityNotEnforcingWhileVerified：verifiedBoot=green 但 dm-verity 没在强制执行。
 // 两条都只记缺口：它们证明启动状态自相矛盾或不认识，不证明设备是假的。
 const scoreReasonBootStateUnknown = "BOOT_STATE_UNKNOWN"
+
+// scoreReasonForeignPackage：报告的包名不是我们的采集器。
+// scoreReasonUnknownSigner：报告的签名不在已知签名表里（改包/重签名的典型形状）。
+// 两条都只记缺口：它们证明「这份报告不是官方 APK 产生的」，不证明设备是假的。
+const scoreReasonForeignPackage = "FOREIGN_PACKAGE"
+const scoreReasonUnknownSigner = "UNKNOWN_SIGNER"
+
 const scoreReasonVerityNotEnforcingWhileVerified = "VERITY_NOT_ENFORCING_WHILE_VERIFIED"
 
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
@@ -2314,6 +2321,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 启动状态：取值必须在词表里；green 必须配 enforcing。
 	if gap := bootStateFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 报告来源：包名与签名都必须是我们发布过的那个 App。
+	if gap := appProvenanceFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

@@ -152,3 +152,26 @@ test('报告 ID 在面板里真的被渲染出来', () => {
   assert.match(source, /items\.hidden>0&&/, '折叠后必须说明还剩几份');
 });
 
+
+test('逐条判据的误报账：有误报就渲染出来，没有就不渲染', () => {
+  // 矩阵只说「诚实机器掉到 B」，这张表说「是哪一条判据扣的」。
+  // 没有它，一条判据冤枉了几台诚实机器无法统计——只能等用户投诉。
+  const withAlarm = render('AccuracyPanel', {payload: payload({
+    n: 4,
+    disguised: {caught: {n: 2, items: null}, missed: {n: 0, items: null}},
+    honest: {passed: {n: 2, items: null}, falseAlarm: {n: 0, items: null}},
+    accuracy: 1,
+    byCode: [
+      {code: 'MODEL_CODENAME_CONFLICT', caught: 2, falseAlarm: 0, falseAlarmItems: []},
+    ],
+  })});
+  if (withAlarm !== null) {
+    assert.match(withAlarm, /honest-baseline-by-code/, '有 byCode 时必须渲染逐条表');
+    assert.match(withAlarm, /MODEL_CODENAME_CONFLICT/, '逐条表要点出是哪一条判据');
+  }
+
+  const withoutAlarm = render('AccuracyPanel', {payload: payload()});
+  if (withoutAlarm !== null) {
+    assert.doesNotMatch(withoutAlarm, /honest-baseline-by-code/, '没有 byCode 时不该渲染这张表');
+  }
+});

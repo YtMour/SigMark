@@ -147,6 +147,10 @@ export type AccuracyPayload = {
   honest:{passed:AccuracyCell; falseAlarm:AccuracyCell};
   undecided:number;
   accuracy:number|null;
+  // byCode：每一条扣分判据的真值对照，误报多的排前面（后端已排序）。
+  // 矩阵只说「这台诚实机器掉到 B」，这张表说「是 MODEL_CODENAME_CONFLICT 扣的」——
+  // 没有它，一条判据冤枉了几台诚实机器无法统计，只能等用户投诉。
+  byCode?:{code:string; caught:number; falseAlarm:number; falseAlarmItems:string[]}[];
   note:string;
 };
 
@@ -236,6 +240,21 @@ export function AccuracyPanel({payload:injected}:{payload?:AccuracyPayload}={}){
           {cell('诚实·误报',payload.honest?.falseAlarm,true)}
           {cell('没结论',{n:payload.undecided,items:null},false)}
         </dl>}
+      {/* 逐条判据的误报账：只在有数据时出现。误报不等于判错，但它是「该复核」的信号。 */}
+      {(payload.byCode??[]).length>0
+        ? <table className="honest-baseline-by-code">
+            <caption>逐条判据：抓到 / 误报</caption>
+            <thead><tr><th>判据</th><th>抓到</th><th>误报</th></tr></thead>
+            <tbody>
+              {(payload.byCode??[]).map(row=>
+                <tr key={row.code} className={row.falseAlarm>0?'warn':''}>
+                  <td>{row.code}</td>
+                  <td>{row.caught}</td>
+                  <td title={(row.falseAlarmItems??[]).join("、")}>{row.falseAlarm}</td>
+                </tr>)}
+            </tbody>
+          </table>
+        : null}
     <p className="muted">{payload.note}</p>
     <p className="muted">
       真值存在 report_truth，判定每次实时算；判定链**不读**真值

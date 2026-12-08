@@ -1,4 +1,4 @@
-// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
+﻿// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
 // 纯函数、无 React、无 DOM，node:test 可以直接 import 这个 .ts 跑断言（不连后端）。
 // 契约：GET /api/admin/reports/{id}/device-profile 顶层新增 score（version=sigmark-score/1）。
 
@@ -386,7 +386,6 @@ const reasonLabels: Record<string, string> = {
   WINDOW_LARGER_THAN_DISPLAY: '窗口尺寸大于屏幕分辨率（真机不可能出现）',
   // 频段是标准规定的，不是厂商自由发挥。
   WIFI_FREQUENCY_OUT_OF_BAND: 'Wi-Fi 频率不在任何合法频段（2.4/5/6 GHz）',
-  WIFI_BAND_MISMATCH: 'Wi-Fi 频率算出的频段与声明的不一致',
   // ABI 名是 NDK 的标准枚举：abi64 必须是 abis 的子集，且与 arch 位数一致。
   ABI_INCONSISTENT: 'CPU ABI 列表与架构声明互相矛盾',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。

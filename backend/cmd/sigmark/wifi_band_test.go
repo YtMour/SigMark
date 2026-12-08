@@ -14,13 +14,16 @@ func TestWifiBandFlagsOutOfBandFrequency(t *testing.T) {
 	}
 }
 
-func TestWifiBandFlagsBandMismatch(t *testing.T) {
+// **这条判据的一半已被删除**（第 18 轮）：`network.wifiBand` 不在字段集 34 里，
+// 依赖它的「频段不符」分支永不触发。这里改成钉住「删掉之后不许复活」——
+// 如果谁又把 wifiBand 加回判据，这条会红。
+func TestWifiBandMismatchBranchStaysRemoved(t *testing.T) {
 	gap := wifiBandFinding(scoreFixture(map[string]string{
 		"network.wifiFrequency": "5220 MHz",
 		"network.wifiBand":      "2.4GHz",
 	}, nil))
-	if gap == nil || gap.Reason != scoreReasonWifiBandMismatch {
-		t.Fatalf("5220 MHz 却声明 2.4GHz，没有报缺口：%+v", gap)
+	if gap != nil {
+		t.Fatalf("wifiBand 又参与判定了——那个字段根本没被采集：%+v", gap)
 	}
 }
 

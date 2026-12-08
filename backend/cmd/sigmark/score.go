@@ -1424,7 +1424,6 @@ const scoreReasonHeapLimitInconsistent = "HEAP_LIMIT_INCONSISTENT"
 const scoreReasonWindowLargerThanDisplay = "WINDOW_LARGER_THAN_DISPLAY"
 
 // scoreReasonWifiFrequencyOutOfBand：Wi-Fi 频率不在任何合法频段（2.4/5/6 GHz）。
-// scoreReasonWifiBandMismatch：频率算出的频段与声明的不一致。
 // 频段是标准规定的，不是厂商自由发挥，所以这两条不依赖机型表；都只记缺口。
 const scoreReasonWifiFrequencyOutOfBand = "WIFI_FREQUENCY_OUT_OF_BAND"
 
@@ -1435,8 +1434,6 @@ const scoreReasonAbiInconsistent = "ABI_INCONSISTENT"
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
 // 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
 const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
-
-const scoreReasonWifiBandMismatch = "WIFI_BAND_MISMATCH"
 
 const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
 

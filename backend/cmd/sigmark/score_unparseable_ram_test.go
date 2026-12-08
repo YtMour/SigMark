@@ -586,7 +586,6 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonRefreshNotInModes,
 		scoreReasonWindowLargerThanDisplay,
 		scoreReasonWifiFrequencyOutOfBand,
-		scoreReasonWifiBandMismatch,
 		scoreReasonAbiInconsistent,
 		scoreReasonCodecVendorMismatch,
 	}
@@ -681,8 +680,6 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		{values: map[string]string{"cpu.abi64": "arm64-v8a", "cpu.abis": "armeabi-v7a, armeabi"}},
 		// WIFI_FREQUENCY_OUT_OF_BAND：频率不在任何合法频段。
 		{values: map[string]string{"network.wifiFrequency": "900 MHz"}},
-		// WIFI_BAND_MISMATCH：5220 MHz（5G）却声明 2.4GHz。
-		{values: map[string]string{"network.wifiFrequency": "5220 MHz", "network.wifiBand": "2.4GHz"}},
 		// WINDOW_LARGER_THAN_DISPLAY：窗口比屏幕还大。
 		{values: map[string]string{"display.windowSize": "2160 × 4800 px", "display.resolution": "1080 × 2400"}},
 		// HEAP_LIMIT_INCONSISTENT：分配量超过上限。

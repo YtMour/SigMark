@@ -44,8 +44,10 @@ func codecVendorFinding(parameters []Parameter) *scoreUndetermined {
 
 	// 逐个编解码器字段检查：只要有一个**明确是别家**的前缀，就算矛盾。
 	keys := []string{}
+	// 只读 `media.avcDecoder`：字段字典核对过，`avcEncoder` / `hevcDecoder` / `hevcEncoder`
+	// **不在字段集 34 里**（语料 75 份也没有）。列进循环等于写了三条永不执行的分支。
 	for _, key := range []string{
-		"media.avcDecoder", "media.avcEncoder", "media.hevcDecoder", "media.hevcEncoder",
+		"media.avcDecoder",
 	} {
 		component := identityComparableForm(parameterValue(parameters, key))
 		if component == "" || !strings.HasPrefix(component, "c2.") {

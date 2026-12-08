@@ -44,7 +44,7 @@ type codecFamilyConflict struct {
 
 // codecFamilyOfReport 取一份报告的编解码器族（按第一个可读的 avc 解码器）。
 func codecFamilyOfReport(doc Report) string {
-	for _, key := range []string{"media.avcDecoder", "media.avcEncoder", "media.hevcDecoder"} {
+	for _, key := range []string{"media.avcDecoder"} {
 		component := identityComparableForm(parameterValue(doc.Parameters, key))
 		if component == "" {
 			continue

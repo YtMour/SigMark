@@ -2,9 +2,7 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,6 +25,9 @@ import (
 // 与它自己声称的 inputDigest 自洽」。只有①过、③不过，是服务端自己写包写错了；
 // 只有②不过、①过，是公钥不对或签名被换——三种失败指向三种不同的责任方，
 // 所以退出码与原因码必须分开。
+//
+// 本文件只放**命令行的契约与入口**（退出码/原因码/用法/参数/公钥/人读输出）。
+// 三关的判定顺序与失败语义在 evidence_verify_stages.go；两者拆开的理由写在那个文件头上。
 
 const (
 	evidenceVerifyExitOK       = 0
@@ -86,21 +87,6 @@ type evidenceVerifyReport struct {
 	SignedDigest   string                `json:"signedDigest,omitempty"`
 	InputDigest    string                `json:"inputDigest,omitempty"`
 	Checks         []evidenceVerifyCheck `json:"checks"`
-}
-
-// evidencePackageView 是校验器对包的**宽松**读法：它只需要判定三关所需的最小集合，
-// 不要求包里有本进程版本的每一个字段。证据包可能来自更早或更晚的服务端，
-// 校验器拒收的唯一理由必须是「这一关过不了」，而不是「我不认识这个字段」。
-type evidencePackageView struct {
-	PackageVersion       string             `json:"packageVersion"`
-	ReportID             string             `json:"reportId"`
-	InputDigest          string             `json:"inputDigest"`
-	InputDigestAlgorithm string             `json:"inputDigestAlgorithm"`
-	Fields               []evidenceField    `json:"fields"`
-	Signature            *evidenceSignature `json:"signature"`
-	// SignatureHint 只在未签名时出现；读它是为了把服务端自己的原话转述给读者，
-	// 而不是由校验器编一句类似的话。
-	SignatureHint string `json:"signatureHint"`
 }
 
 type evidenceVerifyOptions struct {
@@ -178,160 +164,6 @@ func decodeEvidencePublicKey(text string) (ed25519.PublicKey, error) {
 			len(key), ed25519.PublicKeySize)
 	}
 	return ed25519.PublicKey(key), nil
-}
-
-// evidenceFieldsAsParameters 把包里的 fields 投影回 canonicalInput 认识的形状。
-// 只取 group/key/status/source/value —— 那正好是 inputDigest 覆盖的五个维度；
-// reason/note 不参与指纹，也不该参与，否则改一句备注就会让输入指纹变掉。
-func evidenceFieldsAsParameters(fields []evidenceField) []Parameter {
-	out := make([]Parameter, 0, len(fields))
-	for _, field := range fields {
-		out = append(out, Parameter{
-			Group: field.Group, Key: field.Key, Status: field.Status,
-			Value: field.Value, Source: field.Source,
-		})
-	}
-	return out
-}
-
-// verifyEvidencePackage 是校验的核心，纯函数：raw 是包文件的字节，public 是公钥。
-// 返回 error 只表示「这不是一份能读的证据包 JSON」（→ 退出码 2）；
-// 包本身有问题一律落在 report.ExitCode 里（0/1/3），因为那是被校验对象的结论。
-func verifyEvidencePackage(raw []byte, public ed25519.PublicKey) (evidenceVerifyReport, error) {
-	var view evidencePackageView
-	if err := json.Unmarshal(raw, &view); err != nil {
-		return evidenceVerifyReport{}, fmt.Errorf("不是可解析的证据包 JSON：%w", err)
-	}
-	report := evidenceVerifyReport{
-		PackageVersion: view.PackageVersion,
-		ReportID:       view.ReportID,
-		Checks:         []evidenceVerifyCheck{},
-	}
-
-	if view.Signature == nil {
-		// 未签名 ≠ 签名不对：这是服务端没配置密钥，属于配置问题。用 3 而不是 1，
-		// 就是为了让脚本能区分「回去配密钥」和「这包被动过」。
-		report.Reason = evidenceVerifyReasonUnsigned
-		hint := strings.TrimSpace(view.SignatureHint)
-		if hint == "" {
-			hint = "包里没有 signature 对象，也没有 signatureHint"
-		}
-		report.Detail = hint
-		report.ExitCode = evidenceVerifyExitUnsigned
-		return report, nil
-	}
-
-	signature := view.Signature
-	report.KeyID = signature.KeyID
-	if signature.Algorithm != evidenceSignatureAlgorithm {
-		report.Checks = append(report.Checks, evidenceVerifyCheck{
-			Name: "signature", Pass: false,
-			Detail: fmt.Sprintf("signature.algorithm = %q，本工具只认 %s", signature.Algorithm, evidenceSignatureAlgorithm),
-		})
-		report.Reason = evidenceVerifyReasonSignatureMalformed
-		report.Detail = fmt.Sprintf("签名算法不认识（%q）", signature.Algorithm)
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	if len(signature.SignedDigest) != sha256.Size*2 {
-		report.Checks = append(report.Checks, evidenceVerifyCheck{
-			Name: "signature", Pass: false,
-			Detail: fmt.Sprintf("signature.signedDigest 是 %d 个字符，sha256 的十六进制必须是 %d 个", len(signature.SignedDigest), sha256.Size*2),
-		})
-		report.Reason = evidenceVerifyReasonSignatureMalformed
-		report.Detail = "signedDigest 形状不对（不是 64 位十六进制）"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	if _, err := hex.DecodeString(signature.SignedDigest); err != nil {
-		report.Checks = append(report.Checks, evidenceVerifyCheck{
-			Name: "signature", Pass: false,
-			Detail: fmt.Sprintf("signedDigest 不是十六进制：%v", err),
-		})
-		report.Reason = evidenceVerifyReasonSignatureMalformed
-		report.Detail = "signedDigest 不是十六进制"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-
-	// 第一关：按包自己的 canonicalization 规则重算被签字节。校验器不读
-	// signature.canonicalization 的文本去执行——那段是给人看的说明，实现是本工具
-	// 内置的同一个函数；两边版本对不上时，这一关就会失败，而这正是应该失败。
-	canonical, err := canonicalEvidenceJSON(raw)
-	if err != nil {
-		return evidenceVerifyReport{}, fmt.Errorf("无法重算 canonical 字节：%w", err)
-	}
-	sum := sha256.Sum256(canonical)
-	recomputed := hex.EncodeToString(sum[:])
-	report.SignedDigest = recomputed
-	if !strings.EqualFold(recomputed, signature.SignedDigest) {
-		detail := fmt.Sprintf("重算 %s，包内 signature.signedDigest 是 %s", recomputed, signature.SignedDigest)
-		report.Checks = append(report.Checks, evidenceVerifyCheck{Name: "signedDigest", Pass: false, Detail: detail})
-		// 原因码必须是「内容被改」而不是「签名格式错」：值被改时签名本身还是
-		// 一个形状正确的 base64，只是它签的是旧的字节。
-		report.Reason = evidenceVerifyReasonSignedDigest
-		report.Detail = "signedDigest 对不上：包内容被改过（键序/空白不影响结果，某个成员的值变了）"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	report.Checks = append(report.Checks, evidenceVerifyCheck{Name: "signedDigest", Pass: true, Detail: recomputed})
-
-	// 第二关：验签。签名对象是 digest 的 32 字节，不是 64 个十六进制字符。
-	signatureBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(signature.Signature))
-	if err != nil || len(signatureBytes) != ed25519.SignatureSize {
-		report.Checks = append(report.Checks, evidenceVerifyCheck{
-			Name: "signature", Pass: false,
-			Detail: fmt.Sprintf("signature 不是 %d 字节签名的 base64（%d 字节，%v）", ed25519.SignatureSize, len(signatureBytes), err),
-		})
-		report.Reason = evidenceVerifyReasonSignatureMalformed
-		report.Detail = "签名不是 64 字节的 base64：这一段本身被换掉了"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	if !ed25519.Verify(public, sum[:], signatureBytes) {
-		detail := "这把公钥验不过该签名：公钥不是签发这把，或 signature 被换过"
-		report.Checks = append(report.Checks, evidenceVerifyCheck{Name: "signature", Pass: false, Detail: detail})
-		report.Reason = evidenceVerifyReasonSignatureInvalid
-		report.Detail = detail
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	signedAt := "签名时间未记录"
-	if !signature.SignedAt.IsZero() {
-		signedAt = signature.SignedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
-	}
-	report.Checks = append(report.Checks, evidenceVerifyCheck{
-		Name: "signature", Pass: true,
-		Detail: fmt.Sprintf("Ed25519 验证通过，keyId=%s，signedAt=%s", signature.KeyID, signedAt),
-	})
-
-	// 第三关：用包里的 fields 重算 inputDigest。①和②只能证明「这份包是我们签的」，
-	// 证明不了「包里的 fields 真是它声称的那批输入」——那件事要单独算。
-	report.InputDigest = view.InputDigest
-	if strings.TrimSpace(view.InputDigestAlgorithm) != inputDigestAlgorithm {
-		report.Checks = append(report.Checks, evidenceVerifyCheck{
-			Name: "inputDigest", Pass: false,
-			Detail: fmt.Sprintf("包里的 inputDigestAlgorithm 不是本工具实现的算法：%q", view.InputDigestAlgorithm),
-		})
-		report.Reason = evidenceVerifyReasonInputAlgorithm
-		report.Detail = "inputDigestAlgorithm 不认识，无法独立重算 inputDigest"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	recomputedInput := inputDigest(evidenceFieldsAsParameters(view.Fields))
-	if !strings.EqualFold(recomputedInput, view.InputDigest) {
-		detail := fmt.Sprintf("重算 %s，包内 inputDigest 是 %s", recomputedInput, view.InputDigest)
-		report.Checks = append(report.Checks, evidenceVerifyCheck{Name: "inputDigest", Pass: false, Detail: detail})
-		report.Reason = evidenceVerifyReasonInputDigest
-		report.Detail = "fields 与 inputDigest 对不上：原始输入被改（或 inputDigest 本身被改）"
-		report.ExitCode = evidenceVerifyExitFail
-		return report, nil
-	}
-	report.Checks = append(report.Checks, evidenceVerifyCheck{Name: "inputDigest", Pass: true, Detail: recomputedInput})
-
-	report.OK = true
-	report.ExitCode = evidenceVerifyExitOK
-	return report, nil
 }
 
 // renderEvidenceVerifyHuman 是给人看的三关报告。每一关都写「过了什么/不过什么」，

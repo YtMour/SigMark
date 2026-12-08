@@ -7,13 +7,22 @@ package main
 // 三张键表：parameterKeys（schema >= 1）、diagnosticKeys（schema >= 3 的诊断键）、
 // versionedParameters（按字段集引入，带 since）；后者不能并进前两张表，因为字段集
 // 只增不改，since 决定旧 App 的上报能不能过校验。
+//
+// ## 为什么拆成两个文件
+//
+// 原来一个函数（validAcceptanceValue）就占 145 行，里面同时装着两件事：「这个键认
+// 哪些字面值」（一张表能说完）和「这个值长什么样才算合法」（有序、区间、时长、日期
+// 顺序这些过程）。两者的风险等级完全不同：加一个枚举值是每周的常规维护，挪一条区间
+// 边界等于改协议语义；写在同一个 switch 里时它们看起来一样重，于是「加一个词条」也得
+// 读懂 145 行才能确定自己没碰坏规则。
+// 所以按数据/规则切：本文件放三张键表 + **值词表**（枚举、有序码、数字区间、时长上限、
+// 形状正则），protocol_catalog_values.go 放判定实现（入口分发 + 复合校验器）。
+// 切的时候**一个字符串都没改**：词表里的每个字面值都原样搬过来，因为改一个值就等于
+// 悄悄放宽或收紧协议，而编译、vet、既有单测一条都不会红。证明方式是 A/B 对拍
+// （旧实现抄成 legacy，全键 × 全词表值逐组比对），不靠肉眼。
 
 import (
 	"regexp"
-	"strconv"
-	"strings"
-	"time"
-	"unicode/utf8"
 )
 
 var parameterKeys = map[string][]string{
@@ -146,254 +155,93 @@ var versionedParameters = []versionedParameter{
 
 var partitionField = regexp.MustCompile(`^partition_[a-z0-9_]{1,32}$`)
 
-// 值白名单：键合法之后值还得落在这个键认得的词表里。validAcceptanceValue 是入口，
-// 下面这些正则与枚举是它的零件——它们回答「这个键允许哪些值」，不是「形状对不对」。
+// ---------------------------------------------------------------------------
+// 值词表：这个键认哪些字面值。这一半回答「集合/区间是什么」，答案就是一张表——
+// 加一个词条是加一行、删一个词条是删一行，diff 里一眼看得见；而「这个值长什么样」
+// （有序、规范数字、时长、日期顺序、结构）留在 protocol_catalog_values.go 的规则里。
+// 表的键一律写**完整** `group.key`：分发本来就是按完整键做的，换成短键会逼每个
+// 调用点自己拼 group，拼错的那一次就是静默放宽——这类错没有编译期信号。
+// ---------------------------------------------------------------------------
 
+// acceptedValues：封闭枚举。**元素顺序没有意义，集合本身才有**。
+var acceptedValues = map[string][]string{
+	"battery.present": {"yes", "no"}, "cellular.dataSubscriptionService": {"有服务", "无服务", "仅紧急呼叫", "无线电关闭"},
+	"environment.userProfile": {"owner", "secondary", "managed"}, "environment.drmSecurityLevel": {"L1", "L2", "L3"},
+	"environment.buildDebuggable": {"开启", "关闭"}, "environment.capturePlan": {"full", "standard", "rom", "network", "usb", "gnss"},
+	"environment.capturePhoneAccess": {"granted", "not_granted"}, "environment.captureLocationAccess": {"precise", "approximate", "not_granted"},
+	"environment.captureLocationSwitch": {"enabled", "disabled"}, "media.avcFixture": {"sigmark-avc/1"},
+	"media.avcFirstFrame": {"pass", "fail"}, "media.avcStage": {"source", "configure", "decode", "done"},
+	"network.checkStartTransport": {"wifi", "cellular", "ethernet", "vpn", "none", "other"},
+	"network.checkEndTransport":   {"wifi", "cellular", "ethernet", "vpn", "none", "other"},
+	"network.checkStartValidated": {"yes", "no"}, "network.checkEndValidated": {"yes", "no"},
+	"cpu.processBitness": {"32", "64"}, "system.selinuxEvidence": {"exact", "inferred_mac", "inferred_disabled"},
+	"system.gnssProvider": {"yes", "no"}, "system.gnssAntennaSupport": {"yes", "no"}, "system.gnssModelReported": {"yes"},
+	"system.gnssCheckStatus": {"observed", "not_seen"}, "system.gnssCheckMeasurements": {"observed", "not_seen"},
+	"system.gnssCheckPrerequisite": {"ready", "permission_required", "location_disabled", "location_unknown", "provider_missing"},
+	"runtime.glesProbeResult":      {"pass", "fail", "not_completed"},
+	"runtime.glesProbeStage":       {"done", "display", "config", "context", "surface", "readback", "timeout", "busy", "interrupted", "driver_error"},
+	"runtime.usbOutcome":           {"increase", "decrease", "no_change", "incomplete"},
+}
+
+// orderedCodes：**有序证据**的代码序列。值可以是 "none"、单个码，或按这个顺序用
+// " / " 连起来的子序列；顺序由采集端固定，重排一个就是契约破坏。
+var orderedCodes = map[string][]string{
+	"environment.hookSignals":        {"frida", "gadget", "xposed", "substrate", "riru", "zygisk", "lspatch", "memfd_exec"},
+	"environment.rootMountHints":     {"overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path", "bind_proc_cpuinfo", "bind_sys_module", "bind_sys_dmi"},
+	"environment.rootManagerVisible": {"magisk", "kernelsu", "supersu", "superuser", "kingroot"},
+	"system.interfaceCapabilities":   {"nfc", "gnss", "usb_host", "usb_accessory"},
+	"system.gnssCapabilities":        {"measurements", "navigation_message", "antenna_info"},
+	"runtime.externalInputTypes":     {"keyboard", "pointer", "gamepad"},
+	"runtime.declaredInput":          {"touchscreen", "multitouch", "multitouch_distinct", "jazzhand", "gamepad"},
+	"sensors.directChannelTypes":     {"memory_file", "hardware_buffer"},
+	"media.cameraModes":              {"raw", "depth", "logical_multi_camera", "high_speed_video"},
+}
+
+// intBounds：紧凑无符号整数（不许前导零、正负号、小数点），上下界都是闭区间。
+// 词表编码 compactInt 已经决定「0 开头就是非法」，所以这里只写区间。
+var intBounds = map[string][2]int{
+	"environment.tracerPid": {0, 4_194_304}, "system.initialSdk": {1, 99},
+	"system.bootCount": {0, 1_000_000}, "system.mediaPerformanceClass": {0, 99},
+	"system.gnssHardwareYear": {1980, 2100}, "cpu.coresConfigured": {1, 1024},
+	"battery.cycleCount": {0, 99_999}, "sensors.fifoCount": {0, 9999},
+	"runtime.usbStartCount": {0, 1024}, "runtime.usbEndCount": {0, 1024},
+}
+
+// canonicalBounds：允许负号的有符号整数，但必须是**规范写法**（解析再格式化要逐字节
+// 相等，于是 "+5"、"007"、"-0" 全非法）。时间戳那一组共用同一窗口：2000-01-01 起、
+// 2100-01-01 止（上界按闭区间写成 4102444800000-1）。
+var canonicalBounds = map[string][2]int64{
+	"battery.sysBatteryTemp": {-500, 1200},
+	"network.checkStartAt":   {946684800000, 4102444799999}, "network.checkEndAt": {946684800000, 4102444799999},
+	"media.avcStartAt": {946684800000, 4102444799999}, "media.avcEndAt": {946684800000, 4102444799999},
+	"runtime.glesStartAt": {946684800000, 4102444799999}, "runtime.glesEndAt": {946684800000, 4102444799999},
+	"runtime.usbStartAt": {946684800000, 4102444799999}, "runtime.usbEndAt": {946684800000, 4102444799999},
+	"system.gnssCheckStartAt": {946684800000, 4102444799999}, "system.gnssCheckEndAt": {946684800000, 4102444799999},
+}
+
+// durationNoCap：只校验「数字 + 空格 + ms」的形状，不设时长上限（探针可能长时间等
+// 不到回调，但那个数字仍然只是它自己的读数）。
+const durationNoCap = -1
+
+// durationBounds：耗时上限（毫秒）。上限不是审美：它对应采集端自己的超时，比超时还
+// 大的读数说明这一行不是这次探测写出来的。
+var durationBounds = map[string]int{
+	"media.avcElapsed": durationNoCap, "system.gnssCheckElapsed": durationNoCap,
+	"network.checkElapsed": 600_000, "runtime.usbElapsed": 120_000,
+}
+
+// patternValues：形状正则本身就是全部判据的键。
+var patternValues = map[string]*regexp.Regexp{
+	"environment.verityMode": verityMode, "media.avcDecoder": decoderName,
+	"runtime.glesProbeVersion": glesVersion, "system.hardwareSku": skuCode,
+	"system.boardPlatform": platformCode, "system.bootHardware": platformCode,
+}
+
+// 下面这些正则是值词表的零件：只被本文件或 protocol_catalog_values.go 引用，
+// 改一条就等于改一条判定，所以紧贴词表放，而不是散在各处。
 var decoderName = regexp.MustCompile(`^[a-zA-Z0-9._+\-]{1,128}$`)
 var decodeDuration = regexp.MustCompile(`^[0-9]{1,9} ms$`)
 var kernelMachine = regexp.MustCompile(`^[a-z0-9_+-]{1,32}$`)
 var glesVersion = regexp.MustCompile(`^[1-9]\.[0-9]$`)
 var compactInt = regexp.MustCompile(`^(0|[1-9][0-9]{0,6})$`)
 var verityMode = regexp.MustCompile(`^[a-z0-9_.-]{1,32}$`)
-
-func orderedObservation(value string, codes ...string) bool {
-	if value == "none" {
-		return true
-	}
-	for _, item := range strings.Split(value, " / ") {
-		index := -1
-		for i, code := range codes {
-			if item == code {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			return false
-		}
-		codes = codes[index+1:]
-	}
-	return true
-}
-
-// Fixed partition order for system.partitionBuildDates. Partitions whose property
-// is missing may be skipped, but the surviving names keep this relative order.
-var partitionDateOrder = []string{"system", "vendor", "product", "odm", "system_ext", "bootimage"}
-
-var partitionDateSegment = regexp.MustCompile(`^([a-z_]+) ([0-9]{4}-[0-9]{2}-[0-9]{2})$`)
-
-func partitionDatesText(value string) bool {
-	rows := strings.Split(value, " · ")
-	if len(rows) > len(partitionDateOrder) {
-		return false
-	}
-	seen := -1
-	for _, row := range rows {
-		parts := partitionDateSegment.FindStringSubmatch(row)
-		if parts == nil {
-			return false
-		}
-		index := -1
-		for i, name := range partitionDateOrder {
-			if name == parts[1] {
-				index = i
-				break
-			}
-		}
-		// Strictly increasing: fixed order and no repeated partition.
-		if index <= seen {
-			return false
-		}
-		seen = index
-		if _, err := time.Parse("2006-01-02", parts[2]); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
-// Field set 25: `channel:value` segments in a fixed order, conflict rows last.
-var overlayEvidencePayload = regexp.MustCompile(`^[a-z0-9_,]+$`)
-
-var overlayEvidenceConflict = regexp.MustCompile(
-	`^conflict:(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+!=(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+$`)
-
-// Channel order is fixed by the collector, so a reordered string is a contract break.
-var overlayEvidenceChannels = []string{"rro", "idmap", "vendor_dir", "product_dir", "system_ext_dir", "odm_dir", "sku", "soc"}
-
-func overlayEvidenceText(value string) bool {
-	if utf8.RuneCountInString(value) > overlayEvidenceMaxLen {
-		return false
-	}
-	seen, conflict := -1, false
-	for _, row := range strings.Split(value, " / ") {
-		if overlayEvidenceConflict.MatchString(row) {
-			conflict = true
-			continue
-		}
-		if conflict {
-			return false
-		}
-		channel, payload, ok := strings.Cut(row, ":")
-		if !ok || !overlayEvidencePayload.MatchString(payload) {
-			return false
-		}
-		index := -1
-		for i, name := range overlayEvidenceChannels {
-			if name == channel {
-				index = i
-				break
-			}
-		}
-		if index <= seen {
-			return false
-		}
-		seen = index
-	}
-	return seen >= 0 || conflict
-}
-
-func validAcceptanceValue(group, key, value string) bool {
-	switch group + "." + key {
-	case "battery.present":
-		return oneOf(value, "yes", "no")
-	case "battery.cycleCount":
-		n, err := strconv.Atoi(value)
-		return err == nil && n >= 0 && n <= 99999 && strconv.Itoa(n) == value
-	case "cellular.dataSubscriptionService":
-		return oneOf(value, "有服务", "无服务", "仅紧急呼叫", "无线电关闭")
-	case "cpu.sysCpuPossible", "cpu.sysCpuOnline":
-		return validCPUList(value)
-	case "battery.sysBatteryTemp":
-		n, err := strconv.Atoi(value)
-		return err == nil && n >= -500 && n <= 1200 && strconv.Itoa(n) == value
-	case "environment.hookSignals":
-		return orderedObservation(value, "frida", "gadget", "xposed", "substrate", "riru", "zygisk", "lspatch", "memfd_exec")
-	case "environment.tracerPid":
-		return compactIntRange(value, 0, 4_194_304)
-	case "environment.rootMountHints":
-		return orderedObservation(value, "overlay_system", "overlay_vendor", "overlay_product", "tmpfs_sbin", "magisk_path",
-			"bind_proc_cpuinfo", "bind_sys_module", "bind_sys_dmi")
-	case "environment.rootManagerVisible":
-		return orderedObservation(value, "magisk", "kernelsu", "supersu", "superuser", "kingroot")
-	case "environment.userProfile":
-		return oneOf(value, "owner", "secondary", "managed")
-	case "environment.drmSecurityLevel":
-		return oneOf(value, "L1", "L2", "L3")
-	case "environment.verityMode":
-		return verityMode.MatchString(value)
-	case "environment.buildDebuggable":
-		return oneOf(value, "开启", "关闭")
-	case "environment.overlayEvidence":
-		return overlayEvidenceText(value)
-	case "system.initialSdk":
-		return compactIntRange(value, 1, 99)
-	case "system.bootCount":
-		return compactIntRange(value, 0, 1_000_000)
-	case "system.mediaPerformanceClass":
-		return compactIntRange(value, 0, 99)
-	case "system.partitionBuildDates":
-		return partitionDatesText(value)
-	case "system.selinuxEvidence":
-		return oneOf(value, "exact", "inferred_mac", "inferred_disabled")
-	case "cpu.coresConfigured":
-		return compactIntRange(value, 1, 1024)
-	case "environment.capturePlan":
-		return oneOf(value, "full", "standard", "rom", "network", "usb", "gnss")
-	case "environment.capturePhoneAccess":
-		return oneOf(value, "granted", "not_granted")
-	case "environment.captureLocationAccess":
-		return oneOf(value, "precise", "approximate", "not_granted")
-	case "environment.captureLocationSwitch":
-		return oneOf(value, "enabled", "disabled")
-	case "media.avcFixture":
-		return value == "sigmark-avc/1"
-	case "media.avcFirstFrame":
-		return oneOf(value, "pass", "fail")
-	case "media.avcStage":
-		return oneOf(value, "source", "configure", "decode", "done")
-	case "media.avcDecoder":
-		return decoderName.MatchString(value)
-	case "media.avcElapsed":
-		return decodeDuration.MatchString(value)
-	case "network.checkStartTransport", "network.checkEndTransport":
-		return oneOf(value, "wifi", "cellular", "ethernet", "vpn", "none", "other")
-	case "network.checkStartValidated", "network.checkEndValidated":
-		return oneOf(value, "yes", "no")
-	case "network.checkElapsed":
-		if !decodeDuration.MatchString(value) {
-			return false
-		}
-		n, err := strconv.Atoi(strings.TrimSuffix(value, " ms"))
-		return err == nil && n <= 600_000
-	case "cpu.processBitness":
-		return oneOf(value, "32", "64")
-	case "cpu.kernelMachine":
-		return kernelMachine.MatchString(value) && value != "unknown" && value != "null"
-	case "system.interfaceCapabilities":
-		return orderedObservation(value, "nfc", "gnss", "usb_host", "usb_accessory")
-	case "runtime.externalInputTypes":
-		return orderedObservation(value, "keyboard", "pointer", "gamepad")
-	case "system.gnssHardwareYear":
-		return compactIntRange(value, 1980, 2100)
-	case "system.gnssCapabilities":
-		return orderedObservation(value, "measurements", "navigation_message", "antenna_info")
-	case "system.gnssProvider", "system.gnssAntennaSupport":
-		return oneOf(value, "yes", "no")
-	case "system.gnssModelReported":
-		return value == "yes"
-	case "system.gnssCheckStatus", "system.gnssCheckMeasurements":
-		return oneOf(value, "observed", "not_seen")
-	case "system.gnssCheckPrerequisite":
-		return oneOf(value, "ready", "permission_required", "location_disabled", "location_unknown", "provider_missing")
-	case "system.gnssCheckElapsed":
-		return decodeDuration.MatchString(value)
-	case "runtime.declaredInput":
-		return orderedObservation(value, "touchscreen", "multitouch", "multitouch_distinct", "jazzhand", "gamepad")
-	case "sensors.reportingModes":
-		parts := strings.Split(value, "/")
-		if len(parts) != 5 {
-			return false
-		}
-		for _, v := range parts {
-			if !compactIntRange(v, 0, 9999) {
-				return false
-			}
-		}
-		return true
-	case "sensors.fifoCount":
-		return compactIntRange(value, 0, 9999)
-	case "sensors.directChannelTypes":
-		return orderedObservation(value, "memory_file", "hardware_buffer")
-	case "media.cameraModes":
-		return orderedObservation(value, "raw", "depth", "logical_multi_camera", "high_speed_video")
-	case "runtime.glesProbeResult":
-		return oneOf(value, "pass", "fail", "not_completed")
-	case "runtime.glesProbeStage":
-		return oneOf(value, "done", "display", "config", "context", "surface", "readback", "timeout", "busy", "interrupted", "driver_error")
-	case "runtime.glesProbeVersion":
-		return glesVersion.MatchString(value)
-	case "network.checkStartAt", "network.checkEndAt", "media.avcStartAt", "media.avcEndAt", "runtime.glesStartAt", "runtime.glesEndAt", "runtime.usbStartAt", "runtime.usbEndAt", "system.gnssCheckStartAt", "system.gnssCheckEndAt":
-		n, err := strconv.ParseInt(value, 10, 64)
-		return err == nil && strconv.FormatInt(n, 10) == value && n >= 946684800000 && n < 4102444800000
-	case "runtime.usbStartCount", "runtime.usbEndCount":
-		return compactIntRange(value, 0, 1024)
-	case "runtime.usbOutcome":
-		return oneOf(value, "increase", "decrease", "no_change", "incomplete")
-	case "runtime.usbElapsed":
-		if !decodeDuration.MatchString(value) {
-			return false
-		}
-		n, err := strconv.Atoi(strings.TrimSuffix(value, " ms"))
-		return err == nil && n <= 120000
-	case "system.boardPlatform", "system.bootHardware":
-		return platformCode.MatchString(value)
-	case "system.hardwareSku":
-		return skuCode.MatchString(value)
-	case "system.propertyModel":
-		return productModelCode.MatchString(value) && usableIdentity(value) != ""
-	case "system.propertyDevice":
-		return productDeviceCode.MatchString(value) && usableIdentity(value) != ""
-	}
-	return true
-}

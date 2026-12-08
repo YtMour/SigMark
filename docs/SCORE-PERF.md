@@ -83,3 +83,43 @@ CPU profile（`-cpuprofile` + `go tool pprof -top -cum`）给出真正的瓶颈�
   「快照是否真的需要读 body」（它只算判定，但判定需要 body，除非把判定结果落库）；
 - 当前活跃语料 5 份都没有证书链，所以线上是 ~0.1 ms 档；缓存的价值在**未来**带链报告进入时；
 - 待办优先级：BL26 的 App 侧缺陷（温度/内边距）> 注册表分批迁移 > 178 个沉默字段的快速排除。
+
+---
+
+## 七、`-race` 这件事：不用在 Windows 装 gcc
+
+**结论先说**：**不装 gcc**。`-race` 已经在容器里跑过了，全绿。
+
+### 为什么一开始说「起不来」
+
+Go 的 `-race`（数据竞争检测器）在 Windows 上需要 cgo，而 cgo 需要一个 C 编译器（gcc/clang）。
+这台机器 `CGO_ENABLED=1` 时报 `cgo: C compiler "gcc" not found`，所以本机跑不了。
+
+### gcc 是什么，装了会有什么后果
+
+`gcc` 是 C 语言的编译器。Go 本身**不需要**它，只有用到 cgo（Go 调 C 代码）时才会找它。
+在这台机器上装它的后果：
+
+| 后果 | 说明 |
+| --- | --- |
+| 能跑 `go test -race` | 这是唯一想要的好处 |
+| 安装体积 | 光 gcc 本体 ~100MB；MSYS2/MinGW 全家桶 ~500MB+ |
+| **PATH 冲突** | `gcc.exe` / `ar.exe` / `ld.exe` 会进 PATH；Android NDK、MSVC、Rust 的 `cc` 都按名字找工具链，可能被抢到错的编译器 |
+| 构建变慢 | `-race` 下的二进制慢 5-20 倍、体积翻倍（只在测试） |
+| 不可逆 | 装完再卸，PATH 与残留目录常留痕 |
+
+**所以不装。** 用容器跑，等价且零污染：
+
+```bash
+docker run --rm -v "D:\SigMark:/sigmark" -w /sigmark/backend golang:1.25 \
+  go test ./cmd/sigmark -race -count=1
+```
+
+**实测结果（2026-12-09）**：`ok sigmark/lan/cmd/sigmark 8.187s`，**没有 DATA RACE 报告**。
+
+**踩到的一个坑**（值得记）：第一次只挂 `backend` 到 `/src`，测试失败在
+`TestArchiveDictionaryMatchesAndroidRegistry`——那个测试要读 `../../app/` 下的 Android 源码。
+所以容器里**必须挂整个仓库**，工作目录设成 `backend`。
+
+这条把上一轮「`-race` 起不来」的未完成项关掉了：并发安全现在有 race detector 背书，
+不再只靠「RWMutex + atomic + 8 goroutine 压测」推断。

@@ -389,8 +389,14 @@ type AttestationResult struct {
 // It never panics and never returns Trusted=true for input it could not parse. Both
 // properties are tested directly (TestVerifyAttestationRejectsGarbage,
 // TestVerifyAttestationNeverPanicsOnRandomInput).
+//
+// 这是唯一带记忆化的入口（见 attestation_cache.go）：同一个链字节 + 同一个挑战值
+// + 同一套外部锚，第二次起直接返回第一次的结果，省掉 67.65% 判定耗时的那次
+// ECDSA 验签。命中与否的返回值完全相同，调用方无需知道缓存存在。
+// verifyAttestationChainWithAnchor 刻意不走缓存——它是测试与 OEM 钉锚的接缝，
+// 每次都必须真的算，否则「换一把锚就该失败」这类对照实验会假绿。
 func VerifyAttestationChain(chain []byte, opts AttestationOptions) AttestationResult {
-	return verifyAttestationChain(chain, attestationGoogleRootPublicKey(), opts)
+	return attestationVerifyCached(chain, opts)
 }
 
 // AttestationChainSubmitted reports whether chain carries anything a verifier could

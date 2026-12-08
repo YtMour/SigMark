@@ -297,119 +297,29 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 			Label: overlayLabelName, Axis: axis.Code, Points: overlayPathConflictPoints,
 			Keys: pathConflict.Keys, Detail: detail})
 	}
-	// 「没核成」的三种形状各说一句：只有一条可读路径、行本身没读到、证据串被截断。
-	// 不扣分——它们的意义是让沉默现形，而不是给设备加罪。2026-12-08 普查：77 份活跃报告里
-	// 18 份只有一条可读路径、12 份该行 UNAVAILABLE，此前账本一个字都没说。
-	if gap := overlayReading.gap(); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 型号 ↔ 代号：只报缺口、不扣分。判它要一张覆盖不全的表，所以判据是单向的
-	// （表里没这个型号就一个字都不说）。见 model_codenames.go。
-	if gap := modelCodenameMismatch(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 身份与构建类字段的覆盖缺口（2026-12-08 盲区扫描的产出）：
-	// buildId / brand / type / board / product / cpu.hardware 读不到时，
-	// rom-review 与配置一致码都无法比对，而报告上一个字都没有。只记缺口、不扣分。
-	if gap := identityCoverageGap(parameters, undetermined); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 同一个读数，两档口径：表里认不出代号 → 缺口（0 分）；代号是另一台已登记型号的 → 扣 10 分。
-	if deduction := modelCodenameConflict(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	}
-
-	// 构建号里带着别的已登记代号：不需要基线，靠的是构建号自身与声明代号的自洽。
-	if deduction := buildIdCodenameConflict(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	}
-	// virtual_build_markers belongs to the behavior axis and is deducted there, so the
-	// 产品级代号与设备代号：只有「product 是另一台已登记机型的代号」才扣分。
-	// 不比 board —— 多数 OEM 的 ro.board.platform 写的是 SoC 名（MI 8 是 sdm845），
-	// 拿它跟代号比同族，等于给每台非 Pixel 机器加一条噪音（第一版就这么错了）。
-	if deduction := boardProductCodenameConflict(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	}
-	// declaration axis never touches it (R2: one root cause, one hit). The frontend
-	// cpu.hardware：只认「另一台已登记机型的代号」，平台名一律沉默。
-	if deduction := hardwareCodenameConflict(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	}
-	// pins undetermined[].reason to the four field states, so this is deliberately not
-	// emitted as a fifth reason code: the reader can already see the marker in the
-	// behavior ledger, and inventing a status would corrupt the reason enum.
-	// timeline: is the declared security patch newer than the declared build?
-	// 批 2 已把 graphics / heap / refresh / wifi / codec / sensor 六条搬进
-	// declarationProbes()（顺序照抄原内联），这里不再逐条内联。
-	// 注册表驱动的判据：每条判据一个声明式条目，axis 只负责遍历。
-	// 新增判据往 declarationProbes() 里加一条即可，不存在「插进别人 if 分支」这种错法
-	// ——本批为此踩过六次，而结构守卫只能事后抓，注册表是事前根除。
+	// ── 下面这一整段原本是十三条内联判据，批 2 / 批 3 / 批 4 已把它们全部搬进
+	// declarationProbes()，这里只剩一次遍历调用。 ─────────────────────────────────
+	//
+	// 原内联顺序（也就是注册表里的顺序，逐条都有 Code 可查）：
+	//   批 2：graphics → heap → refresh → wifi → codec → sensor
+	//   批 3：cores → boot → appProvenance → bitness → gles → 默认分辨率 → 默认刷新率 → release/api
+	//   批 4：overlay 缺口 → 型号↔代号缺口 → 身份覆盖缺口 → 型号↔代号矛盾 → 构建号代号 →
+	//         product 代号 → hardware 代号 → 时间线 → 频率表 → 认证矛盾 → 认证缺口 → 认证未提交
+	//
+	// 三条需要单独记住的事，细节都在注册表对应条目上：
+	//   - IDENTITY_COVERAGE_GAP 读 args.Undetermined 去重，**它的位置就是语义**（文件头警示）；
+	//   - DECLARATION_TIMELINE / SOC_FREQ_TABLE 是「要么扣分、要么缺口」的二选一；
+	//   - ATTESTATION_CONFLICT 与 ATTESTATION_GAP 原内联是 else if，两条互斥（证明见注册表）。
+	//
+	// 要改这些判据，改的是 declarationProbes() 里的那一条，不是这里：
+	// 「把新判据插进别人的 if 分支」这个动作在本函数里已经没有语法表示——本批之前
+	// 为此踩过六次，而结构守卫只能事后抓，注册表是事前根除。
 	if probeDeductions, probeGaps := runDeclarationProbes(declarationArgs{
 		Parameters: parameters, Hardware: hardware, Labels: labels, Gate: gate,
 		Undetermined: undetermined,
 	}); len(probeDeductions) > 0 || len(probeGaps) > 0 {
 		axis.Deductions = append(axis.Deductions, probeDeductions...)
 		undetermined = append(undetermined, probeGaps...)
-	}
-	// 批 3 已把 cores / boot / appProvenance / bitness / gles / 默认分辨率 /
-	// 默认刷新率 / release-api 八条搬进 declarationProbes()（顺序照抄原内联），
-	// 这里不再逐条内联。
-	if deduction, gap := declarationTimeline(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	} else if gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-
-	// freq table: does the kernel's own OPP ladder agree with the declared SoC?
-	if deduction, gap := declarationFreqTable(parameters); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	} else if gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-
-	// attestation: does the self-reported boot chain agree with the one the attestation
-	// material records? Independent of the tier decision — a device can be unverified and
-	// consistent, or (in principle) verified and contradictory — so this reads the evidence
-	// struct rather than the tier.
-	evidence := attestationEvidence(parameters)
-	// R2: a machine already convicted of being virtual is not charged again for contradicting
-	// itself about its boot chain — see the guard's argument in attestationConflict.
-	if deduction := attestationConflict(parameters, evidence, virtualEvidenceConfirmed(labels, parameters, gate)); deduction != nil {
-		axis.Deductions = append(axis.Deductions, *deduction)
-	} else if gap := attestationGap(parameters, evidence); gap != nil {
-		// 没扣分不等于「核过了」：认证材料有值、而 environment.verifiedBoot 这一侧读不到时，
-		// 旧实现一声不响（attestationConflict 直接 return nil，注释还写着「由轴自己的覆盖率
-		// 记账」——可 verifiedBoot 不在任何 label 的 Evidence 里，根本没有谁替它记账）。
-		// 2026-12-08 审计发现的 B 类：不扣分，只进缺口。
-		undetermined = append(undetermined, *gap)
-	}
-	// The attestation gap is recorded whenever nothing was submitted for verification, and it is
-	// keyed on the field the report would carry once the client transports it — that is
-	// environment.attestationChain, not environment.keyProtection.
-	//
-	// Measured 2026-11-27, report c2bee523: the gap read
-	//   declaration: environment.keyProtection → NOT_ARCHIVED
-	// while the same document carried
-	//   [AVAILABLE] environment.keyProtection = TEE
-	// A gap that names a row the report actually archived, and calls it not-archived, contradicts
-	// the evidence in its own response. An operator reading it would go looking for a collection
-	// bug that does not exist, while the real hole — no chain bytes were ever sent — stayed
-	// unnamed. The key below is the one the client would fill; until it does, NOT_ARCHIVED is
-	// literally true of it.
-	//
-	// The gap still exists for the reason it was added: a tier of SELF_REPORTED must not look
-	// like a quiet, unremarkable result. "We never had anything to verify" is a gap in the
-	// judgement, and this package's convention is that gaps are listed.
-	//
-	// REJECTED and UNBOUND are deliberately NOT gaps: something *was* checked and it failed,
-	// which is a finding, not a hole. Those travel on the tier note and the conflict
-	// deduction if the two statements disagree.
-	if evidence.State == AttestationStateAbsent {
-		undetermined = append(undetermined, scoreUndetermined{
-			Axis:   axis.Code,
-			Keys:   []string{attestationChainParameter},
-			Reason: scoreReasonAttestationUnsubmitted,
-		})
 	}
 
 	finalizeScoreAxis(&axis, decided, total)

@@ -2333,9 +2333,15 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	if gap := sensorFifoCountFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
-	// 采集器的 SELinux 域必须是普通应用域（不是 su/shell/system_app）。
-	if gap := selinuxDomainFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
+	// 注册表驱动的判据：每条判据一个声明式条目，axis 只负责遍历。
+	// 新增判据往 declarationProbes() 里加一条即可，不存在「插进别人 if 分支」这种错法
+	// ——本批为此踩过六次，而结构守卫只能事后抓，注册表是事前根除。
+	if probeDeductions, probeGaps := runDeclarationProbes(declarationArgs{
+		Parameters: parameters, Hardware: hardware, Labels: labels, Gate: gate,
+		Undetermined: undetermined,
+	}); len(probeDeductions) > 0 || len(probeGaps) > 0 {
+		axis.Deductions = append(axis.Deductions, probeDeductions...)
+		undetermined = append(undetermined, probeGaps...)
 	}
 	if gap := coresConfiguredFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)

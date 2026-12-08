@@ -6,19 +6,30 @@ package main
 // 交出去、让对方运行我们的代码，那只是换了个姿势相信我们。
 //
 // 这里的验证全部只依赖三样输入：包、证明、公钥。不联网、不读库、不读令牌。
+//
+// # 为什么拆成两个文件
+//
+// 这个文件原本 402 行，其中 `runEvidenceLogVerify` 一个函数 160 行：参数解析、读文件、
+// 三条检查、两种输出全挤在同一层。它的阅读成本不在长度，而在**找一条检查的判定文本时
+// 必须穿过另外两条**，而且在里面改任何一行都看不出会影响哪一段输出。
+//
+// 所以按「读者要回答的问题」切两半：
+//
+//	evidence_log_verify.go         入口与输出：解析 → 读输入 → 逐条校验 → 汇总 → 输出
+//	evidence_log_verify_checks.go  校验规则本体：树算法与三条检查各自怎么判、判红说什么
+//
+// 阶段之间只通过返回值交接，不共享可变状态：任何一个阶段的退出码都会原样上抛，
+// 「读输入失败」不可能被后面的检查吞掉。**契约一个字没动**——退出码（0/1/2）与
+// stdout/stderr 的逐字节文本都是脚本在解析的东西，不是内部实现细节。
 
 import (
-	"bytes"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -33,96 +44,18 @@ const evidenceLogVerifyUsageText = `用法：
 退出码：0 全部通过；1 有一查未通过；2 用法或输入错误。
 `
 
-// verifyInclusionInLog 用 RFC 9162 §2.1.3.2 的规则从叶子重算树根。
-//
-// path 里每一项是「另一侧子树的根」，顺序由叶到根。规则的关键在于：
-// 当下标是奇数、或者当前下标已经是该层最后一个节点时，路径元素在**左**边；
-// 否则在右边。把这条规则写错会让所有 size 不是 2 的幂的树全部验不过，
-// 而 size 是 2 的幂的那些反而看起来正常——这也是它容易被漏测的原因。
-func verifyInclusionInLog(leaf []byte, index, size int, path [][]byte) ([]byte, error) {
-	if index < 0 || size <= 0 || index >= size {
-		return nil, fmt.Errorf("leafIndex=%d 超出 treeSize=%d 的范围", index, size)
-	}
-	current := append([]byte(nil), leaf...)
-	fn := index
-	sn := size - 1
-	for _, sibling := range path {
-		if fn%2 == 1 || fn == sn {
-			current = evidenceLogNodeHash(sibling, current)
-			for fn%2 == 0 && fn != 0 {
-				fn >>= 1
-				sn >>= 1
-			}
-		} else {
-			current = evidenceLogNodeHash(current, sibling)
-		}
-		fn >>= 1
-		sn >>= 1
-	}
-	if sn != 0 {
-		return nil, errors.New("证明路径长度与 treeSize 不匹配：路径太短")
-	}
-	return current, nil
-}
+// evidenceLogVerifyContinue 是阶段函数的「继续往下走」哨兵：任何 >= 0 的返回值都是
+// 真正的退出码，原样上抛。用 -1 而不是 0 当哨兵，是因为 0 本身是一个合法退出码。
+const evidenceLogVerifyContinue = -1
 
-// verifyConsistencyProof 判断「size=second 的树是 size=first 的树的扩展」。
-//
-// 这一步与收录证明是两件事：收录证明说「这份包在树里」，一致性证明说
-// 「今天的树包含昨天那棵树，没有回滚、没有替换」。少了后者，一个可以随时重建整棵树的
-// 日志在数学上是可以事后把某条记录悄悄抹掉的。
-func verifyConsistencyProof(first, second int, firstRoot, secondRoot []byte, proof [][]byte) bool {
-	if first < 0 || second < first {
-		return false
-	}
-	if first == 0 {
-		// 空树是任何树的扩展；此时证明必须为空，否则说明调用方把两个参数搞反了。
-		return len(proof) == 0
-	}
-	if first == second {
-		return len(proof) == 0 && bytes.Equal(firstRoot, secondRoot)
-	}
-	for _, item := range proof {
-		if len(item) != evidenceLogHashSize {
-			return false
-		}
-	}
-	// first 是 2 的幂时，证明的第一项按 RFC 9162 就是它自己的根。
-	items := proof
-	if isPowerOfTwo(first) {
-		items = append([][]byte{firstRoot}, proof...)
-	}
-	if len(items) == 0 {
-		return false
-	}
-	fn := first - 1
-	sn := second - 1
-	for fn%2 == 1 {
-		fn >>= 1
-		sn >>= 1
-	}
-	fr := append([]byte(nil), items[0]...)
-	sr := append([]byte(nil), items[0]...)
-	for _, item := range items[1:] {
-		if sn == 0 {
-			return false
-		}
-		if fn%2 == 1 || fn == sn {
-			fr = evidenceLogNodeHash(item, fr)
-			sr = evidenceLogNodeHash(item, sr)
-			for fn != 0 && fn%2 == 0 {
-				fn >>= 1
-				sn >>= 1
-			}
-		} else {
-			sr = evidenceLogNodeHash(sr, item)
-		}
-		fn >>= 1
-		sn >>= 1
-	}
-	return sn == 0 && bytes.Equal(fr, firstRoot) && bytes.Equal(sr, secondRoot)
+// evidenceLogVerifyOptions 是手写解析的结果。
+type evidenceLogVerifyOptions struct {
+	path        string
+	packagePath string
+	key         string
+	checkpoint  string
+	asJSON      bool
 }
-
-func isPowerOfTwo(value int) bool { return value > 0 && value&(value-1) == 0 }
 
 // evidenceLogProofFile 是端点返回的收录证明，离线命令按这一份字段读。
 type evidenceLogProofFile struct {
@@ -146,201 +79,133 @@ type evidenceLogCheckpointFile struct {
 	} `json:"signature"`
 }
 
-func decodeHexField(name, value string) ([]byte, error) {
-	if value == "" {
-		return nil, fmt.Errorf("%s 是空的", name)
+// evidenceLogVerifyInputs 是「读输入」阶段的全部产物。三样东西（证明、包、公钥）到齐之后，
+// 后面的检查只碰内存里的字节，不再碰文件系统——这样「检查阶段会不会因为 IO 顺序变了而改输出」
+// 这个问题根本不存在。
+type evidenceLogVerifyInputs struct {
+	proof      evidenceLogProofFile
+	packageRaw []byte
+	publicKey  ed25519.PublicKey
+}
+
+// evidenceLogVerifyReport 是「汇总」阶段的载体：逐条明细 + 一个总判定。
+//
+// 总判定由 add 顺手维护，而不是让调用方事后遍历明细再算一遍：两处各算一次，
+// 迟早会出现「明细里有 failed、结论却说全部通过」这种最坏的输出。
+type evidenceLogVerifyReport struct {
+	checks []map[string]any
+	ok     bool
+}
+
+func (report *evidenceLogVerifyReport) add(name, state, detail string) {
+	report.checks = append(report.checks, map[string]any{"check": name, "state": state, "detail": detail})
+	if state == "failed" {
+		report.ok = false
 	}
-	raw, err := hex.DecodeString(value)
-	if err != nil {
-		return nil, fmt.Errorf("%s 不是十六进制：%w", name, err)
-	}
-	return raw, nil
 }
 
 // runEvidenceLogVerify 是 `sigmark evidence-log-verify` 的入口。
 // 与 runEvidenceVerify 一致：只返回退出码，不在这里 os.Exit。
+//
+// 本函数只做「串起来」这一件事：五个阶段各自是独立的函数，任一阶段给出退出码就立刻返回。
 func runEvidenceLogVerify(args []string, stdout, stderr io.Writer) int {
+	opts, exitCode := parseEvidenceLogVerifyStage(args, stderr)
+	if exitCode != evidenceLogVerifyContinue {
+		return exitCode
+	}
+	inputs, exitCode := readEvidenceLogVerifyInputs(opts, stderr)
+	if exitCode != evidenceLogVerifyContinue {
+		return exitCode
+	}
+	report := collectEvidenceLogVerifyChecks(opts, inputs)
+	return writeEvidenceLogVerifyReport(stdout, opts.asJSON, inputs.proof, report)
+}
+
+// parseEvidenceLogVerifyStage 是「参数解析」阶段，包含它的两条失败出口。
+func parseEvidenceLogVerifyStage(args []string, stderr io.Writer) (evidenceLogVerifyOptions, int) {
 	// 手写解析，不用 flag 包：flag 遇到第一个位置参数就停止，而
 	// `evidence-log-verify <proof.json> --package P --key K` 这种写法里 flag 在位置参数之后，
 	// 用 flag 会把 --package 当成多余参数并直接报用法错误。两种顺序都得能用。
 	opts, parseErr := parseEvidenceLogVerifyArgs(args)
 	if parseErr != nil {
 		fmt.Fprintf(stderr, "evidence-log-verify: %v\n%s", parseErr, evidenceLogVerifyUsageText)
-		return 2
+		return opts, 2
 	}
 	if opts.path == "" || opts.packagePath == "" || opts.key == "" {
 		fmt.Fprint(stderr, evidenceLogVerifyUsageText)
-		return 2
+		return opts, 2
 	}
-	checkpointPath := &opts.checkpoint
-	asJSON := &opts.asJSON
+	return opts, evidenceLogVerifyContinue
+}
+
+// readEvidenceLogVerifyInputs 是「读输入」阶段。
+//
+// 四步的顺序是契约的一部分：证明文件读不出来时不该先说包读不出来，两者都坏时
+// 用户必须先看到证明那一句。所以这里保持原顺序，不做并发读——快不了多少，却会让
+// 「到底哪一句先打印」变成调度器的运气。
+func readEvidenceLogVerifyInputs(opts evidenceLogVerifyOptions, stderr io.Writer) (evidenceLogVerifyInputs, int) {
+	var inputs evidenceLogVerifyInputs
 
 	proofRaw, err := os.ReadFile(opts.path)
 	if err != nil {
 		fmt.Fprintf(stderr, "读不到证明文件：%v\n", err)
-		return 2
+		return inputs, 2
 	}
-	var proof evidenceLogProofFile
-	if err := json.Unmarshal(proofRaw, &proof); err != nil {
+	if err := json.Unmarshal(proofRaw, &inputs.proof); err != nil {
 		fmt.Fprintf(stderr, "证明文件不是合法 JSON：%v\n", err)
-		return 2
+		return inputs, 2
 	}
 	packageRaw, err := os.ReadFile(opts.packagePath)
 	if err != nil {
 		fmt.Fprintf(stderr, "读不到证据包：%v\n", err)
-		return 2
+		return inputs, 2
 	}
+	inputs.packageRaw = packageRaw
 	publicRaw, err := base64.StdEncoding.DecodeString(opts.key)
 	if err != nil || len(publicRaw) != ed25519.PublicKeySize {
 		fmt.Fprintf(stderr, "--key 不是 32 字节 Ed25519 公钥的 base64\n")
-		return 2
+		return inputs, 2
 	}
+	inputs.publicKey = publicRaw
+	return inputs, evidenceLogVerifyContinue
+}
 
-	checks := make([]map[string]any, 0, 4)
-	ok := true
-	add := func(name, state, detail string) {
-		checks = append(checks, map[string]any{"check": name, "state": state, "detail": detail})
-		if state == "failed" {
-			ok = false
-		}
-	}
+// collectEvidenceLogVerifyChecks 是「逐条校验」阶段：三条检查各判各的，谁红都不影响别人继续跑，
+// 明细统一进 report。
+//
+// 三行的顺序不能改：文本输出就是按 checks 的顺序逐行打印的，换序等于换了 CLI 输出。
+func collectEvidenceLogVerifyChecks(opts evidenceLogVerifyOptions, inputs evidenceLogVerifyInputs) evidenceLogVerifyReport {
+	report := evidenceLogVerifyReport{checks: make([]map[string]any, 0, 4), ok: true}
+	checkEvidenceLogLeafRecompute(&report, inputs.packageRaw, inputs.proof)
+	checkEvidenceLogInclusion(&report, inputs.proof)
+	checkEvidenceLogCheckpoint(&report, inputs.proof, inputs.publicKey, opts.checkpoint)
+	return report
+}
 
-	// 第一查：叶哈希必须能从「包 + nonce」独立重算出来。
-	canonical, err := canonicalEvidenceJSON(packageRaw)
-	if err != nil {
-		add("leaf-recompute", "failed", "证据包无法 canonical 化："+err.Error())
-	} else {
-		nonce, nonceErr := base64.StdEncoding.DecodeString(proof.Nonce)
-		leaf, leafErr := decodeHexField("leaf", proof.Leaf)
-		switch {
-		case nonceErr != nil:
-			add("leaf-recompute", "failed", "nonce 不是合法 base64。")
-		case leafErr != nil:
-			add("leaf-recompute", "failed", leafErr.Error())
-		case len(nonce) != evidenceLogNonceSize:
-			add("leaf-recompute", "failed",
-				fmt.Sprintf("nonce 是 %d 字节，本格式要求 %d 字节。", len(nonce), evidenceLogNonceSize))
-		default:
-			recomputed := evidenceLogLeafHash(nonce, canonical)
-			if bytes.Equal(recomputed, leaf) {
-				add("leaf-recompute", "ok", "叶哈希可独立重算且与证明一致。")
-			} else {
-				add("leaf-recompute", "failed",
-					"叶哈希对不上：这份包不是这条日志记录对应的那一份（或 nonce 不属于它）。")
-			}
-		}
-	}
-
-	// 第二查：收录。用 auditPath 重算树根。
-	if leaf, leafErr := decodeHexField("leaf", proof.Leaf); leafErr == nil {
-		path := make([][]byte, 0, len(proof.AuditPath))
-		broken := false
-		for index, item := range proof.AuditPath {
-			decoded, err := hex.DecodeString(item)
-			if err != nil || len(decoded) != evidenceLogHashSize {
-				add("inclusion", "failed", fmt.Sprintf("auditPath[%d] 不是 %d 字节的十六进制。", index, evidenceLogHashSize))
-				broken = true
-				break
-			}
-			path = append(path, decoded)
-		}
-		if !broken {
-			root, err := verifyInclusionInLog(leaf, proof.LeafIndex, proof.TreeSize, path)
-			declaredRoot, rootErr := decodeHexField("root", proof.Root)
-			switch {
-			case err != nil:
-				add("inclusion", "failed", err.Error())
-			case rootErr != nil:
-				add("inclusion", "failed", rootErr.Error())
-			case bytes.Equal(root, declaredRoot):
-				add("inclusion", "ok",
-					fmt.Sprintf("这条记录确实在 size=%d 的树里（位置 %d），重算树根与证明一致。", proof.TreeSize, proof.LeafIndex))
-			default:
-				add("inclusion", "failed", "重算树根与证明里的 root 不一致：路径或叶子被改过。")
-			}
-		}
-	}
-
-	// 第三查（可选）：树头签名。没给 checkpoint 就明说「这一查没做」，
-	// 而不是让它悄悄通过——缺一项检查却显示全部 OK 是最坏的输出。
-	if *checkpointPath == "" {
-		add("checkpoint", "skipped", "没有提供 --checkpoint：树头签名这一查没有做（不代表失败，也不代表通过）。")
-	} else {
-		raw, err := os.ReadFile(*checkpointPath)
-		if err != nil {
-			add("checkpoint", "failed", "读不到 checkpoint 文件："+err.Error())
-		} else {
-			var checkpoint evidenceLogCheckpointFile
-			if err := json.Unmarshal(raw, &checkpoint); err != nil {
-				add("checkpoint", "failed", "checkpoint 不是合法 JSON："+err.Error())
-			} else {
-				root, rootErr := decodeHexField("root", checkpoint.Root)
-				signature, sigErr := base64.StdEncoding.DecodeString(checkpoint.Signature.Signature)
-				switch {
-				case rootErr != nil:
-					add("checkpoint", "failed", rootErr.Error())
-				case sigErr != nil:
-					add("checkpoint", "failed", "checkpoint 签名不是合法 base64。")
-				case checkpoint.TreeSize != proof.TreeSize:
-					add("checkpoint", "failed",
-						fmt.Sprintf("checkpoint 的 treeSize=%d 与证明的 treeSize=%d 不同：拿错了树头。",
-							checkpoint.TreeSize, proof.TreeSize))
-				case !ed25519.Verify(ed25519.PublicKey(publicRaw), checkpointMessage(int64(checkpoint.TreeSize), root), signature):
-					add("checkpoint", "failed", "树头签名不成立：checkpoint 被改过，或公钥不是签发这把。")
-				default:
-					add("checkpoint", "ok", "树头签名成立，且 treeSize 与证明一致。")
-				}
-			}
-		}
-	}
-
-	if *asJSON {
-		payload := map[string]any{"ok": ok, "seq": proof.Seq, "treeSize": proof.TreeSize, "checks": checks}
+// writeEvidenceLogVerifyReport 是「输出」阶段，也是唯一决定退出码 0 / 1 的地方（2 在各阶段内部）。
+// 两种格式共用同一份 report：JSON 与文本从同一处取数，就不会出现「文本说通过、JSON 说不过」。
+func writeEvidenceLogVerifyReport(stdout io.Writer, asJSON bool, proof evidenceLogProofFile, report evidenceLogVerifyReport) int {
+	if asJSON {
+		payload := map[string]any{"ok": report.ok, "seq": proof.Seq, "treeSize": proof.TreeSize, "checks": report.checks}
 		encoder := json.NewEncoder(stdout)
 		encoder.SetEscapeHTML(false)
 		encoder.SetIndent("", "  ")
 		_ = encoder.Encode(payload)
 	} else {
 		fmt.Fprintf(stdout, "证据日志收录校验：seq=%d treeSize=%d\n", proof.Seq, proof.TreeSize)
-		for _, check := range checks {
+		for _, check := range report.checks {
 			fmt.Fprintf(stdout, "  [%s] %s：%s\n", check["state"], check["check"], check["detail"])
 		}
-		if ok {
+		if report.ok {
 			fmt.Fprintln(stdout, "结论：全部通过（离线完成，未联网、未读库）。")
 		} else {
 			fmt.Fprintln(stdout, "结论：有检查未通过，详见上面。")
 		}
 	}
-	if !ok {
+	if !report.ok {
 		return 1
 	}
 	return 0
-}
-
-// evidenceLogSizesForTest 是测试用的小工具：把 int 切片渲染成可读字符串，
-// 让失败信息能直接看出「哪两个 size 对不上」。
-func evidenceLogSizesForTest(values []int) string {
-	out := ""
-	for index, value := range values {
-		if index > 0 {
-			out += ","
-		}
-		out += strconv.Itoa(value)
-	}
-	return out
-}
-
-// silenceUnused 保住 sha256 的引用：本文件通过 evidenceLogNodeHash 间接使用它，
-// 但某些构建标签下的裁剪会让导入看起来多余。
-var _ = sha256.Size
-
-// evidenceLogVerifyOptions 是手写解析的结果。
-type evidenceLogVerifyOptions struct {
-	path        string
-	packagePath string
-	key         string
-	checkpoint  string
-	asJSON      bool
 }
 
 // parseEvidenceLogVerifyArgs 接受任意顺序的选项与一个位置参数。

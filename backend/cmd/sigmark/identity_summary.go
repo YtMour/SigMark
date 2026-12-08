@@ -1,20 +1,22 @@
 package main
 
+// 仓库级身份视图。它回答三件「按单份报告看」看不到的事：一个资产有没有声明过不同身份、
+// 一个声明有没有出现在多个资产下、哪些报告自己跟自己矛盾。
+// 这里的一切都是档案里的声明，从来不是物理证明。
+//
+// 拆分（file 拆分说明）：本文件是**对外契约与接线**——JSON 字段、版本号、比较键，
+// 以及 buildIdentitySummary 的三阶段接线。三张列表的排序与截断在 identity_summary_group.go，
+// 读库与出口在 identity_summary_query.go。
+//
+// 为什么这样切：本视图所有取值都由「排序 → 截断」决定（读者看到的 20 条是哪 20 条），
+// 而那套排序必须和「收集」放在一起读，才能确认权重没被搬家搬歪；契约单列则保证
+// 改字段名的人不会顺手改排序。
+
 import (
-	"context"
-	"encoding/json"
-	"net/http"
 	"sort"
 	"strings"
-	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
-// Repository-wide identity view. It answers three questions the per-report view
-// cannot: did one asset ever declare different identities, does one declaration
-// appear under several assets, and which reports disagree with themselves.
-// Everything here is a declaration in an archive, never a physical attestation.
 const (
 	identitySummaryVersion = "sigmark-identity/2"
 	identitySummaryLimit   = 20
@@ -130,180 +132,39 @@ func capIdentity[T any](rows []T, limit int) ([]T, bool) {
 }
 
 // buildIdentitySummary is pure so the aggregation rules are testable without a DB.
+//
+// 三个阶段的接线都在这十行里：收集（identity_summary_group.go）→ 三张列表（同文件）
+// → 截断标志。Truncated 是「有没有任何一张列表被砍」的或，三处都必须经过它。
 func buildIdentitySummary(rows []identityRow, generatedAt int64) identitySummary {
+	accumulated := newIdentityAccumulation()
+	for _, row := range rows {
+		accumulated.addRow(row)
+	}
 	out := identitySummary{SchemaVersion: 1, RuleVersion: identitySummaryVersion, GeneratedAt: generatedAt,
 		Reports: len(rows), MultiIdentityAssets: []identityDrift{}, SharedIdentities: []identityShared{},
 		ConflictSamples: []identityConflictSample{}}
-	assetIdentities := map[string]map[string]*identityDecl{}
-	assetReports := map[string]int{}
-	assetLast := map[string]int64{}
-	tupleShared := map[string]*identityShared{}
-	tupleAssets := map[string]map[string]bool{}
-	assetSet := map[string]bool{}
-	conflicts := []identityConflictSample{}
-	for _, row := range rows {
-		if asset := assetKey(row.AssetID); asset != "" {
-			assetSet[asset] = true
-			assetReports[asset]++
-			if row.CapturedAt > assetLast[asset] {
-				assetLast[asset] = row.CapturedAt
-			}
-			if assetIdentities[asset] == nil {
-				assetIdentities[asset] = map[string]*identityDecl{}
-			}
-			key := identityTuple(row.Values)
-			decl := assetIdentities[asset][key]
-			if decl == nil {
-				decl = &identityDecl{identityValues: row.Values}
-				assetIdentities[asset][key] = decl
-			}
-			decl.Reports++
-			if row.CapturedAt >= decl.LastCapturedAt {
-				decl.LastCapturedAt, decl.LastReportID = row.CapturedAt, row.ReportID
-			}
-			shared := tupleShared[key]
-			if shared == nil {
-				shared = &identityShared{identityValues: row.Values}
-				tupleShared[key] = shared
-			}
-			shared.Reports++
-			if row.CapturedAt >= shared.LastCapturedAt {
-				shared.LastCapturedAt, shared.LastReportID = row.CapturedAt, row.ReportID
-			}
-			if tupleAssets[key] == nil {
-				tupleAssets[key] = map[string]bool{}
-			}
-			tupleAssets[key][asset] = true
-		}
-		if len(row.Pairs) > 0 {
-			out.ConflictReports++
-			conflicts = append(conflicts, identityConflictSample{ReportID: row.ReportID,
-				AssetID: assetKey(row.AssetID), CapturedAt: row.CapturedAt, Pairs: row.Pairs})
-		}
-	}
-	out.Assets = len(assetSet)
+	out.Assets = len(accumulated.assetSet)
+	out.ConflictReports = accumulated.conflictReports
 
-	drifts := []identityDrift{}
-	for asset, identities := range assetIdentities {
-		if len(identities) < 2 {
-			continue
-		}
-		part := identityDrift{AssetID: asset, Reports: assetReports[asset], LastCapturedAt: assetLast[asset]}
-		for _, decl := range identities {
-			part.Identities = append(part.Identities, *decl)
-		}
-		sort.Slice(part.Identities, func(i, j int) bool {
-			if part.Identities[i].LastCapturedAt != part.Identities[j].LastCapturedAt {
-				return part.Identities[i].LastCapturedAt > part.Identities[j].LastCapturedAt
-			}
-			return part.Identities[i].LastReportID < part.Identities[j].LastReportID
-		})
-		drifts = append(drifts, part)
-	}
-	sort.Slice(drifts, func(i, j int) bool {
-		if drifts[i].LastCapturedAt != drifts[j].LastCapturedAt {
-			return drifts[i].LastCapturedAt > drifts[j].LastCapturedAt
-		}
-		return drifts[i].AssetID < drifts[j].AssetID
-	})
-	var cut bool
-	if out.MultiIdentityAssets, cut = capIdentity(drifts, identitySummaryLimit); cut {
-		out.Truncated = true
-	}
-
-	sharedRows := []identityShared{}
-	for key, shared := range tupleShared {
-		if len(tupleAssets[key]) < 2 {
-			continue
-		}
-		copied := *shared
-		copied.AssetCount = len(tupleAssets[key])
-		sharedRows = append(sharedRows, copied)
-	}
-	sort.Slice(sharedRows, func(i, j int) bool {
-		if sharedRows[i].AssetCount != sharedRows[j].AssetCount {
-			return sharedRows[i].AssetCount > sharedRows[j].AssetCount
-		}
-		if sharedRows[i].Reports != sharedRows[j].Reports {
-			return sharedRows[i].Reports > sharedRows[j].Reports
-		}
-		return sharedRows[i].LastCapturedAt > sharedRows[j].LastCapturedAt
-	})
-	if out.SharedIdentities, cut = capIdentity(sharedRows, identitySummaryLimit); cut {
-		out.Truncated = true
-	}
-
-	sort.Slice(conflicts, func(i, j int) bool {
-		if conflicts[i].CapturedAt != conflicts[j].CapturedAt {
-			return conflicts[i].CapturedAt > conflicts[j].CapturedAt
-		}
-		return conflicts[i].ReportID < conflicts[j].ReportID
-	})
-	if out.ConflictSamples, cut = capIdentity(conflicts, identitySummaryLimit); cut {
-		out.Truncated = true
-	}
+	drifts, cut := identityDriftList(accumulated)
+	out.MultiIdentityAssets = drifts
+	out.Truncated = out.Truncated || cut
+	shared, cut := identitySharedList(accumulated)
+	out.SharedIdentities = shared
+	out.Truncated = out.Truncated || cut
+	samples, cut := identityConflictSamples(accumulated)
+	out.ConflictSamples = samples
+	out.Truncated = out.Truncated || cut
 	return out
 }
 
-// One row per active report; duplicate keys are collapsed before aggregation.
-const identitySummarySQL = `SELECT r.id, r.asset_id,
-	COALESCE((r.body->>'capturedAtEpochMs')::bigint, 0),
-	COALESCE((
-		SELECT jsonb_object_agg(k, v) FROM (
-			SELECT DISTINCT ON (p->>'group', p->>'key')
-				(p->>'group')||'.'||(p->>'key') AS k, p->>'value' AS v
-			FROM jsonb_array_elements(COALESCE(r.body->'parameters','[]'::jsonb)) p
-			WHERE p->>'status'='AVAILABLE' AND p->>'value' IS NOT NULL AND p->>'value' <> ''
-				AND lower(p->>'value') <> 'unknown'
-			ORDER BY p->>'group', p->>'key'
-		) x
-	), '{}'::jsonb)
-FROM reports r
-WHERE r.trashed_at IS NULL`
-
-type identityQuerier interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}
-
-// collectIdentityRows keeps the handler thin and lets integration tests point the
-// same scanner at a temporary table.
-func collectIdentityRows(ctx context.Context, q identityQuerier) ([]identityRow, error) {
-	rows, err := q.Query(ctx, identitySummarySQL)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	collected := make([]identityRow, 0, 64)
-	for rows.Next() {
-		var id string
-		var asset *string
-		var capturedAt int64
-		var raw []byte
-		if err := rows.Scan(&id, &asset, &capturedAt, &raw); err != nil {
-			return nil, err
+// sortIdentityDecls 是「同一资产内声明变化」这张表的顺序：最新在前，同刻按报告号升序。
+// 它决定读者先读到哪一条变化，所以和收集放在同一个文件里，谁改都能看见彼此。
+func sortIdentityDecls(decls []identityDecl) {
+	sort.Slice(decls, func(i, j int) bool {
+		if decls[i].LastCapturedAt != decls[j].LastCapturedAt {
+			return decls[i].LastCapturedAt > decls[j].LastCapturedAt
 		}
-		values := map[string]string{}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &values); err != nil {
-				return nil, err
-			}
-		}
-		collected = append(collected, identityRow{ReportID: id, AssetID: asset, CapturedAt: capturedAt,
-			Values: identityValuesFrom(values), Pairs: identityConflicts(values)})
-	}
-	if rows.Err() != nil {
-		return nil, rows.Err()
-	}
-	return collected, nil
-}
-
-func (s server) identitySummary(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	collected, err := collectIdentityRows(ctx, s.db)
-	if err != nil {
-		fail(w, 503, "storage_unavailable")
-		return
-	}
-	send(w, 200, buildIdentitySummary(collected, time.Now().UnixMilli()))
+		return decls[i].LastReportID < decls[j].LastReportID
+	})
 }

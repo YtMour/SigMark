@@ -254,3 +254,49 @@ func (s server) counterfactualHandler(w http.ResponseWriter, r *http.Request) {
 	result.ReportID = reportID
 	send(w, 200, result)
 }
+
+// counterfactualRankHandler 与 counterfactualHandler 同一份判定，只是把「试一个」换成「全试一遍」。
+// 挂在管理组：它读全库报告，不是公开面。
+func (s server) counterfactualRankHandler(w http.ResponseWriter, r *http.Request) {
+	s.withCounterfactualDoc(w, r, func(doc Report, reportID string) any {
+		rank := counterfactualRankOf(doc)
+		rank.ReportID = reportID
+		return rank
+	})
+}
+
+// blindspotHandler 反向使用同一套探针：对已知诚实的报告，找出「改了也不报警」的字段。
+func (s server) blindspotHandler(w http.ResponseWriter, r *http.Request) {
+	s.withCounterfactualDoc(w, r, func(doc Report, reportID string) any {
+		scan := blindspotScanOf(doc)
+		scan.ReportID = reportID
+		return scan
+	})
+}
+
+// withCounterfactualDoc 是三个探针端点共用的取数与错误处理。
+//
+// 抽出来的理由：三段 handler 里唯一会分叉的是「拿 doc 做什么」，
+// 取数、ID 校验、404、503 这些一旦各写一遍，就会有一份漏掉 uuidShaped 或漏掉 trashed_at。
+func (s server) withCounterfactualDoc(w http.ResponseWriter, r *http.Request, build func(Report, string) any) {
+	reportID := strings.TrimSpace(r.PathValue("id"))
+	if !uuidShaped(reportID) {
+		fail(w, 400, "invalid_report_id")
+		return
+	}
+	if s.db == nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	var doc Report
+	if err := s.db.QueryRow(ctx,
+		`select body from reports where id = $1 and trashed_at is null`, reportID).Scan(&doc); err != nil {
+		log.Printf("counterfactual: report %s not readable: %v", reportID, err)
+		fail(w, 404, "report_not_found")
+		return
+	}
+	send(w, 200, build(doc, reportID))
+}

@@ -304,6 +304,8 @@ func (s server) routes() http.Handler {
 				admin.Get("/reports/{id}/truth", s.reportTruthGetHandler)
 				admin.Post("/reports/{id}/truth", s.reportTruthHandler)
 				admin.Post("/reports/{id}/counterfactual", s.counterfactualHandler)
+				admin.Post("/reports/{id}/counterfactual/rank", s.counterfactualRankHandler)
+				admin.Post("/reports/{id}/blindspot", s.blindspotHandler)
 				admin.Post("/reports/{id}/trash", s.reportTrashHandler)
 				admin.Post("/reports/{id}/restore", s.reportRestoreHandler)
 				admin.Post("/reports/manage", s.manageReports)

@@ -2169,6 +2169,12 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	if gap := modelCodenameMismatch(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
+	// 身份与构建类字段的覆盖缺口（2026-12-08 盲区扫描的产出）：
+	// buildId / brand / type / board / product / cpu.hardware 读不到时，
+	// rom-review 与配置一致码都无法比对，而报告上一个字都没有。只记缺口、不扣分。
+	if gap := identityCoverageGap(parameters, undetermined); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	// 同一个读数，两档口径：表里认不出代号 → 缺口（0 分）；代号是另一台已登记型号的 → 扣 10 分。
 	if deduction := modelCodenameConflict(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)

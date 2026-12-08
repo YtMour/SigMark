@@ -584,6 +584,7 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonGraphicsStackInconsistent,
 		scoreReasonHeapLimitInconsistent,
 		scoreReasonRefreshNotInModes,
+		scoreReasonWindowLargerThanDisplay,
 	}
 }
 
@@ -670,6 +671,8 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// WINDOW_LARGER_THAN_DISPLAY：窗口比屏幕还大。
+		{values: map[string]string{"display.windowSize": "2160 × 4800 px", "display.resolution": "1080 × 2400"}},
 		// HEAP_LIMIT_INCONSISTENT：分配量超过上限。
 		{values: map[string]string{"runtime.heapAllocated": "512.0 MiB", "runtime.heapMax": "256.0 MiB"}},
 		// REFRESH_NOT_IN_MODES：当前刷新率不在模式列表里。

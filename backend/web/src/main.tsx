@@ -26,6 +26,7 @@ import './style.css';
 import './workspace-ui.css';
 import './report-reader.css';
 import './console-design.css';
+import './design-tokens.css';
 
 // 首屏只可能是报告档案，可静态引入却让 7 个分析页的代码在解析阶段就得全部就位；
 // 改成按 section 拆包后，只有 hash 指到哪一页才去请求那一页的代码。

@@ -1431,6 +1431,10 @@ const scoreReasonWifiFrequencyOutOfBand = "WIFI_FREQUENCY_OUT_OF_BAND"
 // ABI 名是 Android NDK 的标准枚举，不是厂商自由发挥，所以这条不依赖机型表；只记缺口。
 const scoreReasonAbiInconsistent = "ABI_INCONSISTENT"
 
+// scoreReasonSensorFifoCountExceedsTotal：支持 FIFO 的传感器数超过传感器总数（子集关系被违反）。
+// 改写 sensors.count 伪造机型档次是最省事的手法之一，而 fifoCount 往往不跟着改。只记缺口。
+const scoreReasonSensorFifoCountExceedsTotal = "SENSOR_FIFO_COUNT_EXCEEDS_TOTAL"
+
 // scoreReasonCodecVendorMismatch：编解码器厂商前缀与 cpu.hardware 的厂商关键字不一致。
 // 只认 qcom/exynos/mtk 三个明确关键字，认不出的 hardware 一律沉默；只记缺口。
 const scoreReasonCodecVendorMismatch = "CODEC_VENDOR_MISMATCH"
@@ -2281,6 +2285,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	// timeline: is the declared security patch newer than the declared build?
 	// 编解码器厂商前缀必须与 SoC 厂商一致（只认明确关键字）。
 	if gap := codecVendorFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 传感器：FIFO 数不可能超过总数（子集关系）。
+	if gap := sensorFifoCountFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

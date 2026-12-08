@@ -1423,6 +1423,12 @@ const scoreReasonHeapLimitInconsistent = "HEAP_LIMIT_INCONSISTENT"
 // 窗口与屏幕相等或更小则沉默——60px 的差异在真机上是导航栏算进窗口高度，不是缺陷。
 const scoreReasonWindowLargerThanDisplay = "WINDOW_LARGER_THAN_DISPLAY"
 
+// scoreReasonWifiFrequencyOutOfBand：Wi-Fi 频率不在任何合法频段（2.4/5/6 GHz）。
+// scoreReasonWifiBandMismatch：频率算出的频段与声明的不一致。
+// 频段是标准规定的，不是厂商自由发挥，所以这两条不依赖机型表；都只记缺口。
+const scoreReasonWifiFrequencyOutOfBand = "WIFI_FREQUENCY_OUT_OF_BAND"
+const scoreReasonWifiBandMismatch = "WIFI_BAND_MISMATCH"
+
 const scoreReasonRefreshNotInModes = "REFRESH_NOT_IN_MODES"
 
 // scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
@@ -2259,6 +2265,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		undetermined = append(undetermined, *gap)
 	}
 	// timeline: is the declared security patch newer than the declared build?
+	// Wi-Fi 频率必须落在合法频段里，且与声明的频段一致。
+	if gap := wifiBandFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {
 		axis.Deductions = append(axis.Deductions, *deduction)
 	} else if gap != nil {

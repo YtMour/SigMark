@@ -1,4 +1,4 @@
-// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
+﻿// 设备安全打分的视图层：把后端 score JSON 归一成「渲染需要什么」。
 // 纯函数、无 React、无 DOM，node:test 可以直接 import 这个 .ts 跑断言（不连后端）。
 // 契约：GET /api/admin/reports/{id}/device-profile 顶层新增 score（version=sigmark-score/1）。
 
@@ -394,6 +394,9 @@ const reasonLabels: Record<string, string> = {
   PRIVILEGED_SELINUX_DOMAIN: '采集器运行在特权 SELinux 域（不是普通应用视角）',
   // 核集之和与声明核数不符，或已配置核数超过总数。
   CPU_CORE_COUNT_MISMATCH: 'CPU 核集与声明核数对不上（核数被改写的典型形状）',
+  // 启动状态的两条：取值不认识，或 green 却没在强制执行 dm-verity。
+  BOOT_STATE_UNKNOWN: '启动状态取值不在已知词表里（green/orange/yellow/red）',
+  VERITY_NOT_ENFORCING_WHILE_VERIFIED: '启动链自称已验证，但 dm-verity 没有在强制执行',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

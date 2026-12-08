@@ -387,6 +387,8 @@ const reasonLabels: Record<string, string> = {
   // 频段是标准规定的，不是厂商自由发挥。
   WIFI_FREQUENCY_OUT_OF_BAND: 'Wi-Fi 频率不在任何合法频段（2.4/5/6 GHz）',
   WIFI_BAND_MISMATCH: 'Wi-Fi 频率算出的频段与声明的不一致',
+  // ABI 名是 NDK 的标准枚举：abi64 必须是 abis 的子集，且与 arch 位数一致。
+  ABI_INCONSISTENT: 'CPU ABI 列表与架构声明互相矛盾',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。
   UNPARSEABLE_VALUE: '读到了，但值不是这个字段该有的形状',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，

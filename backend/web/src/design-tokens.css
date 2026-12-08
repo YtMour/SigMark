@@ -247,3 +247,15 @@ pre { padding: 14px 16px; overflow: auto; }
 .truth-actions { display: flex; align-items: center; gap: 12px; }
 .truth-actions .primary { min-height: 44px; font-size: 16px; padding: 0 20px; }
 .truth-labeller .error { color: #F5A3A3; }
+/* ── 反事实探针：报告详情页里的那块 ───────────────────────── */
+.counterfactual-panel { display: flex; flex-direction: column; gap: 12px; }
+.counterfactual-form { display: flex; gap: var(--mc-chip-gap); align-items: flex-end; flex-wrap: wrap; }
+.counterfactual-form label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 280px; font-size: 13px; color: var(--mc-secondary); }
+.counterfactual-form input { width: 100%; font-family: ui-monospace, Consolas, monospace; }
+.counterfactual-form .primary { min-height: 44px; font-size: 16px; padding: 0 20px; }
+.counterfactual-result { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--mc-hairline); }
+.counterfactual-verdict { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; }
+.counterfactual-delta { font-variant-numeric: tabular-nums; font-weight: 600; padding: 2px 8px; border-radius: var(--mc-web-radius-tag); }
+.counterfactual-delta.is-worse { color: var(--mc-primary); background: var(--mc-primary-deep); }
+.counterfactual-delta.is-better { color: var(--mc-secondary); background: var(--mc-chip); }
+.counterfactual-panel .error { color: #F5A3A3; }

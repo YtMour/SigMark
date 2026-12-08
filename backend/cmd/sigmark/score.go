@@ -1396,6 +1396,15 @@ const scoreCodeModelCodenameConflict = "MODEL_CODENAME_CONFLICT"
 const scoreCodeBuildIdCodenameConflict = "BUILD_ID_CODENAME_CONFLICT"
 const scoreBuildIdCodenameConflictPoints = 10
 
+// scoreCodeBoardProductCodenameConflict：板级与产品级都写着另一台已登记机型的代号。
+// 10 分、不压档：它是「整机抄了另一台的身份」的硬证据，但不指认虚拟化。
+const scoreCodeBoardProductCodenameConflict = "BOARD_PRODUCT_CODENAME_CONFLICT"
+const scoreBoardProductCodenamePoints = 10
+
+// scoreReasonBoardProductCodenameMismatch：板级/产品级代号与设备代号不同族。
+// 只记缺口：板级命名与设备名不相等在真机上是真实存在的，不能当罪名。
+const scoreReasonBoardProductCodenameMismatch = "BOARD_PRODUCT_CODENAME_MISMATCH"
+
 // 10 分、不压档：与 overlay 路径冲突同档。它证明「有一处声明是改的」，
 // 但不指认整台机器是假的（那要决定性上限，见 R11 的取舍）。
 const scoreModelCodenameConflictPoints = 10
@@ -2190,6 +2199,12 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 		axis.Deductions = append(axis.Deductions, *deduction)
 	}
 	// virtual_build_markers belongs to the behavior axis and is deducted there, so the
+	// 产品级代号与设备代号：只有「product 是另一台已登记机型的代号」才扣分。
+	// 不比 board —— 多数 OEM 的 ro.board.platform 写的是 SoC 名（MI 8 是 sdm845），
+	// 拿它跟代号比同族，等于给每台非 Pixel 机器加一条噪音（第一版就这么错了）。
+	if deduction := boardProductCodenameConflict(parameters); deduction != nil {
+		axis.Deductions = append(axis.Deductions, *deduction)
+	}
 	// declaration axis never touches it (R2: one root cause, one hit). The frontend
 	// pins undetermined[].reason to the four field states, so this is deliberately not
 	// emitted as a fifth reason code: the reader can already see the marker in the

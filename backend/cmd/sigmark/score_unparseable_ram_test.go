@@ -582,6 +582,8 @@ func undeterminedBookkeepingReasons() []string {
 		scoreReasonUnparseableValue,
 		scoreReasonDisplayGeometryInconsistent,
 		scoreReasonGraphicsStackInconsistent,
+		scoreReasonHeapLimitInconsistent,
+		scoreReasonRefreshNotInModes,
 	}
 }
 
@@ -668,6 +670,10 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 			"system.model":  "NE2213",
 			"system.device": "lemonadep",
 		}},
+		// HEAP_LIMIT_INCONSISTENT：分配量超过上限。
+		{values: map[string]string{"runtime.heapAllocated": "512.0 MiB", "runtime.heapMax": "256.0 MiB"}},
+		// REFRESH_NOT_IN_MODES：当前刷新率不在模式列表里。
+		{values: map[string]string{"display.refresh": "120.0 Hz", "display.modes": "1080×2400 @ 60.0 Hz"}},
 		// GRAPHICS_STACK_INCONSISTENT：vendor 与 renderer 不是一家。
 		{values: map[string]string{"runtime.glesVendor": "Qualcomm", "runtime.glesRenderer": "Mali-G78"}},
 		// DISPLAY_GEOMETRY_INCONSISTENT：分辨率与密度算不出声明的尺寸。

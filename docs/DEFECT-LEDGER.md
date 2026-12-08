@@ -728,4 +728,12 @@ B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报�
 **控制台已接（2026-12-08 夜）**：报告详情页现在有三块新面板——真值标注、反事实探针、判据盲区。
 盲区面板直接调 `POST /api/admin/reports/{id}/blindspot`，把「探了 N 个 / 发现 M 个 / 沉默 K 个」
 与沉默字段表摊在同一页；文案里写着「只算不改，不落库」与「沉默 ≠ 无害」。
-守卫 `test/blindspot-panel.test.mjs` 渲染真实 markup，断言首帧没有结果表。
+守卫 `test/blindspot-panel.test.mjs` 渲染真实 markup，断言首帧没有结果表。| BL6 | **堆上限与刷新率没人做算术**：`heapAllocated > heapMax` 在真机上不可能；`display.refresh` 必须在 `display.modes` 里 | **已修·有守卫**（`runtime_consistency.go`，两条都只记缺口） |
+
+**BL6 实测**：离线重放 75 份 **0 变化**——库里 `heapAllocated` 50.3–256.0 MiB / `heapMax` 恒 256.0，
+`refresh` 与 `modes` 三种组合全部对得上。预防性判据。
+
+**一条被显式否掉的检查**（写下来防止下一个人「顺手」加上）：
+`heapAllocated + heapFree ≤ heapMax` **不是**真机成立的关系——实测 256.0 + 251.3 = 507.3 > 256，
+说明 `heapFree` 的口径是 ART 内部可分配余量，不是「上限减已用」。拿它做判据会在真实报告上误报，
+`TestHeapFreeIsNotCheckedAgainstMax` 把这个诱惑钉死。

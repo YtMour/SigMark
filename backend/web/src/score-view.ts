@@ -379,6 +379,9 @@ const reasonLabels: Record<string, string> = {
   DISPLAY_GEOMETRY_INCONSISTENT: '屏幕分辨率、密度与声明的对角线尺寸算不到一起（容差 25%）',
   // vendor 与 renderer 不是一家：把 GPU 字符串改成另一家，vendor 往往没跟着改。
   GRAPHICS_STACK_INCONSISTENT: '图形栈自己前后不一致（vendor 与 renderer 不是同一家）',
+  // 同一份报告内部的算术：真机不可能违反。改一处不改另一处就会露。
+  HEAP_LIMIT_INCONSISTENT: '堆分配量超过堆上限（真机不可能出现）',
+  REFRESH_NOT_IN_MODES: '当前刷新率不在可用显示模式列表里',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。
   UNPARSEABLE_VALUE: '读到了，但值不是这个字段该有的形状',
   // ro.boot.qemu 存在但值是 0。属性存在本身就是偏离：库里的 14 份真机全是 UNAVAILABLE，

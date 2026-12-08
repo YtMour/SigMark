@@ -793,4 +793,20 @@ B1 的语料实测：**缺口 0 变化、判定 0 变化**——现有 5 份报�
 `abiConsistencyFinding @ score.go:2278:13  行内容: if gap := abiConsistencyFinding(parameters); gap != nil {`
 
 **它的弱点写在代码里**：靠命名约定（`*Finding` / `*Conflict` / `*Mismatch`）。
-新判据不按这个命名就会逃过检查——所以约定本身就是这条守卫的边界。
+新判据不按这个命名就会逃过检查——所以约定本身就是这条守卫的边界。| BL11 | **编解码器厂商前缀没人比**：`c2.qti.*` / `c2.exynos.*` / `c2.mtk.*` 的厂商段由 SoC 决定，从未与 `cpu.hardware` 比过 | **已修·有守卫**（`codec_vendor.go`，只认 qcom/exynos/mtk 三个明确关键字，只记缺口） |
+
+**BL11 实测（本轮最强的一条）**：离线重放 75 份，**37 份新增 `CODEC_VENDOR_MISMATCH`，判定 0 变化**。
+
+那 37 份全是同一台自定义 ROM 机（它先后报过 29 种不同 `system.model`），共同形状是
+`hw=qcom` + `dec=c2.exynos.h264.decoder`——**它把 Pixel 的编解码器命名也一起伪装了**，
+而 `cpu.hardware` 仍说 qcom。同一台机在另外 13 份报告里报 `c2.qti.avc.decoder`，
+**两种解码器族出现在同一台机上**，这本身就是信号。
+
+沉默的 38 份逐类核过：
+- MI 8 / vivo X21A / MI 9 SE：`OMX.qcom.video.decoder.avc`（legacy 前缀，规则不认 → 沉默，不误报）；
+- Pixel 全系（oriole/raven/akita/husky/cheetah/panther/shiba/tokay/caiman/redfin/barbet）：
+  `hw` 是代号不是厂商关键字 → 沉默；
+- SM-A556B：`hw=exynos` + exynos 组件 → 一致；
+- 2312DRAABC：`hw=mt6833` + `c2.mtk.*` → 沉默（mt6833 不含 "mtk"，规则不认）。
+
+**零误报**。这条与 BL4（屏幕几何）并列为本轮目标里最有产出的两条。

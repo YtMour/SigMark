@@ -404,6 +404,8 @@ const reasonLabels: Record<string, string> = {
   PROCESS_BITNESS_MISMATCH: '64 位进程却报 32 位架构或 ABI',
   // 同一个事实的两次读数：系统声明的 GLES 版本 vs 驱动实测。
   GLES_VERSION_MISMATCH: '系统声明的 GLES 版本与驱动实测不一致',
+  // 同一块屏的两次读数对不上（DisplayMetrics vs visibleDisplays）。
+  DISPLAY_RESOLUTION_MISMATCH: 'DisplayMetrics 与默认显示的分辨率对不上',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

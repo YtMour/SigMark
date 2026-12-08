@@ -1461,6 +1461,10 @@ const scoreReasonBitnessMismatch = "PROCESS_BITNESS_MISMATCH"
 // 只在探测通过时比；只记缺口（厂商声明保守/驱动高一级是可能的）。
 const scoreReasonGlesVersionMismatch = "GLES_VERSION_MISMATCH"
 
+// scoreReasonDisplayResolutionMismatch：DisplayMetrics 的宽高与 visibleDisplays 里
+// 「默认显示」那一项不一致——同一块屏的两次读数对不上。只记缺口。
+const scoreReasonDisplayResolutionMismatch = "DISPLAY_RESOLUTION_MISMATCH"
+
 const scoreReasonUnknownSigner = "UNKNOWN_SIGNER"
 
 const scoreReasonVerityNotEnforcingWhileVerified = "VERITY_NOT_ENFORCING_WHILE_VERIFIED"
@@ -2342,6 +2346,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// 同一个事实的两次读数：系统声明 vs 驱动实测的 GLES 版本。
 	if gap := glesVersionFinding(parameters); gap != nil {
+		undetermined = append(undetermined, *gap)
+	}
+	// 同一块屏的两次读数：DisplayMetrics vs visibleDisplays 的默认项。
+	if gap := displayDefaultResolutionFinding(parameters); gap != nil {
 		undetermined = append(undetermined, *gap)
 	}
 	if deduction, gap := declarationTimeline(parameters); deduction != nil {

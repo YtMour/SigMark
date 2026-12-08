@@ -302,6 +302,7 @@ func (s server) routes() http.Handler {
 				// 不是一个能被跨站表单触发的只读面。
 				admin.Post("/reports/score-snapshot", s.scoreSnapshotHandler)
 				admin.Get("/reports/{id}/truth", s.reportTruthGetHandler)
+				admin.Get("/device-assets/codec-family", s.codecFamilyHandler)
 				admin.Post("/reports/{id}/truth", s.reportTruthHandler)
 				admin.Post("/reports/{id}/counterfactual", s.counterfactualHandler)
 				admin.Post("/reports/{id}/counterfactual/rank", s.counterfactualRankHandler)

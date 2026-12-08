@@ -109,11 +109,33 @@ func TestConflictBasisWhitelistCoversEveryProducer(t *testing.T) {
 // readHardwareFactsSource 读 hardware_facts.go 的源码。
 func readHardwareFactsSource(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile("hardware_facts.go")
+	// **扫整个包，不只扫 hardware_facts.go。**
+	// 2026-12-09 拆上帝模块时，这个文件被拆成 hardware_facts.go / _labels / _profile / _ladder 四份。
+	// 原来写死读单文件的后果是：判据被挪走一部分，这条守卫**静默变窄**（还是绿的，但看不见了）。
+	// 当时为了让守卫不红，拆分者被迫把所有 basis 字面量留在原文件里——那是让代码迁就测试，
+	// 方向反了。改成遍历包内全部非测试源文件：以后谁再挪判据，守卫自己跟过去。
+	paths, err := filepath.Glob("*.go")
 	if err != nil {
-		t.Fatalf("读不到 hardware_facts.go：%v", err)
+		t.Fatalf("枚举包内源文件失败：%v", err)
 	}
-	return string(data)
+	var builder strings.Builder
+	scanned := 0
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("读 %s 失败：%v", path, err)
+		}
+		scanned++
+		builder.Write(data)
+		builder.WriteString("\n")
+	}
+	if scanned == 0 {
+		t.Fatalf("一个源文件都没扫到——守卫失去保护面")
+	}
+	return builder.String()
 }
 
 // 反过来：hardware_facts.go 里每一个 `unset: true` 的 basis 前缀，

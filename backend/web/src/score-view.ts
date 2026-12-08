@@ -397,6 +397,9 @@ const reasonLabels: Record<string, string> = {
   // 启动状态的两条：取值不认识，或 green 却没在强制执行 dm-verity。
   BOOT_STATE_UNKNOWN: '启动状态取值不在已知词表里（green/orange/yellow/red）',
   VERITY_NOT_ENFORCING_WHILE_VERIFIED: '启动链自称已验证，但 dm-verity 没有在强制执行',
+  // 报告来源：包名/签名不是我们发布过的那个 App。
+  FOREIGN_PACKAGE: '报告的包名不是官方采集器',
+  UNKNOWN_SIGNER: '报告的签名不在已知签名表里（改包或重签名）',
   // 编解码器厂商前缀（qti/exynos/mtk）与 SoC 厂商不一致。
   CODEC_VENDOR_MISMATCH: '编解码器厂商与 SoC 厂商声明不一致',
   // 非内存字段的「值读不懂」。与 UNPARSEABLE_RAM 分开，因为那条的文案说的是「内存」。

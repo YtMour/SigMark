@@ -104,6 +104,20 @@ type declarationArgs struct {
 // 原地改（append 进 cap 里、换掉某个元素），于是「注册表」变成一份谁都能改的全局状态，
 // 顺序也就不再可测。字面量没有这个问题，代价是每次多分配一次——注册表只有二十几条，
 // 且它在一份报告的评分里只被调用一次。
+//
+// ## ⚠ 往表里插判据之前先读这段：identityCoverageGap 的「第几位」是可观察语义
+//
+// 有一条判据的特殊性必须点破：**identityCoverageGap 读 args.Undetermined 做去重**——
+// 它按「已经被点过名的键」跳过重复缺口。内联时代它读的是 declarationAxis 里此刻的
+// 局部累加器；搬进注册表之后，runProbes 会**边跑边把当前已产出的缺口灌进 args.Undetermined**
+// （见 runProbes 里那行赋值）。于是它「排在注册表第几位」第一次变成了**可观察语义**：
+// 排在它前面的判据产出的缺口，它看得见、会去重；排在它后面的，它看不见。
+//
+// 这一点在内联形状下是隐性的（顺序藏在 400 行代码里，谁也说不清），在注册表里却是
+// 一行列表位置就能改变的**行为差异**。所以：以后往 identityCoverageGap **前面**插任何判据，
+// 都必须先想清楚——那条判据产出的缺口键，会不会刚好是 identityCoverageGap 也要点名的键？
+// 会的话，插前面就会让它的缺口被提前「占名」而被去重掉，报告里少一条、且没有任何报错。
+// 新增判据默认加在表尾，就是想改变这条顺序时再显式移动元素。
 func declarationProbes() []declarationProbe {
 	return []declarationProbe{
 		// 采集器的 SELinux 域必须是普通应用域（untrusted_app 系列）。
@@ -162,6 +176,96 @@ func declarationProbes() []declarationProbe {
 			Code: scoreReasonAbiInconsistent,
 			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
 				gap := abiConsistencyFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// ── 批 2：六条只读 parameters 的缺口判据 ────────────────────────────────
+		//
+		// 这六条同样只读 args.Parameters，不读 Hardware / Labels / Gate。
+		// 登记顺序照抄原内联顺序：
+		//   graphics → heap → refresh → wifi → codec → sensor
+		//
+		// 关于「一个探针产出两条缺口」的核对结论（本批**没有**这种情况）：
+		// 任务书举的例子是「heap 与 refresh 同在一个函数里」。实际代码里它们虽然同在
+		// runtime_consistency.go 这一个**文件**、共用同一段文件头注释，但仍是
+		// **两个独立的函数**（heapLimitFinding / refreshModeFinding），各自只返回一条
+		// *scoreUndetermined。所以这里必须登记成**两条**，不能合并——合并会把两次独立
+		// 调用折叠成一次，改变执行次数与去重语义。其余四条（graphics / wifi / codec /
+		// sensor）也都是各一个函数、各一条缺口。
+
+		// 图形栈自洽：glesVendor 与 glesRenderer 必须指向同一家；probeResult=pass 时
+		// 两条读数不能是垃圾。原因码 GRAPHICS_STACK_INCONSISTENT。
+		{
+			Code: scoreReasonGraphicsStackInconsistent,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := graphicsStackFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// 堆上限：heapAllocated 不可能大于 heapMax（容 1 MiB 舍入）。HEAP_LIMIT_INCONSISTENT。
+		{
+			Code: scoreReasonHeapLimitInconsistent,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := heapLimitFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// 刷新率：当前 display.refresh 必须落在 display.modes 的某个模式里（容 0.5 Hz）。
+		// REFRESH_NOT_IN_MODES。与上一条来自同一个文件，但是**另一次独立调用**。
+		{
+			Code: scoreReasonRefreshNotInModes,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := refreshModeFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// Wi-Fi 频率：必须落在 2.4/5/6 GHz 的合法区间内。WIFI_FREQUENCY_OUT_OF_BAND。
+		{
+			Code: scoreReasonWifiFrequencyOutOfBand,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := wifiBandFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// 编解码器厂商：media.avcDecoder 的 c2.<厂商> 前缀必须与 cpu.hardware 的厂商关键字一致。
+		// CODEC_VENDOR_MISMATCH。
+		{
+			Code: scoreReasonCodecVendorMismatch,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := codecVendorFinding(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
+
+		// 传感器 FIFO：fifoCount 是 count 的子集，不能超过总数。
+		// SENSOR_FIFO_COUNT_EXCEEDS_TOTAL。
+		{
+			Code: scoreReasonSensorFifoCountExceedsTotal,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := sensorFifoCountFinding(args.Parameters)
 				if gap == nil {
 					return nil, nil
 				}

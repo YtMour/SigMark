@@ -2294,32 +2294,10 @@ func declarationAxis(labels []profileLabel, parameters []Parameter, gates ...sco
 	}
 	// pins undetermined[].reason to the four field states, so this is deliberately not
 	// emitted as a fifth reason code: the reader can already see the marker in the
-	// 图形栈自洽：vendor 与 renderer 必须指向同一家（认不出的厂商一律放过）。
-	if gap := graphicsStackFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
 	// behavior ledger, and inventing a status would corrupt the reason enum.
-	// 堆上限与刷新率：同一份报告内部的算术，真机不可能违反。
-	if gap := heapLimitFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	if gap := refreshModeFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-
-	// Wi-Fi 频率必须落在合法频段里，且与声明的频段一致。
-	if gap := wifiBandFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
 	// timeline: is the declared security patch newer than the declared build?
-	// 编解码器厂商前缀必须与 SoC 厂商一致（只认明确关键字）。
-	if gap := codecVendorFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
-	// 传感器：FIFO 数不可能超过总数（子集关系）。
-	if gap := sensorFifoCountFinding(parameters); gap != nil {
-		undetermined = append(undetermined, *gap)
-	}
+	// 批 2 已把 graphics / heap / refresh / wifi / codec / sensor 六条搬进
+	// declarationProbes()（顺序照抄原内联），这里不再逐条内联。
 	// 注册表驱动的判据：每条判据一个声明式条目，axis 只负责遍历。
 	// 新增判据往 declarationProbes() 里加一条即可，不存在「插进别人 if 分支」这种错法
 	// ——本批为此踩过六次，而结构守卫只能事后抓，注册表是事前根除。

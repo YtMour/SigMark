@@ -57,6 +57,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import com.sigmark.app.ui.MintClover
+import com.sigmark.app.ui.mintCloverTypography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,12 +101,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Ink = Color(0xFF09151B)
-private val CardColor = Color(0xFF11232B)
-private val PanelRaised = Color(0xFF172D35)
-private val Teal = Color(0xFF7CE7D2)
-private val Muted = Color(0xFFACBEC2)
-private val Stroke = Color(0xFF294149)
+// 调色板全部来自 ui/MintClover.kt（唯一一份令牌）。这里保留旧名字，
+// 是为了让已有的几十处调用点一行都不用改——换肤改的是取值，不是用法。
+private val Ink = MintClover.Stage
+private val CardColor = MintClover.Card
+private val PanelRaised = MintClover.Raised
+private val Teal = MintClover.Primary
+private val Muted = MintClover.Secondary
+private val Stroke = MintClover.Hairline
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -205,10 +209,16 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = 0
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Teal, onPrimary = Ink, background = Ink,
-                surface = CardColor, onSurface = Color.White,
-            )) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Teal, onPrimary = MintClover.CtaInk,
+                    background = Ink, onBackground = MintClover.Text,
+                    surface = CardColor, onSurface = MintClover.Ink,
+                    surfaceVariant = MintClover.Chip, onSurfaceVariant = MintClover.Text,
+                    outline = Stroke,
+                ),
+                typography = mintCloverTypography,
+            ) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val upload by viewModel.upload.collectAsStateWithLifecycle()
                 val saved by viewModel.saved.collectAsStateWithLifecycle()

@@ -151,6 +151,8 @@ export type AccuracyPayload = {
   // 矩阵只说「这台诚实机器掉到 B」，这张表说「是 MODEL_CODENAME_CONFLICT 扣的」——
   // 没有它，一条判据冤枉了几台诚实机器无法统计，只能等用户投诉。
   byCode?:{code:string; caught:number; falseAlarm:number; falseAlarmItems:string[]}[];
+  // 标注覆盖率：分母必须摆在数字旁边，否则 accuracy=1.0 会被读成「全对」。
+  coverage?:{labelled:number; active:number; note:string};
   note:string;
 };
 
@@ -240,6 +242,12 @@ export function AccuracyPanel({payload:injected}:{payload?:AccuracyPayload}={}){
           {cell('诚实·误报',payload.honest?.falseAlarm,true)}
           {cell('没结论',{n:payload.undecided,items:null},false)}
         </dl>}
+      {/* 覆盖率：分母摆出来，避免「只标了 2 份」被读成「全对」。 */}
+      {payload.coverage
+        ? <p className="muted honest-baseline-coverage">
+            已标注 <b>{payload.coverage.labelled}</b> / {payload.coverage.active} 份 —— {payload.coverage.note}
+          </p>
+        : null}
       {/* 逐条判据的误报账：只在有数据时出现。误报不等于判错，但它是「该复核」的信号。 */}
       {(payload.byCode??[]).length>0
         ? <table className="honest-baseline-by-code">

@@ -1,0 +1,402 @@
+package main
+
+// 一份报告怎么读、怎么判：编排在 surviveOf，八条通道各是一个 surviveChannelXxx。
+//
+// ## 为什么每条通道各自成函数
+//
+// surviveOf 原来是 263 行，把「八条通道各自怎么读」和「通道之间怎么抵消、怎么汇总成结论」
+// 揉在一起。改它的两种场景根本不同：**加第 N+1 条通道**改的是一张顺序表，**修某一条
+// 通道的判据**改的是那一条；揉在一起时两者互相挡视线，而漏判恰是本仓库反复出过的那类错。
+// 仓库里已有先例：hardwareFactsLabel 470 行拆成 11 条通道后，编排只剩 25 行。
+//
+// 拆法只做一件事：每条通道从「就地 add(...)」变成「返回一个 surviveChannel」，
+// 读取、判定分支、detail 文案**一个字都没动**——这是行为不变的前提，也是这一轮唯一的
+// 目标（离线重放要与 var/replay-refresh.json 逐字节相同）。这是分区，不是改写：
+// 判据该不该改属于另一轮，且要配重放证据。
+//
+// S 的定义、真相层与状态词表、surviveChannel/surviveReport 的 JSON 形状都在
+// adversary_survivability.go：那是判定与看板共用的契约，改它们会同时动到两边。
+
+import (
+	"strconv"
+	"strings"
+)
+
+// surviveReader 是通道读取的统一视角。命名类型和 hardwareFactsReader 同一个理由：
+// 通道的签名读起来还是「读一个字段」；同时它钉住一件事——RESTRICTED / UNAVAILABLE 的行
+// 在这里就已经是空串，任何一条通道都不可能顺手把被拒绝的行当成值来用。
+type surviveReader func(string) string
+
+// surviveParams 是通道读取的统一入口。键的拼法与 classifyCluster 一致（group + "." + key）：
+// 两处拼法不同会让通道读到空值，而空值看起来和「设备没回答」一模一样。
+func surviveParams(parameters []Parameter) surviveReader {
+	return func(key string) string {
+		for i := range parameters {
+			if parameters[i].Group+"."+parameters[i].Key != key {
+				continue
+			}
+			if parameters[i].Status != "AVAILABLE" || parameters[i].Value == nil {
+				return ""
+			}
+			return strings.TrimSpace(*parameters[i].Value)
+		}
+		return ""
+	}
+}
+
+// socByDeclaredLabel 把「声明写成标签」的情况解析回登记 id。
+// 真机与自定义系统都可能报 Tensor、Snapdragon 8 Gen 2 这类名字而不是 id；
+// 认不出来只能记 no-reference，但「认得出却装认不出」会让 S 被登记表的写法打赢。
+func socByDeclaredLabel(read func(string) string) (string, bool) {
+	for _, key := range []string{"system.socModel", "system.boardPlatform", "cpu.hardware", "system.board"} {
+		value := strings.ToLower(strings.TrimSpace(read(key)))
+		if len(value) < 4 {
+			continue // 太短的串会误命中（如 8、g2）
+		}
+		for id, profile := range socProfiles {
+			label := strings.ToLower(profile.label)
+			if label == "" {
+				continue
+			}
+			if strings.Contains(label, value) || strings.Contains(value, label) {
+				return id, true
+			}
+		}
+	}
+	return "", false
+}
+
+// overlaySocToken 从 overlayEvidence 串里取 `soc:` 段（构建产物通道）。
+func overlaySocToken(value string) string {
+	for _, part := range strings.Split(value, "/") {
+		part = strings.TrimSpace(part)
+		if strings.HasPrefix(part, "soc:") {
+			return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(part, "soc:")))
+		}
+	}
+	return ""
+}
+
+func orNone(value string) string {
+	if value == "" {
+		return "未知"
+	}
+	return value
+}
+
+// surviveDecl 是一条通道除读数之外需要的上下文。八条通道共用一份，因为 declaredSoc
+// 只该被调用一次（它自己会按顺序试四个键）：散成参数表迟早有人在某条通道里再调一次，
+// 于是两条通道可能看见两份不同的声明。
+//
+// parameters 是**已扣掉投影读数**的那一份（见 surviveOf 第一行）：attestation / provenance /
+// selinux 三条通道要的是原始参数行，它们自己决定怎么读。
+type surviveDecl struct {
+	declaredID string
+	profile    socProfile
+	known      bool
+	coreSet    string // report.CoreSet 的文案，通道一要在 detail 里指名它
+	parameters []Parameter
+}
+
+// surviveOf 计算一份报告的通道明细与 S。纯函数，测试直接喂参数。
+//
+// 第一行先扣掉「文件不是它声称的那个」的读数，再算八条通道。不这么做的后果很具体：
+// 一台装了 libc 投影的机器，/proc/cpuinfo 报的核集与声明的 SoC 完全自洽，于是
+// hardware.coreSet 记 agree —— S 被一条根本不是内核给出的读数抬上去。分数变高、
+// 证据变假，是这张表最不该出现的一件事。
+//
+// 本体只剩「按顺序跑各通道 + 汇总」。顺序就是优先级：读者从上往下读，红方的攻坚清单
+// 也按这个顺序排。八条通道都是纯读数、不改共享状态，所以可以先全部算完再按同一顺序
+// 结算——这正是把「读」和「记分」分开的直接好处。
+func surviveOf(parameters []Parameter, model string) surviveReport {
+	parameters, _ = suppressProjectedKernelChannels(parameters)
+	read := surviveParams(parameters)
+	declaredID, profile, known := declaredSoc(read)
+	report := surviveReport{
+		Model:       strings.TrimSpace(model),
+		Device:      strings.ToLower(read("system.device")),
+		SocDeclared: declaredID,
+		CoreSet:     coreSetText(coreParts(read("cpu.cpuParts"))),
+		Gaps:        []string{},
+	}
+	if report.Device == "" {
+		report.Device = strings.ToLower(read("system.boardPlatform"))
+	}
+	decl := surviveDecl{declaredID: declaredID, profile: profile, known: known,
+		coreSet: report.CoreSet, parameters: parameters}
+
+	for _, channel := range []surviveChannel{
+		surviveChannelCoreSet(read, decl),
+		surviveChannelCapacity(read, decl),
+		surviveChannelCmaTotal(read, decl),
+		surviveChannelGPUFamily(read, decl),
+		surviveChannelOverlaySoc(read, decl),
+		surviveChannelAttestation(decl),
+		surviveChannelKernelProvenance(decl),
+		surviveChannelSelinuxPolicy(decl),
+	} {
+		report.addChannel(channel)
+	}
+
+	if report.Evaluated == 0 {
+		report.Status, report.Reason = surviveVerdictInsufficient, "没有可判定的通道"
+		return report
+	}
+	value := float64(report.Agree) / float64(report.Evaluated)
+	report.Survivability = &value
+	if report.Conflicts > 0 {
+		report.Status = surviveVerdictDisguised
+		return report
+	}
+	report.Status = surviveVerdictConsistent
+	return report
+}
+
+// addChannel 记一条通道，并按状态结算它进不进分母、算不算缺口。
+//
+// 它是唯一把「通道状态」翻译成「计数器」的地方。分散进八条通道里的后果是：迟早有一条
+// 忘了进缺口清单，而 S 会被它悄悄抬高——「一条通道是否参与判定」会因它在哪个函数里而异。
+func (report *surviveReport) addChannel(channel surviveChannel) {
+	report.Channels = append(report.Channels, channel)
+	switch channel.State {
+	case surviveAgree:
+		report.Agree++
+		report.Evaluated++
+	case surviveConflict:
+		report.Conflicts++
+		report.Evaluated++
+	case surviveMissing, surviveUnread:
+		// 按本页口径，「单列为缺口」包含两种：我们没做（missing），和这次没数据（unread）。
+		// 两都不进分母，但必须让人看见 —— 否则 S=1 会读成「六条通道全验过」，
+		// 而实际有一条根本没参与判定。
+		report.Gaps = append(report.Gaps, channel.Key)
+	}
+}
+
+// 通道一：核集（内核启动时从 CPU 寄存器读出，用户空间改不到）。
+func surviveChannelCoreSet(read surviveReader, decl surviveDecl) surviveChannel {
+	parts := coreParts(read("cpu.cpuParts"))
+	switch {
+	case len(parts) == 0:
+		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveUnread, "cpu.cpuParts 没读到"}
+	case !decl.known:
+		// 声明未登记时不该直接躺平：如果实测核集正面命中另一颗已登记芯片，
+		// 那就是「声明不是它」的硬矛盾，而不是「我们没参照」。
+		// 保留这层判断意味着红方不能靠「声明一颗表外芯片」把核集通道关掉。
+		if id, ok := foreignCores("", parts); ok {
+			return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
+				"实测核集 " + decl.coreSet + " 正面命中登记芯片 " + id + "，而声明 " + decl.declaredID + " 不是它"}
+		}
+		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveNoReference,
+			"声明的 SoC 未登记，实测核集也没命中任何登记芯片"}
+	case sameCoreSet(decl.profile.cores, parts):
+		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveAgree,
+			"核集与声明 SoC 的登记值一致：" + decl.coreSet}
+	default:
+		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
+			"实测 " + decl.coreSet + "，声明 " + decl.declaredID + " 登记的是 " + coreSetText(decl.profile.cores)}
+	}
+}
+
+// 通道二：cpu_capacity 阶梯（内核按实际核心类型写入）。
+func surviveChannelCapacity(read surviveReader, decl surviveDecl) surviveChannel {
+	capacity := read("cpu.cpuCapacity")
+	switch {
+	case capacity == "":
+		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveUnread, "cpu.cpuCapacity 没读到"}
+	case !decl.known || decl.profile.capacities == "":
+		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveNoReference,
+			"声明的 SoC 没有登记 capacities"}
+	case capacity == decl.profile.capacities:
+		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveAgree, capacity}
+	default:
+		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveConflict,
+			"实测 " + capacity + "，登记值 " + decl.profile.capacities}
+	}
+}
+
+// 通道三：CmaTotal（内核启动时预留的连续内存池，设备树值）。
+func surviveChannelCmaTotal(read surviveReader, decl surviveDecl) surviveChannel {
+	cmaRaw := read("memory.cmaTotal")
+	cma, cmaOK := cmaValue(cmaRaw)
+	switch {
+	case cmaRaw == "":
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "memory.cmaTotal 没读到"}
+	case !decl.known && foreignProfile("", cmaText(cma), func(p socProfile) string { return cmaText(p.cmaMiB) }):
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
+			"实测 " + cmaText(cma) + " 命中另一颗登记芯片的预留池，声明 " + decl.declaredID + " 不是它"}
+	case !decl.known || decl.profile.cmaMiB == 0:
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveNoReference,
+			"声明的 SoC 没有登记 CmaTotal"}
+	case !cmaOK:
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "CmaTotal 解析失败：" + cmaRaw}
+	case cma == decl.profile.cmaMiB:
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveAgree, cmaText(cma)}
+	default:
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
+			"实测 " + cmaText(cma) + "，登记值 " + cmaText(decl.profile.cmaMiB)}
+	}
+}
+
+// 通道四：GPU 驱动串（vendor blob，红方可以换，但换了就是另一家的驱动）。
+func surviveChannelGPUFamily(read surviveReader, decl surviveDecl) surviveChannel {
+	renderer := read("runtime.glesRenderer")
+	gpu := gpuFamilyOf(renderer)
+	switch {
+	case renderer == "":
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveUnread, "runtime.glesRenderer 没读到"}
+	case !decl.known && foreignProfile("", gpu, func(p socProfile) string {
+		if len(p.gpus) == 0 {
+			return ""
+		}
+		return p.gpus[0]
+	}):
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveConflict,
+			"实测 GPU 家族 " + gpu + " 命中另一颗登记芯片，声明 " + decl.declaredID + " 不是它"}
+	case !decl.known || len(decl.profile.gpus) == 0:
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveNoReference,
+			"声明的 SoC 没有登记 GPU 家族"}
+	case oneOf(gpu, decl.profile.gpus...):
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveAgree, gpu}
+	default:
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveConflict,
+			"实测 " + gpu + "，声明 SoC 登记的是 " + strings.Join(decl.profile.gpus, "/")}
+	}
+}
+
+// 通道五：overlay 代号（构建产物）。改机层改属性不会重建构建期生成的 overlay 文件，
+// 所以这条通道抓到的就是「属性与镜像不是一个来源」。
+func surviveChannelOverlaySoc(read surviveReader, decl surviveDecl) surviveChannel {
+	overlay := read("environment.overlayEvidence")
+	overlaySoc := overlaySocToken(overlay)
+	switch {
+	case overlay == "":
+		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+			"environment.overlayEvidence 没读到"}
+	case overlaySoc == "":
+		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+			"overlay 串里没有 soc: 段"}
+	case decl.declaredID == "":
+		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveNoReference,
+			"没有可对照的声明 SoC"}
+	case strings.Contains(overlaySoc, decl.declaredID) || strings.Contains(decl.declaredID, overlaySoc):
+		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveAgree, overlaySoc}
+	default:
+		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveConflict,
+			"overlay 说 " + overlaySoc + "，声明说 " + decl.declaredID}
+	}
+}
+
+// 通道六：TEE 证明。判定不在这里重写，直接取 score.go 的 attestationEvidence ——
+// 这条通道曾经写成「尚未实现」，而实际上链校验早就有了（VerifyAttestationChain）。
+// 「代码没写」和「这份采集没带链」是两件事：前者是缺口，后者只是未读。
+// 写成 missing 会让这个本来就该能触发、也确实能触发的判定永远不参与 S —— 那是
+// 「一条不会响的警报，和一个没装的警报长得一样」。
+//
+// 四种状态各自落到哪里（这是红方最硬的一关，所以不能含糊）：
+//
+//	Verified → agree：链条验过、信任根是 Google 硬件、challenge 对得上；
+//	Rejected → conflict：验过，但链条是错的（谁改的不用知道）；
+//	Unbound  → conflict：链条自洽，但不属于这一次采集 —— 搬别人的证据；
+//	Absent   → unread：这次没带链，记未读并进缺口清单，不冒充「验过」。
+func surviveChannelAttestation(decl surviveDecl) surviveChannel {
+	attestation := attestationEvidence(decl.parameters)
+	switch attestation.State {
+	case AttestationStateVerified:
+		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveAgree,
+			"链条已验签：" + attestation.RootKind + "；安全级别 " + attestation.SecurityLevel}
+	case AttestationStateRejected:
+		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
+			"链校验失败：" + attestation.Reason}
+	case AttestationStateUnbound:
+		// 不记 conflict：没有证据说硬件与声明矛盾，只是这条证据绑不到本次采集。
+		// 把它算成冲突会让每一台「链是真的但没挑战值」的机器被误判成伪装失败。
+		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveNoReference,
+			"链条验过但绑不上本次采集（无挑战值或挑战值不合法）：" + attestation.Reason}
+	default:
+		// 声明接在下面，是因为它同样是「设备自述」，两者要一起读才不会被自述骗。
+		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveUnread,
+			"这次采集没带证明链；设备自述信任根=" + orNone(attestation.Claimed) +
+				"，自述 boot state=" + orNone(attestation.ClaimedBootState)}
+	}
+}
+
+// 通道七：内核伪文件的身份。
+//
+// 它和上面三条内核通道不是一回事：那三条问「值对不对」，这条问「值是不是内核给的」。
+// 分开列的理由是它们会分裂——一台装了投影的机器，内容可以完全自洽（三条都 agree），
+// 而身份一条都对不上。只有单列一条，读者才能看见「一致」这个词在这里指的是什么。
+//
+// 四种状态互不替代：
+//
+//	没带      → missing：字段集 32 之前没有这一项，那些报告确实没做这项核对
+//	带了坏    → unread ：解析不了，绝不当成通过
+//	带了不一致 → conflict
+//	带了一致   → agree
+func surviveChannelKernelProvenance(decl surviveDecl) surviveChannel {
+	provenance := kernelProvenanceOf(decl.parameters)
+	switch {
+	case !provenance.Present:
+		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveMissing,
+			"字段集 32 之前没有这一项，这次采集没做这项核对"}
+	case !provenance.Parsed:
+		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveUnread,
+			"带了这一项但解析不了（形状不合法或没有可用探针）"}
+	case len(provenance.projected()) > 0:
+		bad := provenance.projected()
+		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveConflict,
+			"内核伪文件的身份与它声称的不一致：" + bad[0].Path + "（" + bad[0].Basis() + "），" +
+				"这条读数不是内核给出的"}
+	default:
+		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveAgree,
+			"探针的 dev/ino/size/blocks 与路径侧一致，读数确实来自内核"}
+	}
+}
+
+// 通道八：SELinux 策略里的厂商指纹。
+//
+// 它和上面那条「内核伪文件身份」是一对，但问的不是同一件事：
+// 内核身份问「读数是不是内核给的」，这条问「这个镜像属于哪个厂商」。
+// 分开列的理由是它们会分裂——一台装了 libc 投影的机器可以让内核身份全红，
+// 而策略文件动不了（改了 init 起不来）；反过来，一个刷了别家 vendor 分区的机器
+// 内核身份可能全绿，策略指纹却是别家的。
+//
+// 四态与那份设计文档 §5.3 一致，沉默绝不等于通过。
+func surviveChannelSelinuxPolicy(decl surviveDecl) surviveChannel {
+	sel := selinuxVendorEvidenceOf(decl.parameters)
+	switch {
+	case !sel.Present:
+		return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveMissing,
+			"字段集 33 之前没有这一项，这次采集没做这项核对"}
+	case !sel.Parsed:
+		return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveUnread,
+			"带了这一项但解析不了（或一个文件都没读到）"}
+	default:
+		socID, family := declaredFamily(decl.parameters)
+		switch {
+		case family == "":
+			return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveNoReference,
+				"声明的 SoC 未登记（" + orNone(socID) + "），没有家族可对"}
+		case len(sel.confirmedFamily(family)) > 0:
+			// 确认本家族：阈值 1，它不指控任何人。
+			return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveAgree,
+				"策略里命中本家族 token：" + strings.Join(sel.confirmedFamily(family), "/")}
+		default:
+			// 指控外家族：阈值 5，单个 token 的巧合不能定罪。
+			foreign := sel.foreignFamilies(family)
+			if len(foreign) > 0 {
+				name := sortedFamilyNames(foreign)[0]
+				return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveConflict,
+					"策略里命中 " + name + " 家族的 token（" + strings.Join(foreign[name], "/") +
+						"），与声明的 " + family + " 家族不符"}
+			}
+			reason := "读了 " + strconv.Itoa(sel.Files) + " 个文件、" + strconv.Itoa(sel.Bytes) +
+				" 字节，但没有命中任何厂商词"
+			if sel.anyTokenPresent() {
+				reason = "读了 " + strconv.Itoa(sel.Files) + " 个文件、" + strconv.Itoa(sel.Bytes) +
+					" 字节，出现了厂商词但次数低于指认下限（" + strconv.Itoa(selinuxVendorAttributionFloor) + "）"
+			}
+			return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveNoReference, reason}
+		}
+	}
+}

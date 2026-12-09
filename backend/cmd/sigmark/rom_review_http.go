@@ -95,6 +95,71 @@ func previousSubmission(ctx context.Context, db reviewDB, assetID, reportID stri
 	return &facts, nil
 }
 
+// reviewDriftSignal 把「资产漂移读到了没有」翻译成 signals。
+//
+// ## 它修的是什么
+//
+// 旧代码是 `if drift, err := loadAssetDrift(...); err == nil { 写三个字段 }`。
+// 失败时**什么都不写**，而那三个字段都是 omitempty —— 于是响应里既没有 driftVerdict
+// 也没有任何痕迹，与「这台机器一直一致」的形状逐字节相同。这两句话对复核方的作用相反：
+// 一句是结论，一句是「我们不知道」。
+//
+// ## 为什么不是只加一个 bool
+//
+// 布尔表达不了第三态：「这份报告没关联资产」既不是「读到了」也不是「读失败」。
+// 所以状态用枚举（DriftStatus），布尔（DriftUnavailable）是它的派生视图，
+// 两处由这一个函数同时写出，不会各自漂移。
+func reviewDriftSignal(drift assetDriftReport, err error) romReviewSignals {
+	if err != nil {
+		return romReviewSignals{
+			DriftStatus:      reviewContextUnavailable,
+			DriftUnavailable: true,
+			// 把「未知」也写进 driftText：只读这一条文字的界面（以及复制走的那段）
+			// 同样看得见，不必先理解 DriftStatus 的取值。
+			DriftText: reviewDriftUnavailableCaveat,
+			DriftNote: reviewDriftUnavailableCaveat,
+		}
+	}
+	return romReviewSignals{
+		DriftStatus:  reviewContextReported,
+		DriftVerdict: drift.Verdict,
+		DriftText:    drift.VerdictText,
+		DeclaredSocs: drift.DeclaredSocs,
+	}
+}
+
+// reviewPreviousSignal 把「上一版」的读取结果翻译成 (字段, 状态)。
+//
+// previous == nil && err == nil 是**真的没有**（该资产的第一份），
+// err != nil 是**不知道**。旧写法把两者都落成「字段缺席」，于是 nextSteps 里那句
+// 「这份没有 previousSubmission（该资产的第一份…）」在查询失败时也会出现——
+// 那是一次把故障说成事实的断言。
+func reviewPreviousSignal(previous *reviewFacts, target reviewFacts, err error) (*romReviewPrevious, string) {
+	switch {
+	case err != nil:
+		return nil, reviewContextUnavailable
+	case previous == nil:
+		return nil, reviewContextAbsent
+	default:
+		return reviewPreviousOf(*previous, target), reviewContextReported
+	}
+}
+
+// applyReviewAssetContext 读资产上下文并落进 review。
+//
+// 单独成函数是为了让两个失败分支与它们的 caveat 在同一处可见：
+// 分散在 handler 里时，最容易发生的就是「补了状态字段、忘了补那句话」。
+func applyReviewAssetContext(ctx context.Context, db reviewDB, review *romReview, target reviewFacts) {
+	if target.AssetID == "" {
+		return
+	}
+	drift, driftErr := loadAssetDrift(ctx, db, target.AssetID)
+	review.Signals = reviewDriftSignal(drift, driftErr)
+	previous, previousErr := previousSubmission(ctx, db, target.AssetID, target.ReportID, target.CapturedAt)
+	review.Previous, review.PreviousStatus = reviewPreviousSignal(previous, target, previousErr)
+	review.PreviousUnavailable = review.PreviousStatus == reviewContextUnavailable
+}
+
 func ptrText(value *string) string {
 	if value == nil {
 		return ""
@@ -166,25 +231,26 @@ func (s server) reportROMReview(w http.ResponseWriter, r *http.Request) {
 	if assetID != nil {
 		target.AssetID = *assetID
 	}
+	send(w, 200, libraryReview(ctx, s.db, target, library, requested))
+}
+
+// libraryReview 组装「已入库报告」的完整 review —— 判定 + 资产上下文 + 派生文本。
+//
+// 抽成函数只为一件事：让「两次资产查询都失败」的路径能被一个真 reviewDB 直接驱动。
+// 留在 handler 里的话，这条路径只有连上 Postgres 才走得到，而它正是要修的那条。
+func libraryReview(ctx context.Context, db reviewDB, target reviewFacts, library []reviewFacts, requested string) romReview {
 	review := buildROMReview(target, library, requested)
 	review.Target.Source = "library"
-	review.Target.ReportID = id
+	review.Target.ReportID = target.ReportID
 	review.Target.AssetID = target.AssetID
 
 	// 资产上下文与漂移接口保持同一份话：同一个问题不该有两个答案。
-	if target.AssetID != "" {
-		if drift, driftErr := loadAssetDrift(ctx, s.db, target.AssetID); driftErr == nil {
-			review.Signals.DriftVerdict = drift.Verdict
-			review.Signals.DriftText = drift.VerdictText
-			review.Signals.DeclaredSocs = drift.DeclaredSocs
-		}
-		if previous, prevErr := previousSubmission(ctx, s.db, target.AssetID, id, target.CapturedAt); prevErr == nil && previous != nil {
-			review.Previous = reviewPreviousOf(*previous, target)
-		}
-	}
+	// 读失败时不再「少写几个字段」了事——状态与 caveat 一起落（见 reviewDriftSignal）。
+	applyReviewAssetContext(ctx, db, &review, target)
+	review.Caveats = append(review.Caveats, reviewContextCaveats(review)...)
 	review.NextSteps = reviewNextSteps(review)
 	review.Summary = reviewSummary(review)
-	send(w, 200, review)
+	return review
 }
 
 // postROMReview 是 POST /api/admin/rom-review?baseline=...

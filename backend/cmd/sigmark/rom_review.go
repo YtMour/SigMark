@@ -166,10 +166,39 @@ type romReviewPrevious struct {
 	Note         string            `json:"note"`
 }
 
+// 资产上下文的三种读取结果。**必须是三态，不能靠字段缺省。**
+//
+// 漂移（drift）与上一版（previousSubmission）都是「另一张表里的东西」：读失败时旧代码
+// 只是不写字段，而那些字段是 omitempty —— 于是 wire 上「没有漂移」与「没读到」逐字节相同。
+// 这两件事对读者的指令相反：前者是结论（这台机器一直一致），后者是「不知道」。
+//
+// 第三态 absent 也要单列：「这份报告没关联资产」是一个**事实**（本来就没有可看的时间线），
+// 与「有关联但读失败」不同，也不该长得像它。
+const (
+	reviewContextReported    = "reported"    // 读到了：driftVerdict / previousSubmission 是真实结论
+	reviewContextAbsent      = "absent"      // 本来就没有（未关联资产 / 该资产没有更早的提交）
+	reviewContextUnavailable = "unavailable" // 读了但失败：这一项**未知**
+)
+
+// 两句「未知」必须写进 caveats（响应里最容易被读的那一段），
+// 而不是只写一行日志——2026-12 的错误吞噬审计已经吃过一次「注释写着必须写进响应」的亏。
+const (
+	reviewDriftUnavailableCaveat = "资产漂移这次没能读到：这台机器「历次采集说法是否一致」的答案是**未知**，不是「一致」。修好库连接后重跑本接口再看这一项。"
+	reviewPrevUnavailableCaveat  = "上一版比对这次没能读到：「这一版改了什么」是**未知**，不是「没有上一版」。别把它读成「没改」。"
+)
+
 type romReviewSignals struct {
 	DriftVerdict string   `json:"driftVerdict,omitempty"`
 	DriftText    string   `json:"driftText,omitempty"`
 	DeclaredSocs []string `json:"declaredSocs,omitempty"`
+	// DriftStatus 是上面三个字段的**读取状态**（reported / absent / unavailable）。
+	// 不带 omitempty：这个字段必须恒在，否则「读失败」又会退化成缺字段。
+	DriftStatus string `json:"driftStatus"`
+	// DriftUnavailable 是 DriftStatus=="unavailable" 的布尔写法，供只做真值判断的调用方使用。
+	// 它不是第二个事实来源：两者由 reviewDriftSignal 一处推导，测试钉住它们永远一致。
+	DriftUnavailable bool `json:"driftUnavailable"`
+	// DriftNote 在不可用时给出那句话，让只读 driftText/driftNote 的界面也看得见「未知」。
+	DriftNote string `json:"driftNote,omitempty"`
 }
 
 type romReview struct {
@@ -181,10 +210,15 @@ type romReview struct {
 	Baseline    romReviewBaseline  `json:"baseline"`
 	Checks      []reviewCheck      `json:"checks"`
 	Previous    *romReviewPrevious `json:"previousSubmission,omitempty"`
-	Signals     romReviewSignals   `json:"signals"`
-	NextSteps   []string           `json:"nextSteps"`
-	Caveats     []string           `json:"caveats"`
-	Summary     string             `json:"summary"`
+	// PreviousStatus：reported（有上一版）/ absent（真的没有）/ unavailable（读失败）。
+	// 与 Signals.DriftStatus 同一个理由：previousSubmission 带 omitempty，
+	// 没有它时「没有上一版」与「没读到」在 wire 上完全一样。
+	PreviousStatus      string           `json:"previousStatus"`
+	PreviousUnavailable bool             `json:"previousUnavailable"`
+	Signals             romReviewSignals `json:"signals"`
+	NextSteps           []string         `json:"nextSteps"`
+	Caveats             []string         `json:"caveats"`
+	Summary             string           `json:"summary"`
 }
 
 // buildROMReview 是纯函数：给定目标与真机基线库，产出可被智能体直接引用的结论。
@@ -215,6 +249,17 @@ func buildROMReview(target reviewFacts, library []reviewFacts, requested string)
 			Authenticity: target.Authenticity,
 		},
 		Baseline: baselineBlock,
+	}
+	// 资产上下文（漂移 / 上一版）只能由调用方补：这里不碰库。
+	// 默认值是**不会撒谎**的那一侧：有资产可看时先写「未知」，由读完库的调用方改成真实结论；
+	// 没有资产时写 absent——那是事实（这份报告本来就没有时间线），不是「未知」。
+	out.Signals.DriftStatus = reviewContextAbsent
+	out.PreviousStatus = reviewContextAbsent
+	if target.AssetID != "" {
+		out.Signals.DriftStatus = reviewContextUnavailable
+		out.Signals.DriftUnavailable = true
+		out.PreviousStatus = reviewContextUnavailable
+		out.PreviousUnavailable = true
 	}
 	checks, high, changedROM := compareReviewChannels(target, baseline, library, segment)
 	out.Checks = checks
@@ -322,6 +367,10 @@ func reviewNextSteps(review romReview) []string {
 	}
 	if review.Previous != nil {
 		steps = append(steps, "对照 previousSubmission：确认这一版改动命中了你打算改的通道，而不是顺手改了别的。")
+	} else if review.PreviousStatus == reviewContextUnavailable {
+		// 「没读到」不能翻译成「没有上一版」：后者会让人以为改动效果无从归因，
+		// 前者只是这一次查询失败——重跑本接口就有了。
+		steps = append(steps, "上一版比对这次读失败：「这一版改了什么」现在**未知**。先修库连接重跑，别按「没有上一版」处理。")
 	} else {
 		steps = append(steps, "这份没有 previousSubmission（该资产的第一份，或本次是未入库提交）：改动效果要改前/改后各一份才能归因。")
 	}
@@ -367,8 +416,27 @@ func reviewSummary(review romReview) string {
 	if review.Previous != nil {
 		fmt.Fprintf(&b, "与上一版相比：改了 %d 个通道（%s），相同 %d 个\n",
 			len(review.Previous.Changed), joinOr(changeChannels(review.Previous.Changed), "无"), review.Previous.SameCount)
+	} else if review.PreviousStatus == reviewContextUnavailable {
+		// summary 是会被复制进复核记录的那段文字。读失败时它必须先改口，
+		// 否则「与上一版相比」这一行的**缺席**会被读成「没有改动」。
+		b.WriteString("与上一版相比：这次没能读到（**未知**，不是「没改」）\n")
 	}
 	return b.String()
+}
+
+// reviewContextCaveats 把「这几段这次没读到」写成必须被读到的句子。
+//
+// 只对 unavailable 出声：absent 是一个事实（本来就没有），reported 是正常路径，
+// 两者都不该往 caveats 里塞一句话稀释真正的警告。
+func reviewContextCaveats(review romReview) []string {
+	out := make([]string, 0, 2)
+	if review.Signals.DriftStatus == reviewContextUnavailable {
+		out = append(out, reviewDriftUnavailableCaveat)
+	}
+	if review.PreviousStatus == reviewContextUnavailable {
+		out = append(out, reviewPrevUnavailableCaveat)
+	}
+	return out
 }
 
 func changeChannels(changes []romReviewChange) []string {

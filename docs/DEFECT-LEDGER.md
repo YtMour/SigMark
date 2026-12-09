@@ -1255,3 +1255,18 @@ security **35 PASS**、web **238 pass**、`tsc` 干净、`readyz` ready（fieldS
 **每一次都要求重放 SHA256 与 `D0F3B3BF…E458` 逐字节相同**，而拆掉的路径里有一半
 （`romcheck` / `cluster` / `valid` / `evidence-log-verify` / `core_family` / `identity_summary`）
 **根本不在重放覆盖内**——那些都另外做了 A/B，并在回话里写清「用什么证明的」。
+### 5. 收尾（第 6 轮）：超标文件归零
+
+`god_module_scan.py` 报 **0 个执行型超标文件**，另有 6 个数据型文件按设计不计分
+（`declaration_registry_batch4` 这类「一个函数就是一张登记表」——扫描器用 `Code:` 字面量
+密度 ≥8 条来识别，因为拆它只会把同一张表摊散，而**顺序就是语义**）。
+
+累计拆掉 **22 个大文件**，从 `score.go` 3667 行到 `score-panel.tsx` 158 行。
+其中**一半以上不在离线重放覆盖范围内**（`romcheck` / `cluster` / `valid` / `evidence-log-verify` /
+`core_family` / `identity_summary` / `surviveAggregate` / `behaviorAxis` 的顺序），
+那些都另外做了 A/B，并且都写清了「用什么证明的」。
+
+**一处必须记住的区分**：重放证明的是「判定产物没变」；A/B 证明的是「这个函数没变」。
+`axis_behavior` 那次就遇到了这个问题——重放写盘前会 `sort.Strings`，
+所以它只能证明「扣分集合与分值没变」，证不了**顺序**。所以那次另外探了排序之前的
+`scoreAssembleAxes` 状态，导出 75 份报告的原序，哈希相同才算过。

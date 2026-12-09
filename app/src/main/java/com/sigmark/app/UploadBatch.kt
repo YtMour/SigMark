@@ -26,6 +26,30 @@ internal data class UploadBatchProgress(
 }
 
 /**
+ * 记一次批量上传结果，返回**新**进度：纯函数，无 Android 依赖，也不改入参。
+ *
+ * 抽出来的理由：上一版（1.33.0）在 `submitAll()` 里直接改四个局部计数器再拼一份
+ * `UploadBatchProgress`，账算得对不对只有真机跑一遍才知道。真机证据是「当时那一次」的，
+ * 不是「每次提交」的；把「一份成功/失败该怎么记」收进这个函数，单测才能每次提交都跑。
+ *
+ * 语义：
+ * - `done` 永远 +1（成功和失败都算处理过一份）；
+ * - `ok` → `succeeded` +1；否则 `failed` +1 且把 `id` 收进 `failedIds`；
+ * - 其它字段（total/current/running/finished）原样保留——调用方还在用 `current` 标「上传中…」，
+ *   `running/finished` 由批次边界单独翻转，记账不该顺手动它们。
+ * - `failedIds` 是 Set：同一份连续失败两次，计数是 2，但 id 只出现一次。
+ */
+internal fun recordBatchOutcome(
+    progress: UploadBatchProgress,
+    id: String,
+    ok: Boolean,
+): UploadBatchProgress = if (ok) {
+    progress.copy(done = progress.done + 1, succeeded = progress.succeeded + 1)
+} else {
+    progress.copy(done = progress.done + 1, failed = progress.failed + 1, failedIds = progress.failedIds + id)
+}
+
+/**
  * 批量上传的进度文案。
  *
  * **1-based**：done=0 时要说「上传中 1/12」，而不是「上传中 0/12」——

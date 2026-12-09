@@ -29,6 +29,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -100,17 +101,30 @@ func submitDecode(w http.ResponseWriter, r *http.Request) (Report, bool) {
 		return report, false
 	}
 	if !report.valid() {
-		// 摘要一行 + **第一个不合法的字段名**。只打字段名（group.key）与状态，不打值：
-		// 值可能含用户数据，而定位问题根本不需要它。
+		// 值级降级：只救「客户端确实读到了一个值，只是那个写法服务端现在不认了」这一种
+		// 情况（口径见 protocol_downgrade.go 顶部）。它返回 true 时，下面的日志与 400
+		// 一个字都不变——那条路径的契约是「其它一律保持原来的拒收」。
 		//
-		// 为什么加这一个名字：没有它的时候，一条 `invalid_report` 只给出计数，
-		// 排查只能靠猜字段集、猜锚点、猜 key 冲突，猜了十几轮都不是原因——
-		// 加一个新字段后上传被拒，第一件事永远是「是哪一条不合法」。
-		log.Printf("submit report rejected: schema=%d fieldSet=%d params=%d metrics=%d firstInvalid=%s",
-			report.SchemaVersion, report.FieldSetVersion, len(report.Parameters), len(report.Metrics),
-			firstInvalidParameter(report))
-		fail(w, 400, "invalid_report")
-		return report, false
+		// 为什么这一段放在 valid() 的分支里、而不是放在它之前：只有「整份不合法」才需要
+		// 决定要不要救；合法报告不进这个分支，连一次多余的切片复制都不做。
+		repaired, downgraded, shouldReject := downgradeReportValues(report)
+		if shouldReject || len(downgraded) == 0 {
+			// 摘要一行 + **第一个不合法的字段名**。只打字段名（group.key）与状态，不打值：
+			// 值可能含用户数据，而定位问题根本不需要它。
+			//
+			// 为什么加这一个名字：没有它的时候，一条 `invalid_report` 只给出计数，
+			// 排查只能靠猜字段集、猜锚点、猜 key 冲突，猜了十几轮都不是原因——
+			// 加一个新字段后上传被拒，第一件事永远是「是哪一条不合法」。
+			log.Printf("submit report rejected: schema=%d fieldSet=%d params=%d metrics=%d firstInvalid=%s",
+				report.SchemaVersion, report.FieldSetVersion, len(report.Parameters), len(report.Metrics),
+				firstInvalidParameter(report))
+			fail(w, 400, "invalid_report")
+			return report, false
+		}
+		// 只打键名，不打值：这次降级的理由就是「这个值我们不收」，而值里可能含用户数据。
+		// 响应体一个字段都不加：前端契约不动，降级的痕迹只留在日志和落库的那一行里。
+		log.Printf("submit report accepted with downgraded fields: %s", strings.Join(downgraded, ", "))
+		report = repaired
 	}
 	return report, true
 }

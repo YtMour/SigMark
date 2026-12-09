@@ -1329,3 +1329,44 @@ OnePlus NE2213。两个伪装层自己也没对齐，于是本系统的多条独
    服务端在此之前 30 分钟内**没有任何 submit 请求**。App 的「整体获取」只采集，不上传。
 2. **adb 点击需要取 clickable 节点的 bounds**，不是文字节点的 bounds —— 我按文字位置点了两次都没反应，
    `uiautomator dump` 里 `clickable="true"` 的节点才是可点区域（差 60-90 px）。
+---
+
+## 还债：DB 分支终于有运行期证据（2026-12-10）
+
+### 之前的错误结论
+
+我在重构报告里写过「`cluster_store` / `rom_review` 的 DB 分支没有运行期证据——本机无 Postgres」。
+**那是错的**：`docker compose` 里就有 `db`（postgres:17-alpine），只是它**没有把 5432 暴露到宿主机**，
+所以宿主机上 `go test` 连不上，看起来像「没有库」。
+
+正确做法：**在 compose 网络里跑 Go 测试**，DSN 指向服务名 `db`。
+
+### 结果
+
+```
+=== 全量（隔离库 sigmark_test，真实 schema）===
+PASS 1065   FAIL 0   SKIP 11
+```
+
+之前跳过的 DB 测试现在真的在跑并通过，包括：
+`TestAttestationChallengeDatabaseLifecycle`、`TestBaselineAccuracyReadsRealSchema`、
+`TestStaleClusterReportsAgainstPostgres`、`TestAccuracyUnknownGroundTruthIsUndecided`、
+`TestBaselineFalsePositiveIsCounted`、`TestJudgmentPathNeverReadsGroundTruth`（换成真库仍成立）。
+
+剩下 11 条 SKIP 全部是**容器环境限制**，与 DB 无关：容器里没有 `python`（扫描器守卫）、
+没有 `docker` CLI（镜像年龄守卫）、以及需要外部语料/环境变量的几条。
+
+### 三处必须记住的坑（都实际踩了）
+
+1. **绝不能用生产库跑测试**：这些测试会 `insert into reports / device_assets / baseline_devices`。
+   脚本先建 `sigmark_test`，用 `pg_dump --schema-only` 灌真实结构，测试只碰它。
+2. **PSQL DSN 里的大括号不能省**：`"$Database?sslmode=disable"` 会被 PowerShell 解析成变量
+   `$Database?sslmode`（`?` 在变量名里合法），DSN 变成 `.../=disable`，
+   连接时报 `database "=disable" does not exist`。必须写 `${Database}` + 拼接。
+3. **这些测试不是幂等的**：它们往库里插 fixture，第二次跑会撞上「空库才对」的断言。
+   所以脚本支持 `-Reset` 重建测试库。
+
+### 交付物
+
+`backend/scripts/run_db_tests.ps1`：一条命令建隔离库、灌 schema、在 compose 网络里跑测试、核对 ok/FAIL。
+用法：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_db_tests.ps1 [-Reset] [-Pattern ...]`。

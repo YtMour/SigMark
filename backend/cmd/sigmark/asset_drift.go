@@ -37,6 +37,15 @@ import (
 const (
 	driftVersion = "asset-drift/1"
 
+	// driftScanLimit 是单份资产一次最多参与比较的采集数。
+	//
+	// 资产报告数是个位到几十的量级（线上最大 41 份），200 留了一个数量级余量——但它
+	// **不是**「无限」。查询按 received_at DESC 取，所以撞上限时被砍掉的是**最早**的那些；
+	// 而「这台机器昨天是另一套核集」恰恰只可能藏在最早的那几份里。也就是说：截断的方向
+	// 正好对着「稳定的假象」。所以撞上它时必须说出来（Truncated + Note + VerdictText），
+	// 而不是安静地少给数据。
+	driftScanLimit = 200
+
 	driftStable      = "stable"       // 核集一致，声明也一致
 	driftChanged     = "changed"      // 核集真的变了（同一资产内出现多套核集）
 	driftSocConflict = "soc-conflict" // 核集一致，但声明过多个不同 SoC
@@ -77,6 +86,14 @@ type assetDriftReport struct {
 	DeclaredSocs []string          `json:"declaredSocs"`
 	SocMissing   int               `json:"socMissing"`
 	Note         string            `json:"note"`
+	// ScanLimit 是「一次最多读多少份」，Truncated 是「这次真的撞上了」。
+	//
+	// 两个都必须出现在响应里。没有它们，一份 200 份窗口的结论会被读成这份资产的
+	// 全部历史：verdictText 里「全部 N 次可比较采集都一致」这句话就变成一张只覆盖
+	// 最近 200 份的证书，而它会被复制进证据包的签名段（assetEvidence），
+	// 也会被复盘复核接口当成「这把键下一台机器」的判据。
+	ScanLimit int  `json:"scanLimit"`
+	Truncated bool `json:"truncated"`
 }
 
 // driftCoreTokens 把 cpu.cpuParts 的两种真实写法拆成同一组 part id：
@@ -238,9 +255,13 @@ func driftCaptureOf(reportID string, report Report, score deviceScore) driftCapt
 	}
 }
 
-// assetDrift 读这份资产的全部活跃报告。这里刻意把 body 读进 Go 再用与判定链相同的
-// 提取器解析，而不是在 SQL 里拼第二套 jsonb 路径：漂移结论必须和判定页对同一份报告
-// 给出同一个 SoC 与核集，两套提取逻辑迟早会分叉。单份资产的报告数是有界的（个位数到几十）。
+// assetDrift 读这份资产最近 driftScanLimit 份活跃报告。这里刻意把 body 读进 Go 再用与
+// 判定链相同的提取器解析，而不是在 SQL 里拼第二套 jsonb 路径：漂移结论必须和判定页对
+// 同一份报告给出同一个 SoC 与核集，两套提取逻辑迟早会分叉。
+//
+// 旧注释在这里写着「单份资产的报告数是有界的（个位数到几十）」，并把它当成「不用截断」的
+// 理由——那句话把**观察到的分布**当成了**不变量**。它现在已经改成：**这是一次有上限的
+// 读取，撞上上限就报 truncated**（见 driftScanLimit 与 driftMarkTruncated）。
 // driftDB 让 HTTP 处理器与证据包共用同一段读取逻辑（证据包的资产上下文必须和
 // 漂移页看到的是同一份结论，否则签名签的是另一个东西）。
 type driftDB interface {
@@ -249,9 +270,14 @@ type driftDB interface {
 
 // loadAssetDrift 是漂移结论的唯一构造点。
 func loadAssetDrift(ctx context.Context, db driftDB, assetID string) (assetDriftReport, error) {
+	// 多取一行（driftScanLimit+1）：200 份和「还有第 201 份」是两种不同的事实，
+	// 只取整 200 是分不出来的——这正是原来那版「limit 200 而没有 truncated」的形状。
+	// id DESC 是并列时的确定性次序：被砍掉的是哪一份必须固定，否则同一次查询两次
+	// 可以对「最老的那份」给出不同答案。
 	rows, err := db.Query(ctx,
-		`SELECT id,body FROM reports WHERE asset_id=$1::uuid AND trashed_at IS NULL ORDER BY received_at DESC LIMIT 200`,
-		assetID)
+		`SELECT id,body FROM reports WHERE asset_id=$1::uuid AND trashed_at IS NULL
+		 ORDER BY received_at DESC, id DESC LIMIT $2`,
+		assetID, driftScanLimit+1)
 	if err != nil {
 		return assetDriftReport{}, err
 	}
@@ -269,7 +295,39 @@ func loadAssetDrift(ctx context.Context, db driftDB, assetID string) (assetDrift
 	if rows.Err() != nil {
 		return assetDriftReport{}, rows.Err()
 	}
-	return driftBuild(assetID, captures), nil
+	captures, truncated := driftScanCap(captures)
+	report := driftBuild(assetID, captures)
+	report.ScanLimit = driftScanLimit
+	if truncated {
+		report = driftMarkTruncated(report)
+	}
+	return report, nil
+}
+
+// driftScanCap 把取回的采集裁到分析上限，并回答「是不是还有更早的没读进来」。
+//
+// 独立成纯函数：截断是这一层唯一会**悄悄少给数据**的地方，它必须能被直接测到
+// （构造 201 条），而不是靠一个真库——真库里的资产一旦超过 200 份，测起来就是
+// 「先污染线上语料」。
+func driftScanCap(captures []driftCapture) ([]driftCapture, bool) {
+	if len(captures) <= driftScanLimit {
+		return captures, false
+	}
+	return captures[:driftScanLimit], true
+}
+
+// driftMarkTruncated 把「只看了最近 N 份」写进**结论本身**，而不只是加一个字段。
+//
+// 只加布尔值是不够的：verdictText 是唯一会被复制进证据包签名段、又会被人直接读的那句话，
+// 它里面「全部 N 次可比较采集都一致」在截断后是假的。字段可以被人忽略，句子不会。
+func driftMarkTruncated(report assetDriftReport) assetDriftReport {
+	report.Truncated = true
+	report.Note += fmt.Sprintf(" 另外：这份资产有超过 %d 份活跃报告，上面只按接收时间读了最近 %d 份。"+
+		"更早的采集没有参与核集与 SoC 声明的比较，所以 verdict 描述的是这个窗口，不是这份资产的全部历史。",
+		driftScanLimit, driftScanLimit)
+	report.VerdictText += fmt.Sprintf(" 注意：以上结论只覆盖最近 %d 份采集；更早的采集没有被读到，"+
+		"所以「全部一致」只在这个窗口内成立。", driftScanLimit)
+	return report
 }
 
 func (s server) assetDrift(w http.ResponseWriter, r *http.Request) {

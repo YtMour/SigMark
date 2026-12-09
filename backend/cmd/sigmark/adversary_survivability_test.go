@@ -1,6 +1,10 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -161,7 +165,7 @@ func TestSurvivabilityAggregateCountsIdentitiesAndCoreSets(t *testing.T) {
 		{AssetID: "asset-a", CapturedAt: at, Report: disguised},
 		{AssetID: "asset-a", CapturedAt: at.Add(-time.Hour), Report: disguised},
 		{AssetID: "asset-b", CapturedAt: at, Report: genuine},
-	}, map[string]bool{})
+	}, surviveBlindSet{Excluded: map[string]bool{}})
 
 	// 计数按报告：asset-a 的两份都是伪装，asset-b 的一份自洽 → 2 伪装 / 1 自洽。
 	if len(rows) != 2 || fleet.Assets != 2 || fleet.Disguised != 2 || fleet.Consistent != 1 {
@@ -200,7 +204,7 @@ func TestSurvivabilityBlindSetIsExcludedFromAverage(t *testing.T) {
 	rows, fleet := surviveAggregate([]assetSurviveCapture{
 		{AssetID: "held-out", CapturedAt: at, Report: mk(surviveVerdictConsistent, 1)},
 		{AssetID: "in-play", CapturedAt: at, Report: mk(surviveVerdictDisguised, 0)},
-	}, map[string]bool{"held-out": true})
+	}, surviveBlindSet{Excluded: map[string]bool{"held-out": true}})
 
 	if fleet.BlindSetAssets != 1 {
 		t.Fatalf("盲测集行数 = %d，应为 1", fleet.BlindSetAssets)
@@ -241,5 +245,113 @@ func TestAdversaryMoveRefAndValidation(t *testing.T) {
 		if code := validateAdversaryMove(item.input); code != item.want {
 			t.Fatalf("%s: code = %q，应为 %q", item.name, code, item.want)
 		}
+	}
+}
+
+// =============================================================================
+// 盲测集读失败不许静默（2026-12 错误吞噬审计的修复点）
+// =============================================================================
+//
+// ## 修的是哪一处
+//
+// `adversarySurvivability` 里 `blindSetFlags` 失败时只写了一行日志，然后把 blind 设成
+// 空 map 继续算。空 map 在数据上与「真的没有保留样本」同形，于是：
+//
+//  1. `surviveCountReports` 的 `if blind[capture.AssetID] { continue }` 不再跳过任何人，
+//     保留样本全部进入 Reports/Disguised/Consistent 与**平均 S**；
+//  2. 响应里的 note 仍然写着「盲测集计入行数但不计入平均」——一句当时已经为假的话。
+//
+// 也就是说：读失败 → 「没有保留样本」→ 平均 S 换了一个总体 → 而说明照旧。
+// 这比「数字算不出来」危险得多，因为读者没有任何线索去怀疑它。
+//
+// ## 这条测试钉什么
+//
+//   - 读成功：平均只算在用的那台，状态 excluded，note 保留原话；
+//   - 读失败：**同一批数据**算出来的平均必须不同（证明偏差真实存在，不是措辞问题），
+//     状态必须变 unavailable，note 必须改口（不能再声称已剔除）。
+func TestSurvivabilityBlindSetReadFailureIsMarkedNotSilent(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	mk := func(status string, value float64) surviveReport {
+		report := surviveReport{Status: status, Evaluated: 2}
+		report.Survivability = &value
+		return report
+	}
+	captures := []assetSurviveCapture{
+		{AssetID: "held-out", CapturedAt: at, Report: mk(surviveVerdictConsistent, 1)},
+		{AssetID: "in-play", CapturedAt: at, Report: mk(surviveVerdictDisguised, 0)},
+	}
+
+	// 读到了清单：保留样本被剔除，平均只算 in-play。
+	_, healthy := surviveAggregate(captures, surviveBlindSet{Excluded: map[string]bool{"held-out": true}})
+	if healthy.BlindSetStatus != surviveBlindSetExcluded {
+		t.Fatalf("读成功时 blindSetStatus = %q，应为 %q", healthy.BlindSetStatus, surviveBlindSetExcluded)
+	}
+	if healthy.AverageSurvivability == nil || *healthy.AverageSurvivability != 0 {
+		t.Fatalf("读成功时平均 S = %v，应为 0（只算在用的那台）", healthy.AverageSurvivability)
+	}
+	if !strings.Contains(healthy.Note, "不计入平均") {
+		t.Fatalf("读成功时 note 应保留「不计入平均」的原话：%q", healthy.Note)
+	}
+
+	// 清单读失败：保留样本被算进平均——这正是要标出来的偏差。
+	_, broken := surviveAggregate(captures, surviveBlindSet{Excluded: map[string]bool{}, Err: errors.New("db down")})
+	if broken.AverageSurvivability == nil || *broken.AverageSurvivability != 0.5 {
+		t.Fatalf("读失败时平均 S = %v，应为 0.5（保留样本被算了进去）；"+
+			"若这里还是 0，说明剔除没被绕过，那这条测试就失去了区分力", broken.AverageSurvivability)
+	}
+	if broken.BlindSetStatus != surviveBlindSetUnavailable {
+		t.Fatalf("读失败时 blindSetStatus = %q，应为 %q——"+
+			"状态不立起来，读者就只能看到一个换过总体的数字", broken.BlindSetStatus, surviveBlindSetUnavailable)
+	}
+	// 这一条是「假零」：读失败时它掉成 0，与「真的没有保留样本」一模一样。
+	if broken.BlindSetAssets != 0 {
+		t.Fatalf("读失败时保留集行数 = %d，应为 0（这正是需要状态字段的原因）", broken.BlindSetAssets)
+	}
+	if strings.Contains(broken.Note, "不计入平均") {
+		t.Fatalf("读失败时 note 还在声称剔除盲测集，而实际上没剔除：%q", broken.Note)
+	}
+	if !strings.Contains(broken.Note, "不能与前几轮对比") {
+		t.Fatalf("读失败时 note 必须说明这个数字不能与前几轮对比：%q", broken.Note)
+	}
+
+	// 接线也要钉住：上面这些字段只有 handler 把错误传下来才会出现。
+	//
+	// 按**一族文件**枚举，不写死单个文件名：这条路以后被拆成几个文件时，写死名字的断言
+	// 要么静默漏掉新文件，要么直接变红（见 TestNoTestPinsASingleSourceFile）。
+	handlerPaths, err := filepath.Glob("adversary_survivability*.go")
+	if err != nil || len(handlerPaths) == 0 {
+		t.Fatalf("枚举 handler 源文件失败：%v（%d 个）", err, len(handlerPaths))
+	}
+	body := ""
+	for _, path := range handlerPaths {
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("读 %s 失败：%v", path, readErr)
+		}
+		body += string(raw)
+	}
+	if !strings.Contains(body, "blind.Err = blindErr") {
+		t.Error("handler 没有把盲测集读取错误传下去——状态字段就永远是 excluded")
+	}
+	if !strings.Contains(body, "surviveUnreadableReports(fleet, unreadable)") {
+		t.Error("handler 没有把「读不懂的 body 数」写进回执")
+	}
+}
+
+// 读不懂的 body 必须被点名，而不是从分母里静静消失。
+func TestSurvivabilityUnreadableReportsAreNamed(t *testing.T) {
+	base := surviveFleet{Note: "base", BlindSetStatus: surviveBlindSetExcluded}
+	if got := surviveUnreadableReports(base, 0); got.UnreadableReports != 0 || got.Note != "base" {
+		t.Fatalf("没有读不懂的报告时不许往 note 里加话：%+v", got)
+	}
+	got := surviveUnreadableReports(base, 3)
+	if got.UnreadableReports != 3 {
+		t.Fatalf("unreadableReports = %d，应为 3", got.UnreadableReports)
+	}
+	if !strings.Contains(got.Note, "读不懂") || !strings.Contains(got.Note, "3") {
+		t.Fatalf("note 必须点出有几份没读懂：%q", got.Note)
+	}
+	if !strings.Contains(got.Note, "不是「没有采集」") {
+		t.Fatalf("note 必须把「没读懂」与「没有采集」分开：%q", got.Note)
 	}
 }

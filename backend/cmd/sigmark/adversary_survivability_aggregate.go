@@ -48,7 +48,10 @@ type surviveBucket struct {
 // surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
 //
 // 现在它只做编排：四步各是一个阶段函数，调用顺序与拆分前的语句顺序一致。
-func surviveAggregate(captures []assetSurviveCapture, blind map[string]bool) ([]surviveAsset, surviveFleet) {
+//
+// blind 是**结构体而不是 map**：见 surviveBlindSet 的注释——只传 map 时，
+// 「清单读失败」与「清单是空的」在下游长得一模一样，纪律就只能靠注释守。
+func surviveAggregate(captures []assetSurviveCapture, blind surviveBlindSet) ([]surviveAsset, surviveFleet) {
 	buckets, order := surviveBuckets(captures)     // ① 收集：每份采集 → 资产桶
 	rows := surviveRows(buckets, order, blind)     // ② 判定：桶 → 行（并集 + 最新 + 排序）
 	fleet := surviveFleetOf(rows, captures, blind) // ③④ 结论：舰队计数 + 缺口并集
@@ -102,10 +105,10 @@ func surviveFold(item *surviveBucket, capture assetSurviveCapture) {
 }
 
 // surviveRows 是阶段 ②：桶 → 行，然后排序。
-func surviveRows(buckets map[string]*surviveBucket, order []string, blind map[string]bool) []surviveAsset {
+func surviveRows(buckets map[string]*surviveBucket, order []string, blind surviveBlindSet) []surviveAsset {
 	rows := make([]surviveAsset, 0, len(buckets))
 	for _, assetID := range order {
-		rows = append(rows, surviveRowOf(assetID, buckets[assetID], blind[assetID]))
+		rows = append(rows, surviveRowOf(assetID, buckets[assetID], blind.excludes(assetID)))
 	}
 	surviveSortRows(rows)
 	return rows
@@ -165,13 +168,24 @@ func surviveSortRows(rows []surviveAsset) {
 // surviveFleetOf 是阶段 ③ + ④：舰队级结论与缺口并集。
 //
 // 顺序与拆分前一致：先立行数与缺口并集，再数盲测集行，再按报告计数，最后定最弱通道。
-func surviveFleetOf(rows []surviveAsset, captures []assetSurviveCapture, blind map[string]bool) surviveFleet {
+// 唯一新增的是 **blindSetStatus**：读失败时把 note 改口，并立一个字段说明这一版的数字
+// 不能与前几轮对比。改的是「这句话什么时候能说」，不是计数口径。
+func surviveFleetOf(rows []surviveAsset, captures []assetSurviveCapture, blind surviveBlindSet) surviveFleet {
 	fleet := surviveFleet{
-		Version: adversarySurvivabilityVersion,
-		Assets:  len(rows),
-		Gaps:    missingChannelGaps(rows),
+		Version:        adversarySurvivabilityVersion,
+		Assets:         len(rows),
+		Gaps:           missingChannelGaps(rows),
+		BlindSetStatus: surviveBlindSetExcluded,
 		Note: "S = 一致通道 / (一致 + 冲突)。未读与无参照的通道不进分母，单列为缺口。" +
-			"盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。",
+			"盲测集照常显示成资产行，但不进报告计数、也不计入平均——那是用来打分的，不是用来调规则的。",
+	}
+	if blind.Err != nil {
+		// 清单没读到 → Excluded 是空的 → 下面每一份保留样本都会被算进计数与平均。
+		// 那不是「没有保留样本」，是「我们不知道哪些是保留样本」。
+		fleet.BlindSetStatus = surviveBlindSetUnavailable
+		fleet.Note = "S = 一致通道 / (一致 + 冲突)。未读与无参照的通道不进分母，单列为缺口。" +
+			"**盲测集清单这次没读到**：这一版的报告计数与平均 S 把保留样本也算了进去，" +
+			"不能与前几轮对比，也不能拿它给规则打分。原因见服务端日志（adversary blind set query failed）。"
 	}
 	for _, row := range rows {
 		if row.BlindSet {
@@ -183,14 +197,33 @@ func surviveFleetOf(rows []surviveAsset, captures []assetSurviveCapture, blind m
 	return fleet
 }
 
+// surviveUnreadableReports 把「读不懂的 body」写进回执。
+//
+// 一条通道读失败被当成「没有这条通道」是这个仓库最典型的「数据错误」来源；同一形状的
+// 另一处就在这里：`json.Unmarshal` 失败的报告被 `continue` 掉，于是它既不进分母、
+// 也不进任何说明。这里补的不是一个数字，而是让读者能分开两件事——
+// **「这台机器没有这份报告」与「有这份报告，我们没读懂」**。
+func surviveUnreadableReports(fleet surviveFleet, unreadable int) surviveFleet {
+	if unreadable <= 0 {
+		return fleet
+	}
+	fleet.UnreadableReports = unreadable
+	fleet.Note += " 另有 " + strconv.Itoa(unreadable) +
+		" 份报告的 body 读不懂、没进这张表——它们不是「没有采集」，是「我们没读懂」。"
+	return fleet
+}
+
 // surviveCountReports 计数按**报告**而不是按资产：一个资产下混着「清白样本」和
 // 「伪装样本」时，按资产数会把两者折成一个数，红方只要多跑一份干净样本就能稀释战绩。
 //
 // 盲测集在这里剔除，而不是在上面计数之后再减：它既不该进报告数，也不该进平均。
-func surviveCountReports(fleet *surviveFleet, captures []assetSurviveCapture, blind map[string]bool) {
+//
+// 剔除判据只认 surviveBlindSet.excludes 一处：读失败时它是「一律不剔除」，
+// 而这件事由 surviveFleet.BlindSetStatus 明说，不靠这个函数自己猜。
+func surviveCountReports(fleet *surviveFleet, captures []assetSurviveCapture, blind surviveBlindSet) {
 	total, counted := 0.0, 0
 	for _, capture := range captures {
-		if blind[capture.AssetID] {
+		if blind.excludes(capture.AssetID) {
 			continue
 		}
 		fleet.Reports++

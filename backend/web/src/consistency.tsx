@@ -95,19 +95,40 @@ export function driftTimeText(epochMs:number|undefined):string{
 }
 
 // driftHeadline 是这一页最重要的一句话：它要说清「这份资产值不值得点开」。
+//
+// 采集数不能用 `captures.length` 现算，而要用后端已经算好的那一个。
+// 后端的口径写在 asset_drift.go 的 driftBuild 里：读不到核集的采集**留在时间线上**，
+// 但 `if fingerprint == "" { continue }` 把它排除在 comparable 之外，而 soc-conflict /
+// stable 两句 verdictText 用的正是 comparable。这一页下面同时渲染 verdictText，
+// 于是两处各算一次的结果会并排出现在同一屏：时间线 4 行、头条说「4 次采集、核集全程一致」、
+// 后端结论说「共 3 次采集」——同一件事三个数，而「核集全程一致」也被悄悄放宽成
+// 「包括那几次根本没读到核集的采集」。
+//
+// 所以这里数的是**后端随每份采集返回的 `fingerprint`**（driftCapture.Fingerprint），
+// 不是在前端重做一遍指纹归一化：重做一套算法必然与 Go 侧分叉（driftCoreTokens 处理
+// `0x51:0x802×4`、`0xd05+0xd0b+0xd44` 两种写法），而它已经算过并落在 wire 上了。
+//
+// 少掉的那几次必须点名：头条说 3 次、表格里却有 4 行，读者会以为多出来的一行是脏数据。
+// 全部读得到的时候一个字都不加——恒出现的补语会被读成装饰。
 export function driftHeadline(payload:DriftPayload|undefined):string{
   if(!payload)return '';
-  const captures=(payload.captures??[]).length;
+  const captures=payload.captures??[];
+  const withFingerprint=captures.filter(capture=>(capture.fingerprint??'').trim()!=='').length;
+  // 没有一份携带 fingerprint（更早的后端）：退回时间线长度，而不是把「读不到字段」
+  // 说成「一次都没读到核集」——那是两句意思相反的结论。
+  const comparable=withFingerprint>0?withFingerprint:captures.length;
+  const unreadable=captures.length-comparable;
+  const tail=unreadable>0?'另有 '+unreadable+' 次采集读不到核集，不计入。':'';
   const socs=(payload.declaredSocs??[]).length;
   switch(payload.verdict){
     case 'soc-conflict':
-      return captures+' 次采集、核集全程一致，却声明过 '+socs+' 种不同的芯片：硬件没动，说法在变。';
+      return comparable+' 次采集、核集全程一致，却声明过 '+socs+' 种不同的芯片：硬件没动，说法在变。'+tail;
     case 'changed':
-      return '核集在 '+(payload.transitions??[]).length+' 处发生了变化：先按时间顺序核对两次采集之间做过什么。';
+      return '核集在 '+(payload.transitions??[]).length+' 处发生了变化：先按时间顺序核对两次采集之间做过什么。'+tail;
     case 'stable':
-      return captures+' 次采集的核集与声明都一致：这台机器在各时间点上说得通。';
+      return comparable+' 次采集的核集与声明都一致：这台机器在各时间点上说得通。'+tail;
     case 'single':
-      return '只有一次读到核集的采集：既不能证明稳定，也不能证明变化。';
+      return '只有一次读到核集的采集：既不能证明稳定，也不能证明变化。'+tail;
     default:
       return '没有任何一次采集读到核集：先把「采集能读到 cpuParts」解决，再谈稳定与否。';
   }

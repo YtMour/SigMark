@@ -151,6 +151,36 @@ test('头条句要说清该不该点开',async()=>{
   assert.equal(mod.familyHeadline({families:[]}),'还没有可归组的核集。');
 });
 
+// 头条句里的「N 次采集」是**前端现算**的，而同一页下面还有一句后端的 verdictText，
+// 里面带着后端自己算的同一个数。两者口径必须一致，否则同一屏里会出现两句互相矛盾的话。
+//
+// 后端的口径写在 asset_drift.go 里：读不到核集的采集**留在时间线上，但不计入 comparable**
+// （driftBuild 的 `if fingerprint == "" { continue }`），soc-conflict/stable 两句用的是
+// comparable 而不是 len(captures)。前端此前用 captures.length 现算，两个数就会分叉。
+test('头条句的采集数必须与后端 verdictText 同口径',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  // 一次「问了但读不到核集」的采集：核集与 SoC 都空，指纹也空（后端 omitempty 后就是缺字段）。
+  const unreadable={reportId:'dddddddd-4444',capturedAtEpochMs:Date.UTC(2026,10,27,14,0,0),
+    band:'?',model:'Pixel 6',soc:'',coreSet:'',fingerprint:''};
+  const conflict=driftFixture({captures:[...driftFixture().captures,unreadable]});
+  const backendCount=Number(/共 (\d+) 次采集/.exec(conflict.verdictText)[1]);
+  assert.equal(backendCount,3,'后端只数读得到核集的那三次');
+  const headline=mod.driftHeadline(conflict);
+  assert.equal(Number(/(\d+) 次采集/.exec(headline)[1]),backendCount,
+    '头条句的采集数必须等于后端 verdictText 里的数：读不到核集的那次不算');
+  assert.match(headline,/另有 1 次采集读不到核集，不计入/,'少掉的那一次必须说出来，不能悄悄消失');
+
+  // stable 那一支同样是 comparable，不是时间线长度。
+  const stable=driftFixture({verdict:'stable',
+    verdictText:'全部 3 次可比较采集的实测核集与 SoC 声明都一致（0xd05+0xd0b+0xd44 / gs101）：…',
+    captures:[...driftFixture().captures,unreadable]});
+  assert.match(mod.driftHeadline(stable),
+    /^3 次采集的核集与声明都一致：这台机器在各时间点上说得通。另有 1 次采集读不到核集，不计入。/);
+  // 全部读得到的时候不多嘴（恒出现的补语会被读成装饰）。
+  assert.equal(mod.driftHeadline(driftFixture({verdict:'stable'})).includes('读不到核集'),false);
+});
+
 test('时间线与核集文本',async()=>{
   const mod=await module();
   if(!mod)return;

@@ -1288,3 +1288,44 @@ security **35 PASS**、web **238 pass**、`tsc` 干净、`readyz` ready（fieldS
 **这是本仓库第十次遇到同一类形状**：检查还在跑、还是绿的、但保护面已经空了。
 清单、守卫、测试、扫描器——四种载体，一个病因：
 **「它通过了」不等于「它检查了」。**
+---
+
+## 真机端到端验证（2026-12-10 01:44，报告 `c7e57ad3`）
+
+设备重新插上后第一次跑完整闭环：**App 采集 → 上传 → 服务端判定**。
+
+### 结果：78/D，三条扣分，七条缺口
+
+| 项 | 值 |
+| --- | --- |
+| 报告 id | `c7e57ad3-d43f-4b5b-8f4f-6d4974199d22` |
+| 判定 | **78 / D**，覆盖率 0.94 |
+| 扣分 | `HARDWARE_CHANNEL_CONFLICT -30`、`OVERLAY_PATH_CONFLICT -15`、`MODEL_CODENAME_CONFLICT -10` |
+| 缺口 | 7 条（含 `DISPLAY_GEOMETRY_INCONSISTENT`、`MODEL_CODENAME_MISMATCH`） |
+
+### 这台机器的实际状态（值得记）
+
+`adb shell getprop` 与 App 读到的 `Build.*` **不一致**：
+
+| 通道 | model | device |
+| --- | --- | --- |
+| `adb getprop ro.product.model` | Pixel 6 | oriole |
+| 报告里的 `system.model` / `system.device` | **NE2213** | **lemonadep** |
+
+也就是说这台机器上至少叠了两层改机：native 属性层伪装成 Pixel 6，Java `Build` 层伪装成
+OnePlus NE2213。两个伪装层自己也没对齐，于是本系统的多条独立通道同时报警：
+
+- `MODEL_CODENAME_CONFLICT`：型号 NE2213 的代号应为 `ovaltine`，实测报 `lemonadep`（另一台已登记型号 le2123 的代号）；
+- `HARDWARE_CHANNEL_CONFLICT`：`totalRam=12.00 GiB` vs `physicalRam=7.44 GiB`（差 4.5 GiB）、
+  `socModel=SM8450`、`selinuxVendorEvidence` 里 exynos/slsi/gs101 指纹与 qcom 声明并存；
+- `OVERLAY_PATH_CONFLICT`：镜像内 overlay 路径给出 `rro=lemonadep`、`product_dir=ym` 两个不同代号。
+
+**这是本系统第一次在真实设备上、由真实采集触发完整判定链并给出可解释的结论**，
+而不是靠合成 fixture 或离线重放。三条扣分各自的 `detail` 都指向具体字段对比，人工复核可直接跟。
+
+### 这次暴露的两个操作层问题（不是判定问题）
+
+1. **上传不是自动的**：设备上积压了 **12 份待上传报告**，`选择这份报告 → 重试本次提交` 才能发出。
+   服务端在此之前 30 分钟内**没有任何 submit 请求**。App 的「整体获取」只采集，不上传。
+2. **adb 点击需要取 clickable 节点的 bounds**，不是文字节点的 bounds —— 我按文字位置点了两次都没反应，
+   `uiautomator dump` 里 `clickable="true"` 的节点才是可点区域（差 60-90 px）。

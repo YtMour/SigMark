@@ -1736,3 +1736,36 @@ ledger available     269
 `rom_review` 的 drift/previous 读失败、`cluster_store` 的 staleness 读失败、
 `accuracy` 的 active 计数读失败、`builds` 的发布状态读失败，都还是「读失败 = 正常没有」的形状。
 `adversary_snapshots` 没有状态列，历史里那一刻的平均 S 仍带偏差，趋势图上看不出来。
+---
+
+## 收敛：把剩下五处「读失败 = 正常没有」改成「未知」（2026-12-10）
+
+上一轮审计列出、本轮修完的五处：
+
+| 位置 | 之前 | 现在 |
+| --- | --- | --- |
+| `score_snapshot.go` `{"all":true}` | LIMIT 1000 静默截断，且排序 `received_at ASC` **丢的是最新的报告** | 新增 `truncated` / `scanLimit`，注释写明「上限必须自己会说话：撞上时要说清丢的是哪一端」 |
+| `rom_review_http.go` | drift / previous 读失败 → 字段直接缺失（与「真的没有」同形） | 补「不可用」状态 + caveat，仿 `evidence_package.go` 已有的写法 |
+| `cluster_store.go` 陈旧检查 | 失败 → `staleReports=0` + 空 hint，与「真的不旧」同形 | 回执补「检查失败，这个数字未知」 |
+| `accuracy.go` 活跃计数 | 失败 → `active=0`，note 却说「库里没有活跃报告」 | `Active` 改 `*int`，失败发 null 并改口；理由与 `Accuracy` 用 `*float64` 完全一样 |
+| `builds.go` 发布/心跳 | 读失败显示成「没有已发布版本」/「worker 离线」 | 三态化：`reported` / `absent` / `unknown`；unknown 时 `workerOnline` 发 null |
+
+**共同形状**：这些错误的危险不在于「数字少了一个」，而在于**失败被显示成一种具体结论**。
+「没有已发布版本」会让运维去重新发布；「库里没有活跃报告」会让人去采集；
+而真相可能只是「我们没读到」。
+
+### 前端同步：不再硬编码后端已经会说的事
+
+`adversary.tsx` 里两句硬编码（「已剔除盲测集」）现在由 `blindSetStatus` 驱动，
+文案集中在新的 `adversary-blind-set.mjs`；`unavailable` 时显示「盲测集未读到：这里的平均 S 包含保留样本，
+不可与前几轮对比」，盲测集计数显示「—」而不是 0（0 与「真没有保留样本」同形）。
+导出 Markdown 走同一函数——**同一屏不能一边改口一边照旧**。
+
+### 本轮的流程教训
+
+后端那一路的最终回复是**半截思考文本**（它探到作用域外的 `v1_acceptance.py` 就断了），
+所以我**没有采信它的汇报**，而是自己跑了 `go build` / `go vet` / `go test` / 重放 /
+逐条 grep 它声称改过的地方。结果：改动确实落地、编译干净、测试全绿、重放逐字节相同。
+
+**agent 的报告不是证据，树的状态才是。** 这与本仓库前面几次教训同源
+（「它通过了」≠「它检查了」；这次是「它说了」≠「它做了」）。

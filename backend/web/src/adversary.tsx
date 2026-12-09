@@ -3,6 +3,11 @@ import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request,RequestError} from './console-api';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 import {AccuracyPanel,HonestBaselinePanel} from './honest-baseline';
+// 盲测集口径的三句话全部来自后端的状态字段，不在这里硬编码：
+// 后端读不到清单时会把保留样本算进平均 S 并改口，前端若还印着「已剔除」，
+// 那就是一句在有错的那一版里已经为假的话（缺陷总账「路二」）。
+import {blindSetClaim,blindSetCountHint,blindSetScopeRule,blindSetWarning,unreadableSentence}
+  from './adversary-blind-set.mjs';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -36,6 +41,13 @@ type Asset = {
 type Fleet = {
   version:string;reports:number;assets:number;disguised:number;consistent:number;
   insufficient:number;blindSetAssets:number;averageSurvivability:number|null;
+  // 盲测集到底读到了没有：excluded（读到了、已剔除）/ unavailable（没读到，
+  // 这一版的计数与平均把保留样本也算了进去）。**缺字段＝旧后端**，那一版读得到，
+  // 所以文案退回原话——这不是「静默降级」，是同一个字段以前不存在。
+  blindSetStatus?:string;
+  // 读不懂、没能进这张表的报告数。它与「没有这份报告」不是一件事：
+  // 前者我们看过没看懂，后者我们不知道有它。
+  unreadableReports?:number;
   weakestChannel?:string;gaps:string[];note:string;
 };
 type Move = {
@@ -199,24 +211,39 @@ function cell(value:string){
   return value.replace(/\|/g,'\\|');
 }
 
-function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
+// 导出的原因：导出文件里的这两句话和屏幕上的是同一句话（指标卡、表头各一处），
+// 所以它也要能被测试直接喂三种 payload 断言，而不是只靠人读源码比对。
+export function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
   const lines=[
     '# SigMark · S 看板（'+dateStamp()+'）',
     '',
     // 口径写在文件最上面：这份表会被贴进群聊、贴进 issue，
     // 一个没有口径的百分比，第二天就会被当成另一件事的论据。
-    '口径：S = 一致 /（一致 + 冲突）。未读与无参照的通道不进分母，单列为缺口；盲测集只打分，不计入平均。',
+    //
+    // 这一句也必须跟着 blindSetStatus 走：清单没读到的那一版里「已剔除」是假话，
+    // 而导出的文件比屏幕更容易被当成「存档证据」引走。
+    '口径：S = 一致 /（一致 + 冲突）。未读与无参照的通道不进分母，单列为缺口；'
+      +blindSetScopeRule(fleet?.blindSetStatus),
     '',
   ];
   if(fleet){
+    // 读失败时剔除清单是空的 → blindSetAssets 恒为 0；那个 0 与「真的没有保留样本」
+    // 同形，所以导出里也写「—」，把「不知道」留在纸面上。
+    const blindUnknown=blindSetWarning(fleet.blindSetStatus);
     lines.push('## 全库存活率','',
       '- 数据版本：'+(fleet.version||'—'),
       '- 报告 / 资产：'+fleet.reports+' / '+fleet.assets,
       '- 伪装未守住 / 自洽 / 无法判定：'+fleet.disguised+' / '+fleet.consistent+' / '+fleet.insufficient,
-      '- 平均 S（已剔除盲测集）：'+percent(fleet.averageSurvivability),
-      '- 盲测集资产：'+fleet.blindSetAssets);
+      // 「已剔除盲测集」这五个字现在来自 blindSetClaim：读失败时它会变成
+      // 「包含保留样本、不可与前几轮对比」，而不再是一句当时已经为假的断言。
+      '- 平均 S（'+blindSetClaim(fleet.blindSetStatus)+'）：'+percent(fleet.averageSurvivability),
+      '- 盲测集资产：'+(blindUnknown?'—':String(fleet.blindSetAssets))
+        +(blindUnknown?'（'+blindSetCountHint(fleet.blindSetStatus)+'）':''));
     if(fleet.weakestChannel)lines.push('- 最弱通道：'+fleet.weakestChannel);
     if(fleet.gaps.length)lines.push('- 通道缺口：'+fleet.gaps.join('、'));
+    // 读不懂的报告单独一行：它们没进任何分母，而「没读懂」不能只留在服务端日志里。
+    const unreadable=unreadableSentence(fleet.unreadableReports);
+    if(unreadable)lines.push('- '+unreadable);
     if(fleet.note)lines.push('- 服务端口径说明：'+fleet.note);
     lines.push('');
   }
@@ -259,6 +286,39 @@ function movesCsv(moves:Move[]){
   return '\ufeff'+rows.join('\r\n')+'\r\n';
 }
 
+// 全库指标卡。抽成独立组件（而不是留在页面里）是为了能对着三种 payload 渲染它：
+// 「平均 S 旁边那句」到底说什么，只有渲染结果能证明，读源码证不了它没被覆盖。
+export function FleetMetrics({fleet}:{fleet:Fleet|null}){
+  // 没有 fleet（还没取到数）时不给口径：连数字都没有，先别替后端承诺它剔除了什么。
+  const claim=fleet?blindSetClaim(fleet.blindSetStatus):undefined;
+  // 读失败时「盲测集资产数」不可知：显示 0 就等于把「不知道」读成「没有」。
+  const blindUnknown=blindSetWarning(fleet?.blindSetStatus);
+  const unreadable=unreadableSentence(fleet?.unreadableReports);
+  return <>
+    <MetricCards label="全库存活率" items={[
+      {label:'报告',value:fleet?.reports},
+      {label:'资产',value:fleet?.assets},
+      {label:'伪装未守住',value:fleet?.disguised,hint:'至少一条通道与声明冲突'},
+      {label:'自洽',value:fleet?.consistent,hint:'所有可判定通道一致（≠ 是真的）'},
+      {label:'无法判定',value:fleet?.insufficient,hint:'读数为空或 SoC 未登记'},
+      // 这句以前硬编码成「已剔除盲测集」：清单读失败时它是假话，而现在由状态字段决定。
+      {label:'平均 S',value:fleet?.averageSurvivability==null?undefined:Math.round(fleet.averageSurvivability*100),hint:claim},
+      // 盲测集计数同样不能乱说：读失败时后端给的是 0（清单是空的），
+      // 与「真的没有保留样本」同形。这里把它显示成「未知」而不是 0。
+      {label:'盲测集',value:blindUnknown?undefined:fleet?.blindSetAssets,hint:fleet?blindSetCountHint(fleet.blindSetStatus):undefined},
+    ]}/>
+    {unreadable&&<p className="muted">{unreadable}</p>}
+  </>;
+}
+
+// 页头那句口径。导出成纯函数是为了能被测试按三种 payload 断言——
+// 「指标卡说一套、页头说另一套」正是缺陷总账「路三」记的形状（同一屏两句话互相打脸），
+// 而页头这句是静态字符串时，读失败的那一版就会和卡片对不上。
+export function adversaryPageDescription(fleet:Fleet|null){
+  return 'S = 一致通道 /（一致 + 冲突）。未读与无参照不进分母，单列为缺口；'
+    +blindSetScopeRule(fleet?.blindSetStatus);
+}
+
 export function AdversaryPage(){
   // 三个接口分三个 useApi：缓存、失败态、并发合并都由共享层负责，
   // 页面只管把三份数据拼成一个结论，不再自己写一遍 loading + error + 429 退避。
@@ -284,21 +344,15 @@ export function AdversaryPage(){
   return <div className="workspace adversary-workspace">
     <PageHead section="adversary"
       title="这一轮伪装，还剩几条通道在说同一个谎"
-      description="S = 一致通道 /（一致 + 冲突）。未读与无参照不进分母，单列为缺口；盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。">
+      // 页头这句也要跟着状态走：清单没读到的那一版里，「盲测集计入行数但不计入平均」
+      // 与指标卡上的「已剔除」是同一句假话的两个说法。
+      description={adversaryPageDescription(fleet)}>
       <button type="button" className="secondary" disabled={loading}
         onClick={()=>saveText(survivabilityMarkdown(fleet,assets),'SigMark-S看板-'+dateStamp()+'.md','text/markdown')}>导出 S 看板（Markdown）</button>
       <button type="button" className="secondary" disabled={loading}
         onClick={()=>saveText(movesCsv(moves),'SigMark-对抗台账-'+dateStamp()+'.csv','text/csv')}>导出台账（CSV）</button>
     </PageHead>
-    <MetricCards label="全库存活率" items={[
-      {label:'报告',value:fleet?.reports},
-      {label:'资产',value:fleet?.assets},
-      {label:'伪装未守住',value:fleet?.disguised,hint:'至少一条通道与声明冲突'},
-      {label:'自洽',value:fleet?.consistent,hint:'所有可判定通道一致（≠ 是真的）'},
-      {label:'无法判定',value:fleet?.insufficient,hint:'读数为空或 SoC 未登记'},
-      {label:'平均 S',value:fleet?.averageSurvivability==null?undefined:Math.round(fleet.averageSurvivability*100),hint:'已剔除盲测集'},
-      {label:'盲测集',value:fleet?.blindSetAssets,hint:'只打分，不调参'},
-    ]}/>
+    <FleetMetrics fleet={fleet}/>
     {fleet?.weakestChannel&&<p className="muted">最弱通道：<strong>{fleet.weakestChannel}</strong>。红方看这个知道往哪打，蓝方看这个知道哪里薄。</p>}
     {fleet?.gaps?.length?<p className="muted">通道缺口：{fleet.gaps.map(gap=><span key={gap} className="tag warn">{gap}</span>)}</p>:null}
     {error&&<p className="tag warn" role="alert">{error}</p>}

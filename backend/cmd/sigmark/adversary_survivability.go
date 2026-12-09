@@ -216,7 +216,7 @@ func (s server) loadSurviveCaptures(ctx context.Context) ([]assetSurviveCapture,
 	return out, unreadable, rows.Err()
 }
 
-// blindSetLabels 读盲测集并折成「按资产 id」的标记。
+// blindSetFlags 读盲测集并折成「按资产 id」的标记。
 //
 // 三种登记方式都支持：整台机器（asset）、一个机型名单（model）、一个 ROM 版本（rom）。
 // 机型与 ROM 要靠最近一份报告去匹配，所以这里同时拿到 captures。

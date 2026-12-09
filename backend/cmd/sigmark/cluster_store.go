@@ -353,18 +353,29 @@ func (s server) listDeviceClusters(w http.ResponseWriter, r *http.Request) {
 	}
 	// 「这张表比库里旧多少」和簇内容一起返回，读者就不用自己去比 rebuiltAt 与最新收到的报告。
 	// 数不出来不算错：陈旧提示是附加信息，为它让整个接口 503 是本末倒置。
+	// 但「数不出来」必须留下痕迹：stalenessChecked=false + staleReports=null + 一句「未知」，
+	// 否则它和「真的不旧」（0 + 空 hint）长得一模一样。
 	stale, staleErr := s.staleClusterReports(ctx)
 	if staleErr != nil {
 		log.Printf("cluster staleness check failed (list): %v", staleErr)
 	}
-	send(w, 200, map[string]any{
-		"clusters":      payload,
-		"rebuiltAt":     rebuiltAt,
-		"staleReports":  stale,
-		"staleHint":     clusterStalenessSentence(stale),
-		"classifiedBy":  clusterClassifiedBy,
-		"isDerivedData": true,
-	})
+	send(w, 200, clusterListBody(payload, rebuiltAt, clusterStalenessOf(stale, staleErr)))
+}
+
+// clusterListBody 组装只读接口的响应。
+//
+// 抽成函数是为了让「stalenessChecked / staleReports=null / staleHint」真的在响应里——
+// 只在测试里手拼一份 map，等于只测了那份手拼的 map。
+func clusterListBody(payload json.RawMessage, rebuiltAt *time.Time, staleness clusterStaleness) map[string]any {
+	return map[string]any{
+		"clusters":         payload,
+		"rebuiltAt":        rebuiltAt,
+		"staleReports":     staleness.Reports,
+		"staleHint":        staleness.Hint,
+		"stalenessChecked": staleness.Checked,
+		"classifiedBy":     clusterClassifiedBy,
+		"isDerivedData":    true,
+	}
 }
 
 // rebuildDeviceClusters 是全量重算入口。它写库，所以挂在 admin 组下而不是 read 组下。

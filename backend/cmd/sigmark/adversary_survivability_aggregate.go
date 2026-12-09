@@ -246,8 +246,6 @@ func surviveCountReports(fleet *surviveFleet, captures []assetSurviveCapture, bl
 	}
 }
 
-var blindSetLabels = map[string]bool{}
-
 func sortedSet(set map[string]bool) []string {
 	out := make([]string, 0, len(set))
 	for key := range set {

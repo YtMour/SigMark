@@ -286,8 +286,11 @@ func loadAssetDrift(ctx context.Context, db driftDB, assetID string) (assetDrift
 	for rows.Next() {
 		var id string
 		var report Report
-		if rows.Scan(&id, &report) != nil {
-			return assetDriftReport{}, err
+		if scanErr := rows.Scan(&id, &report); scanErr != nil {
+			// 返回的是 scanErr，不是外层那个此刻仍为 nil 的 err。
+			// 旧写法 `return assetDriftReport{}, err` 在扫描失败时返回**成功**，
+			// 上游拿到的是一份 Verdict 为空壳的报告——那会被读成「这台机器没有漂移」。
+			return assetDriftReport{}, scanErr
 		}
 		score := buildDeviceScoreForFieldSet(report.Parameters, profileSignals(report.Parameters), report.CapturedAt, report.FieldSetVersion)
 		captures = append(captures, driftCaptureOf(id, report, score))

@@ -83,10 +83,6 @@ internal class UploadCoordinator(
         if (queue.isEmpty()) return
         batch.set(UploadBatchProgress(total = queue.size, running = true))
         host.scope.launch {
-            var done = 0
-            var ok = 0
-            var bad = 0
-            val failedIds = linkedSetOf<String>()
             try {
                 for (row in queue) {
                     batch.update { it.copy(current = row.id) }
@@ -94,16 +90,10 @@ internal class UploadCoordinator(
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { false }
                     if (delivered) {
-                        ok++
                         saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true) else it } }
-                    } else {
-                        bad++
-                        failedIds += row.id
                     }
-                    done++
-                    batch.update {
-                        it.copy(done = done, succeeded = ok, failed = bad, failedIds = failedIds.toSet())
-                    }
+                    // 记账只走纯函数：一份失败只记一次，循环继续，下一份照发。
+                    batch.update { recordBatchOutcome(it, row.id, delivered) }
                 }
             } finally {
                 // 无论是跑完还是被取消（用户退出应用），running 都必须落回 false，

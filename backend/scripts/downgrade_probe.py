@@ -157,9 +157,30 @@ def main() -> int:
     if ok:
         print("结论：**降级生效** —— 报告被接受，目标字段按未读归档")
         print(f"      清理用：delete from reports where id='{stored_id}';")
-        return 0
-    print("结论：**不符合预期** —— 要么被拒收，要么字段状态不是 UNAVAILABLE")
-    return 1
+    else:
+        print("结论：**不符合预期** —— 要么被拒收，要么字段状态不是 UNAVAILABLE")
+
+    # ── 反例：**结构性错误仍然必须 400** ────────────────────────────────
+    #
+    # 只证明「旧格式能被接受」是不够的：那样一个把 `status` 写成 `BOGUS` 的报告也会被
+    # 当成「值不合法」降级，于是任何垃圾都能进库。这条反例钉的是降级口径的另一半——
+    # **值不合法 ≠ 结构不合法**。
+    print()
+    print("=== 反例：status 写成不认识的值（结构性错误，必须拒收）===")
+    broken = json.loads(json.dumps(seed))  # 深拷贝，别改坏上面那份
+    broken["requestId"] = str(uuid.uuid4())
+    for parameter in broken.get("parameters") or []:
+        if parameter.get("group") == "environment" and parameter.get("key") == "fileIntegrity":
+            parameter["status"] = "BOGUS"
+            parameter["value"] = OLD_STYLE_VALUE
+            break
+    broken_status, broken_body = post(args.base, broken)
+    print(f"HTTP {broken_status}: {broken_body[:200]}")
+    if broken_status in (200, 201):
+        print("结论：**不符合预期** —— 结构性错误被接受了，降级口径放得太宽")
+        return 1
+    print("结论：**符合预期** —— 结构性错误仍然整份拒收（降级只对「值不合法」开口）")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -3,9 +3,31 @@
 // 从 score.go 拆出。这一轴是误插事故的高发区：qemu 启动标志、结构型虚拟证据、
 // 固件读取被拒三类判据共用同一张「已定价」表（alreadyPriced），插错分支会让某条
 // 判据只在别人的分支里执行——代码在、永不运行。独立成文件后这类改动一眼可见。
-package main
+//
+// 拆分（行为轴切分）：本文件只留**编排与汇总**——价目表、五条价目常量、behaviorAxis
+// 的执行顺序（五段），以及「这台机器是否已被认定为虚拟」的汇总查询。各条通道的读取
+// 与扣分构造搬到 axis_behavior_channels.go。
+//
+// 为什么按「通道」切，而不是按「凑够行数」切：
+//
+//   - 行为轴的语义全在顺序与短路里：价目表 → 结构矛盾 → QEMU 启动标志 → 固件通道
+//     → 拒绝读。编排全部留在本文件，改顺序时 diff 只落在一处，评审一眼就能看出账本
+//     顺序动了；编排一旦分到两个文件，「先扣哪条」就再也无法在一屏里核对。
+//   - 每条通道的读取函数和它的定价理由成组搬走。那些注释讲的是「为什么这条通道只能
+//     加证据、不能自证清白」（ro.boot.qemu 一条 resetprop 就能删，DMI 表删不掉），
+//     它们必须贴在代码旁边；留在编排文件里会变成没人读的引用。
+//   - 五个价目常量（三个 35 与一个 10）刻意**不跟着通道走**：它们是同一个事实的不同
+//     观测方式，必须并排放才看得出「同价」。分散到两个文件后，下一个人只会调其中
+//     一个，而那个错（一台模拟器为一个原因被扣 105 分）正是这些常量在防的事。
+//   - 段函数（第 1–5 段）留在这里而不是通道文件：它们只做顺序、短路与闸门，与
+//     behaviorAxis 是一块东西；从上往下读，就是读一遍执行顺序。
+//
+// 搬运纪律：通道函数逐字搬运（函数体与每条定价理由一个字没改）；behaviorAxis 本体
+// 按段拆成五个段函数，调用顺序、短路（markerHit）、扣分值全部照原样，并用离线重放
+// 75 份归档报告逐字节比对过。本文件若再涨到接近上限，把段函数整体搬去
+// axis_behavior_stages.go 即可——它们本身连贯，搬走不用动通道文件。
 
-import "strings"
+package main
 
 // Axis-internal weight tables. A label may appear in exactly one table; the
 // virtual_build_markers exception is handled explicitly in declarationAxis().
@@ -94,16 +116,104 @@ const firmwareVirtualPoints = 35
 // behavior axis has six priced labels, not eight, and its coverage is 6-based.
 var behaviorDisplayOnlyLabels = []string{"rom_verification", "software_drm"}
 
+// firmwareReadDeniedPoints prices a *refusal to answer* on the two firmware channels.
+//
+// Why it exists at all. A denial used to be free. `availableParameter` returns false for a
+// RESTRICTED row, so `firmwareVirtualDeductions` skipped it and the ledger showed nothing —
+// which told an attacker that closing the door is cheaper than answering. Measured in the
+// erasure experiment (本地专题文档 erasure-experiment.md（不进版本库） §4.3): `chmod 000 /sys/module` on
+// LDPlayer 9 produced RESTRICTED and the verdict did not move.
+//
+// Why 10 and not 35, and why not decisive. These two reads are *supposed* to succeed on an
+// honest handset — `/sys/module` is `-r-xr-xr-x` on every real device, and `/sys/class/dmi`
+// is absent (ENOENT) rather than denied — so a denial is anomalous. But "anomalous" is not
+// "convicted": a hardened custom ROM, an enterprise MDM profile, or a vendor SELinux policy
+// can deny a plain app the same listing without the device being virtual at all. Charging the
+// full 35 would turn a locked-down fleet phone into a confirmed emulator. Ten points is under
+// a third of the real proof, so the ledger ranks it as a suspicion, and it is never decisive.
+//
+// Ten and not eight or twelve: eight and ten are indistinguishable in effect, while ten reads
+// as a deliberate fraction of the 35 rather than a tuned constant; twelve is what
+// FRESH_BOOT_ON_AGED_ROM already costs, and that is a *measured* fact, whereas this is the
+// absence of a measurement — pricing an absence like a measurement would flatten the
+// difference the whole score is built on.
+//
+// What ten points still does: R11 forbids band A as soon as any axis carries a deduction, so
+// on an MDM phone this costs the top band. That is a real false-positive cost and it is
+// deliberate — "nothing disagreed" cannot be claimed about a device that refused to be read —
+// but it is the reason the points stay small: the band is already the whole consequence.
+const firmwareReadDeniedPoints = 10
+
 // behaviorAxis prices what the device *does*: the ten profile labels the behaviour table
 // owns, plus the three virtualization channels that read raw parameters (structural,
 // qemu boot flag, firmware). gates 是可选闸门（见 scoreGateOf）。
+//
+// 本体只做编排：五段按原顺序依次调用，段与段之间只共享一个状态 markerHit。
+// 为什么把「段」和下面的通道函数分开放：段负责**顺序、短路与闸门**（改顺序必须
+// 一眼可见），通道函数负责**读哪一个参数、判什么、值多少分**。两者混在一起时，
+// 「先扣哪条」就藏在循环和 if 里，评审只能靠读整段代码来确认账本顺序没动。
 func behaviorAxis(labels []profileLabel, parameters []Parameter, gates ...scoreGate) (scoreAxis, []scoreCap, []scoreUndetermined) {
 	gate := scoreGateOf(gates)
 	axis := newScoreAxis(axisBehavior)
 	caps := []scoreCap{}
 	undetermined := []scoreUndetermined{}
-	decided, total := 0, 0
-	markerHit := false
+
+	// 第 1 段：价目表——六条 profile 标签。这一段的判定数/通道数就是轴的覆盖率分母。
+	decided, total, markerHit, labelCaps, labelGaps := behaviorLabelChannels(labels, &axis)
+	caps = append(caps, labelCaps...)
+	undetermined = append(undetermined, labelGaps...)
+
+	// 第 2 段：结构自相矛盾 → QEMU 启动标志。先结构后标志：结构证据更难伪造。
+	// markerHit 在段内、段间都当真——一个原因只扣一次（R2）。
+	propertyDeductions, propertyCaps, markerHit := behaviorPropertyVirtualChannels(parameters, gate, markerHit)
+	axis.Deductions = append(axis.Deductions, propertyDeductions...)
+	caps = append(caps, propertyCaps...)
+
+	// 第 3 段：固件与非属性通道（DMI 表、virtio 模块）。setprop/resetprop 动不了它们，
+	// 所以它们排在前面两条之后，并且同样服从 markerHit。
+	firmwareDeductions, firmwareCaps, markerHit := behaviorFirmwareVirtualChannels(parameters, markerHit)
+	axis.Deductions = append(axis.Deductions, firmwareDeductions...)
+	caps = append(caps, firmwareCaps...)
+
+	// 第 4 段：拒绝读。A refusal to answer is not a conviction, so it is appended after every
+	// decisive channel has had its chance (R2) and it never adds a cap. It is the last thing the
+	// axis says because it is the weakest thing the axis can say: something was asked and not
+	// answered.
+	axis.Deductions = append(axis.Deductions, firmwareReadDeniedDeductions(parameters, markerHit)...)
+
+	// 第 5 段：缺口——命名，不定价，不加 cap，不动 markerHit。
+	// The refusal channels are named, not priced. A RESTRICTED cpuInfo is not evidence of
+	// anything except that the question went unanswered, and pricing it would mean charging
+	// a device for its own lockdown — the same reason FIRMWARE_READ_DENIED sits at 10 and
+	// never carries a cap. Before this line the two structural keys were invisible to the
+	// ledger: the channel said nothing and the axis printed the same document it prints for
+	// a handset that was read and agreed.
+	undetermined = append(undetermined, behaviorUndeterminedChannels(parameters, gate)...)
+
+	// environment.capBnd is deliberately NOT priced here. It is collected, projected and
+	// archived, and the archived value is always 0000000000000000 for this process — measured
+	// on a Pixel 6 and on LDPlayer 14, and true of every app-uid process on both (only init,
+	// zygote and system daemons hold 0x1ffffffffff). An app process is forked by zygote with
+	// its bounding set cleared, so a threshold over this field can only ever return "normal":
+	// a rule that cannot fire is indistinguishable from a rule that never ran, which is the
+	// same failure this repository keeps paying for. See field_dictionary.go for what the
+	// field is for now — a recorded fact, not a judgement.
+	//
+	// 收尾必须放在**全部追加之后**：第 2/3 段是往已经建好的轴里追加 35 分扣分，而
+	// finalizeScoreAxis 一旦先跑过，印出来的文档就自相矛盾——扣分合计 50 却写着轴分 85
+	// （= 100 − 15），加权总分两边都推不出来。LDPlayer 9 上实测过（结构通道正是它触发的
+	// 那一条）：轴自称 85，它自己的账本写着 50。所以 finalize 只留在这里一处。
+	finalizeScoreAxis(&axis, decided, total)
+	return axis, caps, undetermined
+}
+
+// behaviorLabelChannels 是第 1 段：定价价目表里的六条 profile 标签。
+//
+// 单独成段的理由：这是唯一按「标签」走的段，其余四段读原始参数。它的循环里有两条
+// 容易被长函数埋掉的规则——命中也必须把读不到的行的缺口报出去（§5.1），以及
+// 「未观测」（not_observed，算已判定）与「读数缺失」（default，算未判定）是两件事。
+func behaviorLabelChannels(labels []profileLabel, axis *scoreAxis) (decided, total int, markerHit bool,
+	caps []scoreCap, undetermined []scoreUndetermined) {
 	for _, rule := range behaviorScoreTable {
 		label, _ := scoreLabelByCode(labels, rule.Label)
 		total++
@@ -131,82 +241,74 @@ func behaviorAxis(labels []profileLabel, parameters []Parameter, gates ...scoreG
 			undetermined = append(undetermined, scoreUndeterminedFor(axis.Code, label))
 		}
 	}
-	// One cause, one deduction: the structural channel only speaks when the blocklist
-	// stayed silent. It adds itself after the table so the deduction order stays stable.
-	//
-	// It must still be *finalized*, which is why the axis is finalized after this point
-	// rather than before it: appending a 35-point deduction to an axis whose score was
-	// already computed printed a document that contradicted itself — deductions summing to
-	// 50 next to an axis score of 85 (= 100 − 15), and a weighted total that could not be
-	// recomputed from either. Measured on LDPlayer 9, where the structural channel is the
-	// one that fires: the axis claimed 85 while its own ledger said 50.
+	return decided, total, markerHit, caps, undetermined
+}
+
+// behaviorPropertyVirtualChannels 是第 2 段：两条从原始参数里读出来的虚拟化通道。
+//
+// One cause, one deduction: the structural channel only speaks when the blocklist
+// stayed silent. It adds itself after the table so the deduction order stays stable.
+//
+// The QEMU boot flag is the third channel, and the last one to speak. It is the
+// device's own bootloader telling the kernel it is under QEMU, which is why it is
+// priced at the same 35 as the other two: it is the same fact, observed differently.
+// It only speaks when neither of the other two did (R2), so a device that reports all
+// three does not collect 105 points for one cause.
+//
+// 环境闸门：字段集 <26 的报告里 system.bootQemu 这条通道根本不存在（since=26）。
+// 「不存在」不能被读成「读到了干净的 0」——真机和缺字段的老报告在文档上会变得
+// 一模一样，而这恰恰是这一整轮要消灭的那类误读。所以这里不判它：既不扣分，也不
+// 让它的缺席冒充阴性，改由第 5 段的环境缺口把它记成 unknown。
+func behaviorPropertyVirtualChannels(parameters []Parameter, gate scoreGate, alreadyPriced bool) (deductions []scoreDeduction, caps []scoreCap, markerHit bool) {
+	markerHit = alreadyPriced
 	if deduction, ok := structuralVirtualDeduction(parameters, markerHit); ok {
-		axis.Deductions = append(axis.Deductions, deduction)
+		deductions = append(deductions, deduction)
 		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
 		markerHit = true // one cause, one deduction: the qemu flag must not charge again.
 	}
-	// The QEMU boot flag is the third channel, and the last one to speak. It is the
-	// device's own bootloader telling the kernel it is under QEMU, which is why it is
-	// priced at the same 35 as the other two: it is the same fact, observed differently.
-	//
-	// It only speaks when neither of the other two did (R2), so a device that reports all
-	// three does not collect 105 points for one cause.
-	//
-	// 环境闸门：字段集 <26 的报告里 system.bootQemu 这条通道根本不存在（since=26）。
-	// 「不存在」不能被读成「读到了干净的 0」——真机和缺字段的老报告在文档上会变得
-	// 一模一样，而这恰恰是这一整轮要消灭的那类误读。所以这里不判它：既不扣分，也不
-	// 让它的缺席冒充阴性，改由下面的环境缺口把它记成 unknown。
 	if !gate.environmentUnknown() {
 		if deduction, ok := qemuBootFlagDeduction(parameters, markerHit); ok {
-			axis.Deductions = append(axis.Deductions, deduction)
+			deductions = append(deductions, deduction)
 			caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
 			markerHit = true
 		}
 	}
-	// The firmware and driver channels are stronger than any property, because they are not
-	// properties: DMI is a table the kernel registers or does not, and /sys/module is the set
-	// of drivers the running kernel actually loaded. setprop and resetprop cannot touch
-	// either one. They are still priced the same 35 and still yield to the channels above
-	// (R2), so a device that trips several of them is charged once.
+	return deductions, caps, markerHit
+}
+
+// behaviorFirmwareVirtualChannels 是第 3 段。
+//
+// The firmware and driver channels are stronger than any property, because they are not
+// properties: DMI is a table the kernel registers or does not, and /sys/module is the set
+// of drivers the running kernel actually loaded. setprop and resetprop cannot touch
+// either one. They are still priced the same 35 and still yield to the channels above
+// (R2), so a device that trips several of them is charged once.
+func behaviorFirmwareVirtualChannels(parameters []Parameter, alreadyPriced bool) (deductions []scoreDeduction, caps []scoreCap, markerHit bool) {
+	markerHit = alreadyPriced
 	for _, deduction := range firmwareVirtualDeductions(parameters, markerHit) {
-		axis.Deductions = append(axis.Deductions, deduction)
+		deductions = append(deductions, deduction)
 		caps = append(caps, scoreCap{Code: "DECISIVE_VIRTUAL_BUILD", Band: bandD, Reason: deduction.Detail})
 		markerHit = true
 	}
-	// A refusal to answer is not a conviction, so it is appended after every decisive channel
-	// has had its chance (R2) and it never adds a cap. It is the last thing the axis says
-	// because it is the weakest thing the axis can say: something was asked and not answered.
-	axis.Deductions = append(axis.Deductions, firmwareReadDeniedDeductions(parameters, markerHit)...)
-	// The refusal channels are named, not priced. A RESTRICTED cpuInfo is not evidence of
-	// anything except that the question went unanswered, and pricing it would mean charging
-	// a device for its own lockdown — the same reason FIRMWARE_READ_DENIED sits at 10 and
-	// never carries a cap. Before this line the two structural keys were invisible to the
-	// ledger: the channel said nothing and the axis printed the same document it prints for
-	// a handset that was read and agreed.
-	undetermined = append(undetermined, structuralChannelGaps(parameters)...)
-	// 环境闸门：字段集 24/25 的报告没有 environment.overlayEvidence（since=25）与
-	// system.bootQemu（since=26）——这两条就是这份报告里「环境维度」的全部通道。
-	// 一条都不存在时，环境既不能判成虚拟，也不能判成干净，只能记成 unknown 并说明
-	// 原因是字段集，不是权限，也不是设备拒绝回答（那是 RESTRICTED 的语义）。
-	// 记成一条缺口而不是两条：修法是同一个（换字段集重采），拆成两条会让运维以为
-	// 有两处独立问题要处理。
+	return deductions, caps, markerHit
+}
+
+// behaviorUndeterminedChannels 是第 5 段：把「问了但没答上」和「字段集里压根没有」分开记成缺口。
+//
+// 环境闸门：字段集 24/25 的报告没有 environment.overlayEvidence（since=25）与
+// system.bootQemu（since=26）——这两条就是这份报告里「环境维度」的全部通道。
+// 一条都不存在时，环境既不能判成虚拟，也不能判成干净，只能记成 unknown 并说明
+// 原因是字段集，不是权限，也不是设备拒绝回答（那是 RESTRICTED 的语义）。
+// 记成一条缺口而不是两条：修法是同一个（换字段集重采），拆成两条会让运维以为
+// 有两处独立问题要处理。
+func behaviorUndeterminedChannels(parameters []Parameter, gate scoreGate) []scoreUndetermined {
+	undetermined := structuralChannelGaps(parameters)
 	if gate.environmentUnknown() {
-		undetermined = append(undetermined, scoreUndetermined{Axis: axisBehavior,
+		return append(undetermined, scoreUndetermined{Axis: axisBehavior,
 			Keys:   environmentGateKeys(gate),
 			Reason: scoreUndecidedFieldSetNoEnvironment})
-	} else {
-		undetermined = append(undetermined, qemuBootFlagGaps(parameters)...)
 	}
-	// environment.capBnd is deliberately NOT priced here. It is collected, projected and
-	// archived, and the archived value is always 0000000000000000 for this process — measured
-	// on a Pixel 6 and on LDPlayer 14, and true of every app-uid process on both (only init,
-	// zygote and system daemons hold 0x1ffffffffff). An app process is forked by zygote with
-	// its bounding set cleared, so a threshold over this field can only ever return "normal":
-	// a rule that cannot fire is indistinguishable from a rule that never ran, which is the
-	// same failure this repository keeps paying for. See field_dictionary.go for what the
-	// field is for now — a recorded fact, not a judgement.
-	finalizeScoreAxis(&axis, decided, total)
-	return axis, caps, undetermined
+	return append(undetermined, qemuBootFlagGaps(parameters)...)
 }
 
 // virtualEvidenceConfirmed reports whether this capture has already been identified as a
@@ -243,314 +345,4 @@ func virtualEvidenceConfirmed(labels []profileLabel, parameters []Parameter, gat
 		return true
 	}
 	return false
-}
-
-// structuralVirtualRead collects the two structural channel readings from the archive.
-// Shared by the deduction and by the usage-axis suppression so both ask the same question
-// from the same evidence; a second reader would be a second definition.
-func structuralVirtualRead(parameters []Parameter) map[string]string {
-	values := make(map[string]string, 2)
-	for _, key := range []string{"cpu.cpuInfo", "system.boardPlatform"} {
-		for _, p := range parameters {
-			if p.Group+"."+p.Key != key || p.Status != "AVAILABLE" || p.Value == nil {
-				continue
-			}
-			values[key] = *p.Value
-			break
-		}
-	}
-	return values
-}
-
-// structuralVirtualDeduction is the escape hatch for an emulator that defeats the blocklist.
-//
-// It is silent when the marker rule already hit: one cause, one deduction (R2). It is also
-// silent when neither structural channel has anything to say, which is the normal case for
-// a real handset and must stay that way — a channel that reports "unrecognised" as evidence
-// would fire on every ARM part we have not seen yet.
-func structuralVirtualDeduction(parameters []Parameter, markerHit bool) (scoreDeduction, bool) {
-	if markerHit {
-		return scoreDeduction{}, false
-	}
-	values := structuralVirtualRead(parameters)
-	keys := make([]string, 0, 2)
-	for _, key := range []string{"cpu.cpuInfo", "system.boardPlatform"} {
-		if strings.TrimSpace(values[key]) != "" {
-			keys = append(keys, key)
-		}
-	}
-	basis := structuralVirtualEvidence(values)
-	if len(basis) == 0 {
-		return scoreDeduction{}, false
-	}
-	// The detail names the measurement, not a verdict. "This is an emulator" is a
-	// conclusion; "cpuInfo reports a desktop part while the device declares a handset" is
-	// what was observed, and the reader can disagree with it.
-	detail := "设备自相矛盾：" + strings.Join(basis, "、")
-	if cpuInfoContradictsHandset(values["cpu.cpuInfo"]) {
-		detail += "（cpu.cpuInfo=" + strings.TrimSpace(values["cpu.cpuInfo"]) + "）"
-	}
-	if boardPlatformIsGeneric(values["system.boardPlatform"]) {
-		detail += "（system.boardPlatform=" + strings.TrimSpace(values["system.boardPlatform"]) + "）"
-	}
-	return scoreDeduction{
-		Code:   "STRUCTURAL_VIRTUAL_EVIDENCE",
-		Label:  "structural_virtual_evidence",
-		Axis:   axisBehavior,
-		Points: structuralVirtualPoints,
-		Keys:   keys,
-		Detail: detail,
-	}, true
-}
-
-// structuralChannelGaps names the two structural channels that could not be read.
-//
-// structuralVirtualRead walks `parameters` directly and skips every row that is not
-// AVAILABLE, which means a RESTRICTED or UNAVAILABLE cpuInfo left no trace anywhere: the
-// channel silently said nothing, and the axis reported exactly what it reports on a handset
-// that was read and agreed. R4 already requires the opposite for the table labels — every
-// row that could not answer becomes a named gap — and these two keys are the only ones the
-// behaviour axis reads without going through a label.
-//
-// Measured 2026-11-27 across 61 archived reports: cpu.cpuInfo is AVAILABLE in 60 and
-// UNAVAILABLE in 1; system.boardPlatform is AVAILABLE in 58 and absent in 3. On a handset
-// both are ordinary readable sources, so "could not read" is itself the signal worth naming.
-//
-// A key the report never carried is deliberately NOT named: that is "this capture predates
-// the field", not "we asked and were refused". Same line hardware_facts.go draws for
-// `unregistered_soc`, and the reason `parameterStatus` returns "" for an absent row.
-func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
-	gaps := []scoreUndetermined{}
-	for _, key := range []string{"cpu.cpuInfo", "system.boardPlatform"} {
-		switch status := parameterStatus(parameters, key); status {
-		case "RESTRICTED", "UNAVAILABLE":
-			gaps = append(gaps, scoreUndetermined{Axis: axisBehavior,
-				Keys: []string{key}, Reason: status})
-		}
-	}
-	return gaps
-}
-
-// scoreReasonBootFlagZero names a boot flag that exists and denies QEMU.
-//
-// It is a gap rather than a pass. ro.boot.qemu is absent on every handset in the library —
-// all 14 real-device reports read UNAVAILABLE — and every capture that carries a value at
-// all came from an emulator session (15 × "1", 6 × "0", measured 2026-11-27). A property
-// that is present is already a deviation from the handset shape, so "0" is recorded rather
-// than filed as a clean read. It is not priced because the emulator sessions that carry it
-// are already convicted by other channels; all this needs to do is leave a trace.
-const scoreReasonBootFlagZero = "QEMU_FLAG_ZERO"
-
-// scoreReasonUnrecognisedBootFlag names a boot flag whose spelling the rule does not know.
-// AOSP writes "1"; anything else is a captured fact nobody can interpret, and an
-// unrecognised spelling must never look like a clean read.
-const scoreReasonUnrecognisedBootFlag = "UNRECOGNISED_BOOT_FLAG"
-
-// qemuBootFlagGaps records a boot flag the deduction could not act on.
-//
-// The deduction above prices exactly one spelling, "1". Every other value falls through
-// silently, and "silent" is the same output an honest handset produces. This function is
-// the trace for the other two shapes, and it is a gap in both cases on purpose: an
-// unrecognised spelling is not evidence of QEMU, it is evidence that this channel was not
-// comparable — the same distinction UNPARSEABLE_PARTITION_DATES draws in the usage axis.
-//
-// Note that the shipped collector cannot produce the "unrecognised" state:
-// DeviceCollectors.kt whitelists ro.boot.qemu against `[01]` and coerces anything else to a
-// null reading, which surfaces as UNAVAILABLE. So a gap here means the report did not come
-// from the shipped APK, and the server must make that judgement itself rather than trust the
-// client's filter. UNAVAILABLE stays silent because it is indistinguishable from a handset
-// that never had the property, and 14 of 14 real reports read exactly that.
-func qemuBootFlagGaps(parameters []Parameter) []scoreUndetermined {
-	for _, p := range parameters {
-		if p.Group+"."+p.Key != "system.bootQemu" || p.Status != "AVAILABLE" || p.Value == nil {
-			continue
-		}
-		switch strings.TrimSpace(*p.Value) {
-		case "1":
-			return nil // priced by qemuBootFlagDeduction above
-		case "0":
-			return []scoreUndetermined{{Axis: axisBehavior,
-				Keys: []string{"system.bootQemu"}, Reason: scoreReasonBootFlagZero}}
-		default:
-			return []scoreUndetermined{{Axis: axisBehavior,
-				Keys: []string{"system.bootQemu"}, Reason: scoreReasonUnrecognisedBootFlag}}
-		}
-	}
-	return nil
-}
-
-// qemuBootFlagDeduction prices system.bootQemu == "1".
-//
-// This is the device's own bootloader telling the kernel it is running under QEMU. It is
-// the same fact as the other two channels, so it is worth the same 35 points, and it stays
-// silent when either of them already spoke (R2, one cause one deduction). A device that
-// reports all three must not collect 105 points for one cause.
-//
-// It is deliberately the *last* channel to speak, because it is the easiest to silence:
-// ro.boot.qemu is a property, and `resetprop` can delete it. But deletion is
-// indistinguishable from never having been set — a real handset and an emulator that wiped
-// the flag both read UNAVAILABLE. That asymmetry is why this channel can only add
-// evidence, never vouch for cleanliness: a missing flag is not a clean bill of health.
-//
-// The detail names the measurement rather than the verdict, so a reader can disagree.
-func qemuBootFlagDeduction(parameters []Parameter, alreadyPriced bool) (scoreDeduction, bool) {
-	if alreadyPriced {
-		return scoreDeduction{}, false
-	}
-	for _, p := range parameters {
-		if p.Group+"."+p.Key != "system.bootQemu" || p.Status != "AVAILABLE" || p.Value == nil {
-			continue
-		}
-		if strings.TrimSpace(*p.Value) != "1" {
-			// "0" is a real answer and means the bootloader did not claim QEMU. Anything
-			// else is a value we do not recognise, and an unrecognised value is not
-			// evidence — a channel that fires on surprises would fire on every new format.
-			return scoreDeduction{}, false
-		}
-		return scoreDeduction{
-			Code:   "QEMU_BOOT_FLAG",
-			Label:  "qemu_boot_flag",
-			Axis:   axisBehavior,
-			Points: qemuBootFlagPoints,
-			Keys:   []string{"system.bootQemu"},
-			Detail: "bootloader 自报 QEMU 启动（system.bootQemu=1）",
-		}, true
-	}
-	return scoreDeduction{}, false
-}
-
-// firmwareVirtualDeductions prices the two channels that are not properties at all.
-//
-// A property can be rewritten or deleted with setprop/resetprop. A DMI table cannot: the
-// kernel either registers the DMI class or it does not, and on every ARM handset it does
-// not. The loaded module list cannot be edited either without unloading a driver. So these
-// two are the strongest evidence we have — stronger than ro.boot.qemu, which is just a
-// string somebody could delete.
-//
-// They still yield to the channels above (R2, one cause one deduction), and they yield to
-// each other: a device reporting both a DMI table and virtio drivers is one emulator, not
-// two findings. Only the first is charged, so the ledger stays one-cause-one-line.
-//
-// "none" is a real answer and must stay silent: every ARM handset reports dmiIdentity=none
-// and virtualModules=none, and a channel that fired on those would convict every phone in
-// the fleet. A RESTRICTED reading is a gap, never a clean result — which is why the readers
-// return null rather than "none" when the directory listing is denied.
-func firmwareVirtualDeductions(parameters []Parameter, alreadyPriced bool) []scoreDeduction {
-	if alreadyPriced {
-		return nil
-	}
-	deductions := make([]scoreDeduction, 0, 2)
-	for _, channel := range []struct {
-		key, code, label, detail string
-		hits                     func(string) bool
-	}{
-		{
-			key: "system.dmiIdentity", code: "DMI_FIRMWARE_TABLE", label: "dmi_firmware_table",
-			detail: "固件暴露 DMI 标识（ARM 手机不注册 DMI 类）",
-			hits:   dmiIdentityIsGuest,
-		},
-		{
-			key: "system.virtualModules", code: "VIRTIO_DRIVER_LOADED", label: "virtio_driver_loaded",
-			detail: "内核加载了虚拟化驱动模块",
-			hits:   virtualModulesAreLoaded,
-		},
-	} {
-		value, ok := availableParameter(parameters, channel.key)
-		if !ok || !channel.hits(value) {
-			continue
-		}
-		deductions = append(deductions, scoreDeduction{
-			Code:   channel.code,
-			Label:  channel.label,
-			Axis:   axisBehavior,
-			Points: firmwareVirtualPoints,
-			Keys:   []string{channel.key},
-			Detail: channel.detail + "（" + channel.key + "=" + value + "）",
-		})
-		// One cause, one deduction: stop after the first channel that fires.
-		break
-	}
-	return deductions
-}
-
-// firmwareReadDeniedPoints prices a *refusal to answer* on the two firmware channels.
-//
-// Why it exists at all. A denial used to be free. `availableParameter` returns false for a
-// RESTRICTED row, so `firmwareVirtualDeductions` skipped it and the ledger showed nothing —
-// which told an attacker that closing the door is cheaper than answering. Measured in the
-// erasure experiment (本地专题文档 erasure-experiment.md（不进版本库） §4.3): `chmod 000 /sys/module` on
-// LDPlayer 9 produced RESTRICTED and the verdict did not move.
-//
-// Why 10 and not 35, and why not decisive. These two reads are *supposed* to succeed on an
-// honest handset — `/sys/module` is `-r-xr-xr-x` on every real device, and `/sys/class/dmi`
-// is absent (ENOENT) rather than denied — so a denial is anomalous. But "anomalous" is not
-// "convicted": a hardened custom ROM, an enterprise MDM profile, or a vendor SELinux policy
-// can deny a plain app the same listing without the device being virtual at all. Charging the
-// full 35 would turn a locked-down fleet phone into a confirmed emulator. Ten points is under
-// a third of the real proof, so the ledger ranks it as a suspicion, and it is never decisive.
-//
-// Ten and not eight or twelve: eight and ten are indistinguishable in effect, while ten reads
-// as a deliberate fraction of the 35 rather than a tuned constant; twelve is what
-// FRESH_BOOT_ON_AGED_ROM already costs, and that is a *measured* fact, whereas this is the
-// absence of a measurement — pricing an absence like a measurement would flatten the
-// difference the whole score is built on.
-//
-// What ten points still does: R11 forbids band A as soon as any axis carries a deduction, so
-// on an MDM phone this costs the top band. That is a real false-positive cost and it is
-// deliberate — "nothing disagreed" cannot be claimed about a device that refused to be read —
-// but it is the reason the points stay small: the band is already the whole consequence.
-const firmwareReadDeniedPoints = 10
-
-// firmwareReadDeniedDeductions is the third state of the firmware channels, and it is
-// deliberately a *separate* function from firmwareVirtualDeductions rather than a third branch
-// inside it. Two reasons, both mechanical:
-//
-//   - The caller attaches DECISIVE_VIRTUAL_BUILD to everything firmwareVirtualDeductions
-//     returns. A 10-point non-decisive trace returned from the same slice would inherit a
-//     decisive cap, which is exactly what this rule must never have.
-//   - `virtualEvidenceConfirmed` asks firmwareVirtualDeductions "is this machine known to be
-//     virtual?". A denial answers "we could not look", which is the opposite question. If it
-//     shared the slice, a locked-down handset would suppress its own
-//     FRESH_BOOT_ON_AGED_ROM deduction — one wrong answer silently fixing another.
-//
-// `alreadyPriced` carries R2: when a genuine channel has already convicted this device, the
-// denial is the same machine refusing the same read, not a second finding.
-func firmwareReadDeniedDeductions(parameters []Parameter, alreadyPriced bool) []scoreDeduction {
-	if alreadyPriced {
-		return nil
-	}
-	for _, channel := range []struct {
-		key, code, label, detail string
-	}{
-		{
-			key: "system.dmiIdentity", code: "FIRMWARE_READ_DENIED", label: "firmware_read_denied",
-			detail: "固件通道被拒绝读取（真机 /sys/class/dmi 不存在，返回 ENOENT 而非 EACCES）",
-		},
-		// `system.virtualModules` 曾经也在这张表里，2026-12-07 **删除**，理由是一次实测：
-		//
-		// 原版 Pixel 6（oriole，AP2A.240905.003.F1，真 Google 签名）上：
-		//   ls -ldZ /sys/module → drwxr-xr-x root root u:object_r:sysfs:s0   （DAC 人人可读）
-		//   adb shell run-as com.sigmark.app ls /sys/module → Permission denied（SELinux 拒绝）
-		//
-		// 也就是说旧注释那句「真机 /sys/module 为 -r-xr-x，普通 App 可列」是**错的**：
-		// Android 14 原厂系统上 untrusted_app 就列不了。于是 RESTRICTED 在诚实设备上
-		// 必然出现，这条扣分对诚实设备是**-10 分的误报**——诚实基准第一次跑就抓到了它。
-		//
-		// 一条在诚实设备上必然失败、在伪装设备上未必通过的通道，不携带任何信息。
-		// 保留它只会让每台原厂机掉一档。区分「DAC 拒绝」与「SELinux 拒绝」需要 statMode
-		// 那条路（HAS_READ 但无列目录权），那是另一个通道的事，不该混在这里。
-	} {
-		if parameterStatus(parameters, channel.key) != "RESTRICTED" {
-			continue
-		}
-		return []scoreDeduction{{
-			Code:   channel.code,
-			Label:  channel.label,
-			Axis:   axisBehavior,
-			Points: firmwareReadDeniedPoints,
-			Keys:   []string{channel.key},
-			Detail: channel.detail + "：" + channel.key + "=RESTRICTED",
-		}}
-	}
-	return nil
 }

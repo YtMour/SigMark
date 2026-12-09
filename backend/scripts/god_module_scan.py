@@ -45,15 +45,24 @@ def scan_go(path: Path):
     lines = text.split("\n")
     starts = [i for i, line in enumerate(lines) if re.match(r"^func\s", line)]
     funcs = len(starts)
-    longest, longest_name = 0, ""
+    longest, longest_name, longest_index = 0, "", -1
     for idx, start in enumerate(starts):
         end = starts[idx + 1] if idx + 1 < len(starts) else len(lines)
         size = end - start
         if size > longest:
             longest = size
             longest_name = lines[start].strip()[:60]
+            longest_index = idx
     decls = len([l for l in lines if re.match(r"^(type|const|var)\b", l)])
-    return len(lines), funcs, longest, longest_name, decls
+    # 最长函数里有几行是「字面量条目」（`Code:` 一类）。用来区分
+    # 「一个函数塞满判据逻辑」与「一个函数就是一张登记表」——
+    # 后者是数据，拆开只会把同一张表摊散，而顺序往往就是语义。
+    literal_rows = 0
+    if longest_index >= 0:
+        span_start = starts[longest_index]
+        span_end = starts[longest_index + 1] if longest_index + 1 < len(starts) else len(lines)
+        literal_rows = sum(1 for l in lines[span_start:span_end] if re.match(r"^\s*Code:\s", l))
+    return len(lines), funcs, longest, longest_name, decls, literal_rows
 
 
 def scan_other(path: Path):
@@ -70,12 +79,15 @@ def scan_other(path: Path):
             longest = size
             longest_name = lines[start].strip()[:60]
     decls = len([l for l in lines if re.match(r"^(export\s+)?(type|interface|enum)\b", l)])
-    return len(lines), funcs, longest, longest_name, decls
+    return len(lines), funcs, longest, longest_name, decls, 0
 
-def shape_of(lines, funcs, longest, decls):
+def shape_of(lines, funcs, longest, decls, literal_rows=0):
     # 只有**同时又长又简单**才算数据型：行数超一半阈值、或声明块超阈值，
     # 且函数少、无长函数。否则一个 60 行 2 函数的小文件也会被误判成「数据」，
     # 把真正的超标量掩盖掉（第一次跑出 178 个"数据型"就是这么来的）。
+    if literal_rows >= 8:
+        # 单函数但内容是字面量登记表（≥8 条 Code 条目）：数据，不拆。
+        return "数据/配置型（长但简单）"
     if funcs <= 6 and longest < FUNC_LIMIT and (lines > LINE_LIMIT // 2 or decls > DECL_LIMIT):
         return "数据/配置型（长但简单）"
     if longest >= 200:
@@ -100,8 +112,8 @@ def main() -> int:
                 numbers = scan_go(path) if is_go else scan_other(path)
             except OSError:
                 continue
-            lines, funcs, longest, longest_name, decls = numbers
-            shape = shape_of(lines, funcs, longest, decls)
+            lines, funcs, longest, longest_name, decls, literal_rows = numbers
+            shape = shape_of(lines, funcs, longest, decls, literal_rows)
             # 数据型不参与打分（2026-12-09 加）。
             #
             # 为什么：上一轮我人工否掉了 declaration_registry_batch4.go（272 行字面量）与

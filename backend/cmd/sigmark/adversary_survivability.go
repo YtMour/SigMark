@@ -20,25 +20,26 @@ package main
 //
 // ## 这个文件里放什么（拆分依据）
 //
-// 原来只有一个文件 753 行、`surviveOf` 一个函数 263 行。现在按「一份报告的内部」与
-// 「多份报告之间 + 对外形状」切开：
+// 原来只有一个文件 753 行、`surviveOf` 一个函数 263 行。现在按「一份报告的内部」、
+// 「多份报告之间」与「对外形状」切开：
 //
-//   - 本文件：**契约 + 汇总 + 出口**。状态/真相层的词表、surviveChannel/surviveReport 的
-//     JSON 形状、资产行与舰队总数、数据库读取、HTTP 入口。
+//   - 本文件：**契约 + 出口**。状态/真相层的词表、surviveChannel/surviveReport/
+//     surviveAsset/surviveFleet 的 JSON 形状、数据库读取、盲测集折算、HTTP 入口与路由。
+//   - adversary_survivability_aggregate.go：**汇总层**。surviveAggregate 及其四个阶段。
 //   - adversary_survivability_channels.go：**八条通道各自怎么读、怎么判**。
 //
 // 边界这么定的理由：形状与词表是两边共用的**契约**，改一个 `json:"..."` 或一个状态名会
 // 同时动到判定和看板，把它放在判定旁边会让「改文案」看起来像「改判据」；而汇总类函数
 // （最新一份、最差一份、平均、缺口并集、最弱通道）没有两份以上报告就不成立，和单份判定
-// 是两种测试。仓库里的先例是 hardwareFactsLabel 470 行拆成 11 条通道后编排只剩 25 行。
+// 是两种测试。汇总层再单独成文件，是因为 surviveAggregate 一度长到 125 行：它和契约挤
+// 在一起时，只改一个状态词表也要滚过两百行纯算术，视线被拉走之后最容易改错判据。
+// 仓库里的先例是 hardwareFactsLabel 470 行拆成 11 条通道后编排只剩 25 行。
 
 import (
 	"context"
 	"encoding/json"
 	"log"
 	"net/http"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -128,188 +129,6 @@ type surviveFleet struct {
 	WeakestChannel       string   `json:"weakestChannel,omitempty"`
 	Gaps                 []string `json:"gaps"`
 	Note                 string   `json:"note"`
-}
-
-// surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
-func surviveAggregate(captures []assetSurviveCapture, blind map[string]bool) ([]surviveAsset, surviveFleet) {
-	type bucket struct {
-		reports    int
-		identities map[string]bool
-		coreSets   map[string]bool
-		latest     surviveReport
-		latestAt   time.Time
-		values     []float64
-		disguised  int
-	}
-	buckets := map[string]*bucket{}
-	order := []string{}
-	for _, capture := range captures {
-		if capture.AssetID == "" {
-			continue
-		}
-		item, ok := buckets[capture.AssetID]
-		if !ok {
-			item = &bucket{identities: map[string]bool{}, coreSets: map[string]bool{}}
-			buckets[capture.AssetID] = item
-			order = append(order, capture.AssetID)
-		}
-		item.reports++
-		identity := strings.TrimSpace(capture.Report.Model) + "|" + capture.Report.Device
-		if strings.Trim(identity, "|") != "" {
-			item.identities[identity] = true
-		}
-		if capture.Report.CoreSet != "" {
-			item.coreSets[capture.Report.CoreSet] = true
-		}
-		if capture.Report.Survivability != nil {
-			item.values = append(item.values, *capture.Report.Survivability)
-		}
-		if capture.Report.Status == surviveVerdictDisguised {
-			item.disguised++
-		}
-		if item.latestAt.IsZero() || capture.CapturedAt.After(item.latestAt) {
-			item.latestAt = capture.CapturedAt
-			item.latest = capture.Report
-		}
-	}
-
-	rows := make([]surviveAsset, 0, len(buckets))
-	for _, assetID := range order {
-		item := buckets[assetID]
-		row := surviveAsset{
-			AssetID:     assetID,
-			Reports:     item.reports,
-			Disguised:   item.disguised,
-			Identities:  sortedSet(item.identities),
-			CoreSets:    sortedSet(item.coreSets),
-			Latest:      item.latest,
-			BlindSet:    blind[assetID],
-			VerdictText: surviveVerdictText(item.latest, len(item.identities), len(item.coreSets)),
-		}
-		if len(item.values) > 0 {
-			// 最差的那一份才是这台机器的真实战绩：只报告最新一份，红方换回「清白身份」
-			// 就能把看板刷绿，而这恰恰是伪装实验台最常做的事。
-			sum, worst := 0.0, item.values[0]
-			for _, value := range item.values {
-				sum += value
-				if value < worst {
-					worst = value
-				}
-			}
-			mean := sum / float64(len(item.values))
-			row.Worst, row.Mean = &worst, &mean
-		}
-		if !item.latestAt.IsZero() {
-			row.LastCapture = item.latestAt.UTC().Format(time.RFC3339)
-		}
-		rows = append(rows, row)
-	}
-	// 排序：先按 S 从低到高（最惨的最需要看），再按报告数降序。
-	sort.SliceStable(rows, func(i, j int) bool {
-		left, right := rows[i].Latest.Survivability, rows[j].Latest.Survivability
-		if left == nil || right == nil {
-			return (left == nil) != (right == nil) && right == nil
-		}
-		if *left != *right {
-			return *left < *right
-		}
-		return rows[i].Reports > rows[j].Reports
-	})
-
-	fleet := surviveFleet{
-		Version: adversarySurvivabilityVersion,
-		Assets:  len(rows),
-		Gaps:    missingChannelGaps(rows),
-		Note: "S = 一致通道 / (一致 + 冲突)。未读与无参照的通道不进分母，单列为缺口。" +
-			"盲测集计入行数但不计入平均——那是用来打分的，不是用来调规则的。",
-	}
-	// 计数按**报告**而不是按资产：一个资产下混着「清白样本」和「伪装样本」时，
-	// 按资产数会把两者折成一个数，红方只要多跑一份干净样本就能稀释战绩。
-	total, counted := 0.0, 0
-	for _, row := range rows {
-		if row.BlindSet {
-			fleet.BlindSetAssets++
-		}
-	}
-	for _, capture := range captures {
-		if blind[capture.AssetID] {
-			continue
-		}
-		fleet.Reports++
-		switch capture.Report.Status {
-		case surviveVerdictDisguised:
-			fleet.Disguised++
-		case surviveVerdictConsistent:
-			fleet.Consistent++
-		default:
-			fleet.Insufficient++
-		}
-		if capture.Report.Survivability != nil {
-			total += *capture.Report.Survivability
-			counted++
-		}
-	}
-	if counted > 0 {
-		value := total / float64(counted)
-		fleet.AverageSurvivability = &value
-	}
-	fleet.WeakestChannel = weakestChannelOf(rows)
-	return rows, fleet
-}
-
-var blindSetLabels = map[string]bool{}
-
-func sortedSet(set map[string]bool) []string {
-	out := make([]string, 0, len(set))
-	for key := range set {
-		if strings.TrimSpace(key) != "" {
-			out = append(out, key)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func surviveVerdictText(report surviveReport, identities, coreSets int) string {
-	switch report.Status {
-	case surviveVerdictDisguised:
-		return "伪装没守住：" + strconv.Itoa(report.Conflicts) + " 条独立通道与声明冲突（声明 " +
-			strconv.Itoa(identities) + " 个身份，实测 " + strconv.Itoa(coreSets) + " 套核集）"
-	case surviveVerdictConsistent:
-		return "这一轮伪装在 " + strconv.Itoa(report.Evaluated) + " 条可判定通道上自洽；不能推出「是真的」"
-	default:
-		return "没有可判定通道：这台机器的读数为空或 SoC 未登记，先补采集再谈存活率"
-	}
-}
-
-// missingChannelGaps 收齐所有行里「我们还没实现」的通道，去重后返回。这就是蓝方的待办清单。
-func missingChannelGaps(rows []surviveAsset) []string {
-	seen := map[string]bool{}
-	for _, row := range rows {
-		for _, gap := range row.Latest.Gaps {
-			seen[gap] = true
-		}
-	}
-	return sortedSet(seen)
-}
-
-// weakestChannelOf 找出冲突最多的通道。红方看这个知道往哪打，蓝方看这个知道哪里薄。
-func weakestChannelOf(rows []surviveAsset) string {
-	counts := map[string]int{}
-	for _, row := range rows {
-		for _, channel := range row.Latest.Channels {
-			if channel.State == surviveConflict {
-				counts[channel.Key]++
-			}
-		}
-	}
-	best, bestCount := "", 0
-	for key, count := range counts {
-		if count > bestCount || (count == bestCount && key < best) {
-			best, bestCount = key, count
-		}
-	}
-	return best
 }
 
 type assetSurviveCapture struct {

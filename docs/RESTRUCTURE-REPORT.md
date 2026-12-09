@@ -84,3 +84,26 @@
    于是「它不在判定链上」恒真、静默通过。现在清单里的每个名字都必须真实存在。
 6. **切两块超行数就切三块，不要删注释凑数**——`core_family` 那位主动说明
    「要么砍注释、要么切三块，我选后者」，这是对的。
+
+---
+
+## 五、终检（第 10 轮，全部实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `go test ./... -count=1` | 全绿（`cmd/sigmark` + `cmd/sigmark-mcp`） |
+| `go vet ./cmd/sigmark` | 干净 |
+| e2e 契约 | **37 PASS / 0 FAIL** |
+| security 面 | **35 PASS / 0 FAIL** |
+| App 单测（`:app:testDebugUnitTest`） | BUILD SUCCESSFUL |
+| 离线重放 75 份 | `D0F3B3BF…E458`，与基线逐字节相同 |
+| web `tsc --noEmit` | 干净 |
+| web `node --test` | **238 pass / 0 fail** |
+| web `vite build` | 成功 |
+| `god_module_scan.py` | 执行型超标 **0**，数据型 6（按设计不计分） |
+| `readyz` | ready，fieldSet 34，活跃 5 份 |
+| `/api/downloads/current` | 1.32.0 / 79 / `befd6b06…` |
+| 远端同步 | `local = remote = 815e5a5`，工作区干净 |
+
+**唯一未完成项**：第二台真机 `35241FDF6S1P3K` 持续 offline（`adb kill-server` + `start-server` 后仍空列表），
+1.32.0 未装上去。第一台 `1B261FDF6000Q3` 已装 1.32.0 并核对 `versionCode=79 / versionName=1.32.0`。

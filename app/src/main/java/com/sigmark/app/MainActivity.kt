@@ -97,10 +97,11 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val upload by viewModel.upload.collectAsStateWithLifecycle()
                 val saved by viewModel.saved.collectAsStateWithLifecycle()
+                val batch by viewModel.batch.collectAsStateWithLifecycle()
                 val decorate = windowDecorator()
                 val screenState = remember(state, decorate) { state.copy(snapshot = state.snapshot?.let(decorate)) }
-                SigMarkScreen(screenState, upload, saved, { viewModel.collectAll(decorate, it) }, viewModel::selectReport, viewModel::removeReport, viewModel::setAssociation,
-                    viewModel::setFeedback, viewModel::submitUpload, onTestKey = { viewModel.testKey(decorate) }, onRefresh = { viewModel.refresh(refreshRadio = true, decorate = decorate) },
+                SigMarkScreen(screenState, upload, saved, batch, { viewModel.collectAll(decorate, it) }, viewModel::selectReport, viewModel::removeReport, viewModel::setAssociation,
+                    viewModel::setFeedback, viewModel::submitUpload, viewModel::uploadAll, onTestKey = { viewModel.testKey(decorate) }, onRefresh = { viewModel.refresh(refreshRadio = true, decorate = decorate) },
                     onRoute = { viewModel.collectAll(decorate, CapturePlan.NETWORK, it) },
                     onUsb = { viewModel.collectAll(decorate, CapturePlan.USB, usb=it) },
                     onGnss = { viewModel.collectAll(decorate, CapturePlan.GNSS, gnss=it) },

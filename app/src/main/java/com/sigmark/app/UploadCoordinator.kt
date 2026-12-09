@@ -23,6 +23,7 @@ internal class UploadCoordinator(
     private val shelfIO: kotlinx.coroutines.CoroutineDispatcher,
     private val upload: DraftSubscriptions<SampleUpload?>,
     private val saved: DraftSubscriptions<List<SavedSample>>,
+    private val batch: DraftSubscriptions<UploadBatchProgress>,
     private val reports: ReportLoader,
 ) {
     /** 备注：只改草稿里的文字，不改发送状态。 */
@@ -62,6 +63,72 @@ internal class UploadCoordinator(
             catch (e: Exception) { upload.set(attempt.copy(sending = false, error =
                 if (e is LanFailure) e.message.orEmpty() else "报告已保存在手机。请连接后台所在的 Wi-Fi，再上传这份报告。")) }
         }
+    }
+
+    /**
+     * 全部上传：按报告库列表**显示顺序**逐份发送，一份发完再接下一份，绝不并发。
+     *
+     * 为什么串行：服务端按 `received_at` 落库，并发发出 12 个请求会让「先采的报告后到」，
+     * 报告库的时间顺序与真实采集顺序脱钩；同时并发也让「成功 N、失败 M」说不清是哪几份。
+     * 队列在开始那一刻就从列表里冻结，所以中途有成功项从待上传列表消失也不会错位。
+     *
+     * 单份失败只记一次账，绝不中断整批：整批因为第 3 份断网就停掉，剩下 9 份又回到
+     * 「等人一份份点」的老路上，那正是这次要修的东西。
+     */
+    internal fun submitAll() {
+        val target = endpoint ?: return
+        val store = shelf ?: return
+        if (batch.current.running || host.busy()) return
+        val queue = saved.current.filterNot { it.sent }
+        if (queue.isEmpty()) return
+        batch.set(UploadBatchProgress(total = queue.size, running = true))
+        host.scope.launch {
+            var done = 0
+            var ok = 0
+            var bad = 0
+            val failedIds = linkedSetOf<String>()
+            try {
+                for (row in queue) {
+                    batch.update { it.copy(current = row.id) }
+                    val delivered = try { sendOne(target, store, row.id) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { false }
+                    if (delivered) {
+                        ok++
+                        saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true) else it } }
+                    } else {
+                        bad++
+                        failedIds += row.id
+                    }
+                    done++
+                    batch.update {
+                        it.copy(done = done, succeeded = ok, failed = bad, failedIds = failedIds.toSet())
+                    }
+                }
+            } finally {
+                // 无论是跑完还是被取消（用户退出应用），running 都必须落回 false，
+                // 否则 next 次进对话框会看到一条永远「上传中」的假状态。
+                batch.update { it.copy(running = false, finished = true, current = null) }
+            }
+        }
+    }
+
+    /**
+     * 发送一份：冻结 → 开 socket → 记回执，顺序与单份上传完全一致，
+     * 所以批量里的一份和用户手点的一份在库里留下的痕迹相同（attempted / receipt / linked）。
+     *
+     * 返回 false 只代表这一份没送到；调用方计数后继续下一份。
+     */
+    private suspend fun sendOne(target: URI, store: ReportShelf, id: String): Boolean {
+        val draft = withContext(shelfIO) { store.get(id) }
+        // 已经拿到回执的（例如刚才被单份上传发掉了）不算失败，也不重复发。
+        val attempt = draft.begin() ?: return draft.receipt != null
+        val bytes = withContext(shelfIO) { store.freeze(attempt) }
+        withContext(Dispatchers.IO) {
+            val received = sendLanReport(target, bytes, if (attempt.associate) AssetIdentity.key(host.app, target) else null)
+            store.finish(attempt.report.requestId, received)
+        }
+        return true
     }
 
     /**

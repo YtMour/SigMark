@@ -29,11 +29,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), V
     // 两个可写的状态面由协作对象共享；下面再把它们投影成只读的 StateFlow。
     private val uploads = DraftSubscriptions<SampleUpload?>(null)
     private val samples = DraftSubscriptions<List<SavedSample>>(emptyList())
+    // 「全部上传」的进度：对话框关掉后重新打开还要读得到，所以它和上报队列一样挂在 ViewModel 上。
+    private val batches = DraftSubscriptions<UploadBatchProgress>(UploadBatchProgress.Idle)
 
     // 公开订阅面：MainActivity 与 ui/ 只读这三个，不能写。
     val state = mutableState.asStateFlow()
     internal val upload = uploads.state
     internal val saved = samples.state
+    internal val batch = batches.state
 
     private val repository = DeviceRepository(application.applicationContext)
     private val endpoint = lanEndpoint(BuildConfig.LAN_ORIGIN)
@@ -43,14 +46,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application), V
     private val reports = ReportLoader(this, endpoint, shelf, shelfIO, samples)
     private val loader = SnapshotLoader(this, repository, reports)
     private val tools = ToolActions(this, reports, loader)
-    private val uploader = UploadCoordinator(this, endpoint, shelf, shelfIO, uploads, samples, reports)
+    private val uploader = UploadCoordinator(this, endpoint, shelf, shelfIO, uploads, samples, batches, reports)
 
     // ── ViewModelHost：协作对象只能通过这三样碰状态 ────────────────────────────
     override val app: Application get() = getApplication()
     override val scope: CoroutineScope get() = viewModelScope
 
     override fun busy(): Boolean =
-        mutableState.value.let { it.refreshing || it.testingKey || it.saving } || uploads.current?.sending == true
+        mutableState.value.let { it.refreshing || it.testingKey || it.saving } ||
+            uploads.current?.sending == true || batches.current.running
 
     override fun commit(state: MainUiState) { mutableState.value = state }
 
@@ -80,4 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), V
     internal fun setAssociation(link: Boolean) = uploader.setAssociation(link)
 
     internal fun submitUpload() = uploader.submitUpload()
+
+    /** 全部上传：报告库里的待上传队列，按列表顺序一份一份发。 */
+    internal fun uploadAll() = uploader.submitAll()
 }

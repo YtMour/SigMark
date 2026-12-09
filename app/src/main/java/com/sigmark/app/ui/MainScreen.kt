@@ -40,6 +40,7 @@ import com.sigmark.app.RecheckPanel
 import com.sigmark.app.RouteExperimentPanel
 import com.sigmark.app.SecurityPanel
 import com.sigmark.app.SensorMonitor
+import com.sigmark.app.UploadBatchProgress
 import com.sigmark.app.UsbExperimentPanel
 import com.sigmark.app.VisibleApps
 import com.sigmark.app.collector.CapturePlan
@@ -53,9 +54,11 @@ import com.sigmark.app.model.DeviceSnapshot
 
 @Composable
 internal fun SigMarkScreen(
-    state: MainUiState, upload: SampleUpload?, saved: List<SavedSample>, onCollectAll: (CapturePlan) -> Unit,
+    state: MainUiState, upload: SampleUpload?, saved: List<SavedSample>, batch: UploadBatchProgress,
+    onCollectAll: (CapturePlan) -> Unit,
     onOpenUpload: (String?, DeviceSnapshot?) -> Unit, onRemove: (String) -> Unit,
     onAssociate: (Boolean) -> Unit, onFeedback: (String) -> Unit, onSubmit: () -> Unit,
+    onUploadAll: () -> Unit,
     onTestKey: () -> Unit,
     onRefresh: () -> Unit,
     onRoute: (RouteCheck) -> Unit,
@@ -94,7 +97,7 @@ internal fun SigMarkScreen(
     var showUpload by rememberSaveable { mutableStateOf(false) }
     var showShelf by rememberSaveable { mutableStateOf(false) }
     val snapshot = state.snapshot
-    val busy = state.refreshing || state.testingKey || state.saving || upload?.sending == true
+    val busy = state.refreshing || state.testingKey || state.saving || upload?.sending == true || batch.running
     // The upload shelf is gated by whether a collector origin was compiled in, not by the build
     // type. A release build with no origin stays fully offline; a release build that was given an
     // origin is a real deployment and must be able to upload, or the shipped app can never report.
@@ -211,9 +214,8 @@ internal fun SigMarkScreen(
         dismissButton = { TextButton(onClick = { showCellExplanation = false }) { Text("暂不授权") } },
     )
     if (showShelf && (!showUpload || (upload == null && !state.saving))) SavedReportsDialog(saved,
-        snapshot != null && saved.none { it.time == snapshot.collectedAt }, busy, state.error, { id ->
-        onOpenUpload(id, snapshot); showUpload = true
-    }, onRemove) { showShelf = false; showUpload = false }
+        snapshot != null && saved.none { it.time == snapshot.collectedAt }, busy, state.error, batch,
+        { id -> onOpenUpload(id, snapshot); showUpload = true }, onRemove, onUploadAll) { showShelf = false; showUpload = false }
     if (showShelf && showUpload && upload != null) LanReportDialog(upload, onAssociate, onFeedback, onSubmit) { showUpload = false }
     if (showSensors) SensorMonitor { showSensors = false }
     if (showTimeline) NetworkTimeline(onTimelineExport) { showTimeline = false }

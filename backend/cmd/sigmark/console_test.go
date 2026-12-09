@@ -55,9 +55,9 @@ func TestBuildQueueAndPublishedDownload(t *testing.T) {
 	call("POST", queue, request, true, false, 409)
 	call("GET", "/downloads/sigmark.apk", "", false, false, 404)
 
-	jobs, err := listBuilds(root)
-	if err != nil || len(jobs) != 1 {
-		t.Fatalf("queue=%+v, err=%v", jobs, err)
+	jobs, unreadable, err := listBuilds(root)
+	if err != nil || len(jobs) != 1 || unreadable != 0 {
+		t.Fatalf("queue=%+v unreadable=%d, err=%v", jobs, unreadable, err)
 	}
 	job := jobs[0]
 	payload := []byte("test artifact")
@@ -126,7 +126,10 @@ func TestSnapshotCatalogRequiresMatchingDigest(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result := (&buildCenter{catalog: filepath.Join(dir, "versions.json")}).versions()
+	result, state := (&buildCenter{catalog: filepath.Join(dir, "versions.json")}).versions()
+	if state != fileReadOK {
+		t.Fatalf("catalog 读不到：%v", state)
+	}
 	if len(result) != 2 || result[0].SnapshotSHA256 != digest || !result[0].Profiles || result[1].Profiles {
 		t.Fatalf("unexpected source list: %+v", result)
 	}

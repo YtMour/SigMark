@@ -88,3 +88,35 @@ func clusterStalenessSentence(stale int) string {
 	}
 	return "簇表比库里的报告旧：有报告是在上次重算之后入库的，下面这些计数暂不包含它们。"
 }
+
+// clusterStalenessUnknownHint 是「这次没查成」时的那句话。
+//
+// 它必须与 clusterStalenessSentence(0) 的空串**不同**：旧代码在查询失败时留下
+// stale=0 + hint=""，于是「检查失败」与「真的不旧」在响应里逐字节相同。
+// 这两件事对运维的指令相反——一个该去修库，一个可以放心用这张表。
+const clusterStalenessUnknownHint = "陈旧检查失败：这张簇表比库里的报告旧了多少是**未知**，不是「不旧」。" +
+	"下面这些计数能不能用，这一屏答不了——先查库连接再重算一次。"
+
+// clusterStaleness 是 listDeviceClusters 里「陈旧检查」这一段对外的全部内容。
+//
+// 三态必须分开，Check 就是那个「到底查成没查成」：
+//
+//	· 查到且 stale==0 → Checked=true, Reports=0, Hint=""（不陈旧，不多话）
+//	· 查到且 stale>0  → Checked=true, Reports=N, Hint=那句陈旧提示
+//	· 没查成          → Checked=false, Reports=nil（JSON null）, Hint=「未知」
+//
+// Reports 用指针：读失败时必须是 null。0 会被读成「一份都不旧」，而那正是这次要消灭的断言。
+type clusterStaleness struct {
+	Checked bool
+	Reports *int
+	Hint    string
+}
+
+// clusterStalenessOf 是纯函数：把 (数字, err) 翻译成上面那个三态。
+func clusterStalenessOf(stale int, err error) clusterStaleness {
+	if err != nil {
+		return clusterStaleness{Hint: clusterStalenessUnknownHint}
+	}
+	value := stale
+	return clusterStaleness{Checked: true, Reports: &value, Hint: clusterStalenessSentence(stale)}
+}

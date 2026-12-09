@@ -77,12 +77,7 @@ type accuracyReport struct {
 	Accuracy  *float64 `json:"accuracy"`
 	// Coverage 是标注覆盖率。样本少的时候，byCode 与矩阵都只说明「已知的那几份」，
 	// 不说明整体准确率——这个数字就是为了让人一眼看出「分母够不够」。
-	Coverage struct {
-		Labelled int `json:"labelled"`
-		Active   int `json:"active"`
-		// Note 是「这个覆盖率够不够下结论」的人话，不留给读者自己判断。
-		Note string `json:"note"`
-	} `json:"coverage"`
+	Coverage accuracyCoverageBlock `json:"coverage"`
 	// ByCode 是「每一条扣分判据」的误报/命中计数，按误报数降序。
 	//
 	// 它回答矩阵回答不了的问题：一条判据扣了 10 分，究竟是抓到了伪装，还是冤枉了诚实机器。
@@ -270,16 +265,28 @@ func (s server) accuracyHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
+	active := 0
+	activeErr := s.db.QueryRow(ctx, `select count(*) from reports where trashed_at is null`).Scan(&active)
+	if activeErr != nil {
+		log.Printf("active report count failed: %v", activeErr)
+	}
+	// 读失败时 active 必须以 null 发出，note 改口说「读取失败」。
+	// 旧写法把这一句吞了，于是「库里没有活跃报告」——一句我们并不知道的话——被印在了
+	// 准确率的旁边，而它恰好会让读者以为标注工作没必要做。
+	send(w, 200, accuracyWithCoverage(truths, verdicts, active, activeErr))
+}
+
+// accuracyWithCoverage 组装完整响应：混淆矩阵 + 覆盖率。
+//
+// 抽出来只为让「活跃计数读失败」这条路径走完整个组装（包括 accuracy 本身为 null 的那一格），
+// 而不是只测一个孤立的 accuracyCoverageOf。
+func accuracyWithCoverage(truths []reportTruth, verdicts map[string]truthVerdict, active int, activeErr error) accuracyReport {
 	report := accuracyOf(truths, verdicts)
-	// 覆盖率由 handler 补：accuracyOf 是纯函数，不该碰数据库。
+	// 覆盖率由这里补：accuracyOf 是纯函数，不该碰数据库。
 	// 没有这个数字，读者看到 accuracy=1.0 会以为「全对」，
 	// 而真相可能是「77 份报告里只标了 2 份」。分母必须摆在数字旁边。
-	active := 0
-	if err := s.db.QueryRow(ctx, `select count(*) from reports where trashed_at is null`).Scan(&active); err != nil {
-		log.Printf("active report count failed: %v", err)
-	}
-	report.Coverage = accuracyCoverage(len(truths), active)
-	send(w, 200, report)
+	report.Coverage = accuracyCoverageOf(len(truths), active, activeErr)
+	return report
 }
 
 // deductionCodesOf 收集一份判定命中的扣分原因码（去重排序）。
@@ -327,20 +334,43 @@ func tallyByCode(report *accuracyReport, truth reportTruth, verdict truthVerdict
 	}
 }
 
+// accuracyCoverageBlock 是标注覆盖率的对外形状。
+//
+// Active 用 *int 的理由与 accuracyReport.Accuracy 用 *float64 完全一样：
+// **读失败时它必须是 null，不能是 0**。0 会被读成「库里没有活跃报告」，
+// 而真相可能是「这次没查到」——前者是「标注工作没必要做」，后者是「先修库」。
+type accuracyCoverageBlock struct {
+	Labelled int `json:"labelled"`
+	// Active 是库里活跃报告数（覆盖率的分母）。读失败时为 nil → JSON null。
+	Active *int `json:"active"`
+	// Note 是「这个覆盖率够不够下结论」的人话，不留给读者自己判断。
+	Note string `json:"note"`
+}
+
+// accuracyCoverageOf 是 accuracyCoverage 的可失败版本。
+//
+// 旧写法把计数错误吞成 active=0，然后 note 说「库里没有活跃报告，先采集再谈标注」——
+// 那是一句我们并不知道的话，而且它恰好会让读者以为标注工作不必做
+// （分母是 0，准确率无从谈起）。现在读失败走单独一条：active=null + 明说「未知」。
+func accuracyCoverageOf(labelled, active int, activeErr error) accuracyCoverageBlock {
+	if activeErr != nil {
+		return accuracyCoverageBlock{
+			Labelled: labelled,
+			// Active 留 nil：分母未知。0 会被读成「一份报告都没有」。
+			Note: "活跃报告数读取失败：覆盖率的分母是**未知**（active=null），不是 0；" +
+				"别把它读成「库里没有报告」，也别据此判断标注工作没必要做。",
+		}
+	}
+	return accuracyCoverage(labelled, active)
+}
+
 // accuracyCoverage 把「标了几份 / 一共几份」翻译成一句人话。
 //
 // 阈值 20 来自对外口径：少于 20 份标注时，任何准确率数字都只是「已知那几份」的表现，
 // 不是整体表现。这条不比读者自己猜更宽松，也不更严格。
-func accuracyCoverage(labelled, active int) struct {
-	Labelled int    `json:"labelled"`
-	Active   int    `json:"active"`
-	Note     string `json:"note"`
-} {
-	out := struct {
-		Labelled int    `json:"labelled"`
-		Active   int    `json:"active"`
-		Note     string `json:"note"`
-	}{Labelled: labelled, Active: active}
+func accuracyCoverage(labelled, active int) accuracyCoverageBlock {
+	value := active
+	out := accuracyCoverageBlock{Labelled: labelled, Active: &value}
 	switch {
 	case active == 0:
 		out.Note = "库里没有活跃报告，先采集再谈标注。"

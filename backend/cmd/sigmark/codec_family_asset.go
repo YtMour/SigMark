@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -40,7 +41,33 @@ type codecFamilyConflict struct {
 	// Conflicting 为真表示出现了两种以上**明确**的厂商族。
 	Conflicting bool   `json:"conflicting"`
 	Verdict     string `json:"verdict"`
+	// 下面四项回答「这个结论看了这份资产的几份报告」。
+	//
+	// 它们不是装饰：判据要**多份报告放在一起**才成立，而读取有上限。窗口外的报告
+	// 看不见时，结论会退回 single-family —— 那是「干净」两个字，比一条报出来的冲突
+	// 更容易被当成「这台机器没问题」。所以撞上上限必须自报，而不是少给一半数据
+	// 然后照常给一个 verdict。
+	ScanLimit int    `json:"scanLimit"`
+	Scanned   int    `json:"scannedReports"`
+	Truncated bool   `json:"truncated"`
+	Note      string `json:"note,omitempty"`
 }
+
+// codecFamilyScanLimit 是一次参与比较的报告上限。
+//
+// 线上同一资产最多 41 份（2026-12-08 伪装机批次），200 留了一个数量级余量。查询按
+// received_at DESC 取，撞上限时被砍掉的是最早的那些——而「这台机器以前用过另一个
+// 编解码器族」只可能藏在最早的那几份里。截断方向正好对着「干净的假象」。
+const codecFamilyScanLimit = 200
+
+// codecFamilySQL 的 LIMIT 必须是参数：写回字面量 200 的那天，truncated 就永远
+// 说不出一句话（取回的条数恒等于上限，分不出「正好 200」和「还有第 201 份」）。
+// id DESC 是并列时的确定性次序，保证被砍掉的是哪一份是固定的。
+const codecFamilySQL = `
+	select body from reports
+	where trashed_at is null and asset_id = $1
+	order by received_at desc, id desc
+	limit $2`
 
 // codecFamilyOfReport 取一份报告的编解码器族（按第一个可读的 avc 解码器）。
 func codecFamilyOfReport(doc Report) string {
@@ -111,6 +138,29 @@ func codecFamilyConflictOf(assetID string, docs []Report) codecFamilyConflict {
 	return out
 }
 
+// codecFamilyScan 把取回的报告裁到上限，并把「只看了最近 N 份」写进结论。
+//
+// 为什么单独成纯函数：这是本端点唯一会少给数据的地方，而少给数据的表现是
+// 「verdict 更干净」——那正是最难被发现的错误方向。它必须能被直接测到（构造 201 条），
+// 而不是靠一个塞了 201 份报告的真库。
+func codecFamilyScan(assetID string, docs []Report) codecFamilyConflict {
+	truncated := len(docs) > codecFamilyScanLimit
+	if truncated {
+		docs = docs[:codecFamilyScanLimit]
+	}
+	out := codecFamilyConflictOf(assetID, docs)
+	out.ScanLimit = codecFamilyScanLimit
+	out.Scanned = len(docs)
+	out.Truncated = truncated
+	if truncated {
+		out.Note = fmt.Sprintf("这份资产有超过 %d 份活跃报告：只比较了最近 %d 份（按接收时间）。"+
+			"更早的报告没有参与比较，所以 verdict 只在这个窗口内成立——"+
+			"如果窗口外的那几份用过另一个编解码器族，这里看不见。",
+			codecFamilyScanLimit, codecFamilyScanLimit)
+	}
+	return out
+}
+
 // codecFamilyHandler 是「同一资产下的编解码器族」端点。
 //
 // 为什么单独成端点而不是塞进单份报告的判定：它需要**多份**报告，
@@ -128,10 +178,8 @@ func (s server) codecFamilyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	rows, err := s.db.Query(ctx, `
-		select body from reports
-		where trashed_at is null and asset_id = $1
-		order by received_at desc limit 200`, assetID)
+	// 多取一行：200 份和「还有第 201 份」是两种不同的事实，只取整 200 分不出来。
+	rows, err := s.db.Query(ctx, codecFamilySQL, assetID, codecFamilyScanLimit+1)
 	if err != nil {
 		log.Printf("codec family query failed: %v", err)
 		fail(w, 503, "storage_unavailable")
@@ -151,5 +199,5 @@ func (s server) codecFamilyHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "storage_unavailable")
 		return
 	}
-	send(w, 200, codecFamilyConflictOf(assetID, docs))
+	send(w, 200, codecFamilyScan(assetID, docs))
 }

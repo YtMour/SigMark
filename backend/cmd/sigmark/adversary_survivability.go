@@ -116,6 +116,35 @@ type surviveAsset struct {
 	VerdictText string   `json:"verdictText"`
 }
 
+// 盲测集清单的读取状态。**必须是一个字段，而不是靠 note 里的措辞。**
+//
+// 空清单与「清单读失败」在数据上是同一个值（`map[string]bool{}`），所以只要下游只拿到
+// 这个 map，这两种情况就永远分不开：读失败会让保留样本悄悄回到平均 S 里，而响应里
+// 一个字都不会变。2026-12 的错误吞噬审计就是在这一处抓到的——注释写着「必须写进响应」，
+// 代码却只写了一行日志。把「读到了没有」做成另一个字段，才让这句话有地方落。
+const (
+	// surviveBlindSetExcluded：清单读到了，保留样本已从计数与平均里剔除（正常路径）。
+	surviveBlindSetExcluded = "excluded"
+	// surviveBlindSetUnavailable：清单没读到。这一版的计数与平均**包含**保留样本，
+	// 不能与前几轮对比，也不能拿来给规则打分。
+	surviveBlindSetUnavailable = "unavailable"
+)
+
+// surviveBlindSet 是「哪些资产属于保留集」＋「这份清单到底读到了没有」。
+//
+// 两样必须一起传：只传 map 时，调用方把错误吞掉与没吞掉在类型上是同一件事，下游只能
+// 靠注释自律——这条纪律已经因为「靠注释」丢过一次。
+type surviveBlindSet struct {
+	Excluded map[string]bool
+	Err      error
+}
+
+// excludes 回答某台资产要不要剔除。读失败时清单是空的，于是**一律不剔除**——
+// 这正是需要 surviveFleet.BlindSetStatus 把它标出来的原因。
+func (b surviveBlindSet) excludes(assetID string) bool {
+	return b.Excluded[assetID]
+}
+
 // surviveFleet 是看板顶部的总数。平均 S 剔除盲测集——这是纪律的执行点，不是注释。
 type surviveFleet struct {
 	Version              string   `json:"version"`
@@ -125,10 +154,14 @@ type surviveFleet struct {
 	Consistent           int      `json:"consistent"`
 	Insufficient         int      `json:"insufficient"`
 	BlindSetAssets       int      `json:"blindSetAssets"`
+	BlindSetStatus       string   `json:"blindSetStatus"`
 	AverageSurvivability *float64 `json:"averageSurvivability"`
 	WeakestChannel       string   `json:"weakestChannel,omitempty"`
 	Gaps                 []string `json:"gaps"`
-	Note                 string   `json:"note"`
+	// UnreadableReports 是「body 读不懂、没能进这张表」的报告数。
+	// 它与「没有这份报告」不同：前者我们看过、没看懂，后者是我们不知道有它。
+	UnreadableReports int    `json:"unreadableReports"`
+	Note              string `json:"note"`
 }
 
 type assetSurviveCapture struct {
@@ -141,27 +174,34 @@ type assetSurviveCapture struct {
 //
 // 只取已关联资产的报告：S 是「同一台机器演了多少个角色」的指标，没关联的报告连
 // 「同一台」都无从谈起，混进来只会把分母弄脏。
-func (s server) loadSurviveCaptures(ctx context.Context) ([]assetSurviveCapture, error) {
+//
+// 第二个返回值是「读不懂的 body 数」。一份坏报告不该让整个看板挂掉（那会把一份坏数据
+// 放大成一次故障），但它也**不能静默消失**：读失败与「这台机器没有报告」在输出里必须
+// 分得开，否则平均 S 的分母少了几份，读者只会以为样本本来就这么点。
+func (s server) loadSurviveCaptures(ctx context.Context) ([]assetSurviveCapture, int, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT coalesce(asset_id::text,''), received_at, body
 		  FROM reports
 		 WHERE trashed_at IS NULL AND asset_id IS NOT NULL
 		 ORDER BY received_at DESC, id DESC LIMIT 2000`)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := make([]assetSurviveCapture, 0, 128)
+	unreadable := 0
 	for rows.Next() {
 		var assetID string
 		var receivedAt time.Time
 		var body []byte
 		if err := rows.Scan(&assetID, &receivedAt, &body); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		var report Report
 		if err := json.Unmarshal(body, &report); err != nil {
-			continue // 一份坏报告不该让整个看板挂掉
+			log.Printf("adversary survivability: report body unreadable (asset=%s): %v", assetID, err)
+			unreadable++
+			continue
 		}
 		capturedAt := receivedAt
 		if report.CapturedAt > 0 {
@@ -173,7 +213,7 @@ func (s server) loadSurviveCaptures(ctx context.Context) ([]assetSurviveCapture,
 			Report:     surviveOf(report.Parameters, report.Model),
 		})
 	}
-	return out, rows.Err()
+	return out, unreadable, rows.Err()
 }
 
 // blindSetLabels 读盲测集并折成「按资产 id」的标记。
@@ -230,20 +270,28 @@ func (s server) blindSetFlags(ctx context.Context, captures []assetSurviveCaptur
 func (s server) adversarySurvivability(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	captures, err := s.loadSurviveCaptures(ctx)
+	captures, unreadable, err := s.loadSurviveCaptures(ctx)
 	if err != nil {
 		log.Printf("adversary survivability query failed: %v", err)
 		fail(w, 503, "storage_unavailable")
 		return
 	}
-	blind, err := s.blindSetFlags(ctx, captures)
-	if err != nil {
-		// 盲测集读失败不该让整块看板消失，但必须写进响应：否则「平均 S」会悄悄
+	blind := surviveBlindSet{Excluded: map[string]bool{}}
+	if flags, blindErr := s.blindSetFlags(ctx, captures); blindErr != nil {
+		// 盲测集读失败不该让整块看板消失，但它**必须写进响应**：否则「平均 S」会悄悄
 		// 把保留集算进去，纪律就这样破了还没人知道。
-		log.Printf("adversary blind set query failed: %v", err)
-		blind = map[string]bool{}
+		//
+		// 以前这一段的注释就写着这句话，而代码只写了一行日志——空清单在数据上与
+		// 「真的没有保留样本」同形，于是响应里的数字变了、说明却照旧声称已剔除。
+		// 现在把错误一起往下传，由 surviveFleetOf 落成 blindSetStatus + 改口的 note。
+		log.Printf("adversary blind set query failed: %v", blindErr)
+		blind.Err = blindErr
+	} else {
+		blind.Excluded = flags
 	}
 	rows, fleet := surviveAggregate(captures, blind)
+	// 读不懂的 body 同样要留痕：它们没进任何分母，但「没读懂」与「没采集」不是一件事。
+	fleet = surviveUnreadableReports(fleet, unreadable)
 	// 顺手记一笔当天的快照（adversary_history.go）：没有历史，这块看板只能回答「现在是多少」，
 	// 回答不了红蓝双方真正要决定的那个问题——这一轮比上一轮好还是差。
 	// 写失败只记日志、绝不改动下面这行：指标是给人看的，不该因为写历史失败而消失。

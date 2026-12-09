@@ -65,14 +65,23 @@ type evidencePackage struct {
 }
 
 // evidenceAsset 是资产上下文（时点快照）。
+//
+// CapturesTruncated 回答一个 Captures 单独回答不了的问题：那个数字是「这份资产一共
+// 有这么多份采集」，还是「这次读了这么多份、可能还有更早的」？漂移读取有上限
+// （driftScanLimit），撞上时 Captures 只是窗口内的份数，而这段进签名——
+// 一个被签过的「captures: 200」如果不带这个标记，第三方会把它读成全集。
+//
+// omitempty 是刻意的：未截断时这个键根本不出现，既有包的 canonical 字节
+// 与签名都不受影响（签名是对 canonical JSON 算的，少一个键就少一段字节）。
 type evidenceAsset struct {
-	AssetID      string   `json:"assetId"`
-	Captures     int      `json:"captures"`
-	Verdict      string   `json:"verdict"`
-	VerdictText  string   `json:"verdictText"`
-	DeclaredSocs []string `json:"declaredSocs"`
-	Transitions  int      `json:"transitions"`
-	Endpoint     string   `json:"endpoint"`
+	AssetID           string   `json:"assetId"`
+	Captures          int      `json:"captures"`
+	CapturesTruncated bool     `json:"capturesTruncated,omitempty"`
+	Verdict           string   `json:"verdict"`
+	VerdictText       string   `json:"verdictText"`
+	DeclaredSocs      []string `json:"declaredSocs"`
+	Transitions       int      `json:"transitions"`
+	Endpoint          string   `json:"endpoint"`
 }
 
 type evidenceVersions struct {
@@ -267,12 +276,13 @@ func (s server) reportEvidencePackage(w http.ResponseWriter, r *http.Request) {
 // 就换一个 signedDigest，复核方会以为是我们反复改口。
 func assetEvidence(assetID string, drift assetDriftReport) *evidenceAsset {
 	return &evidenceAsset{
-		AssetID:      assetID,
-		Captures:     len(drift.Captures),
-		Verdict:      drift.Verdict,
-		VerdictText:  drift.VerdictText,
-		DeclaredSocs: drift.DeclaredSocs,
-		Transitions:  len(drift.Transitions),
-		Endpoint:     "/api/admin/assets/" + assetID + "/drift",
+		AssetID:           assetID,
+		Captures:          len(drift.Captures),
+		CapturesTruncated: drift.Truncated,
+		Verdict:           drift.Verdict,
+		VerdictText:       drift.VerdictText,
+		DeclaredSocs:      drift.DeclaredSocs,
+		Transitions:       len(drift.Transitions),
+		Endpoint:          "/api/admin/assets/" + assetID + "/drift",
 	}
 }

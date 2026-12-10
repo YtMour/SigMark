@@ -281,16 +281,7 @@ const socFreqUncomparable = "SOC_FREQ_UNCOMPARABLE"
 //     undetermined" rule is actually about, and it is the case a handset with an unregistered
 //     SoC lands in.
 func declarationFreqTable(parameters []Parameter) (*scoreDeduction, *scoreUndetermined) {
-	status, value := "", ""
-	for _, p := range parameters {
-		if p.Group+"."+p.Key != "cpu.cpufreqTable" {
-			continue
-		}
-		status = p.Status
-		if p.Status == "AVAILABLE" && p.Value != nil {
-			value = strings.TrimSpace(*p.Value)
-		}
-	}
+	status, value := socFreqRow(parameters)
 	switch status {
 	case "RESTRICTED":
 		return nil, &scoreUndetermined{Axis: axisDeclaration,
@@ -314,15 +305,7 @@ func declarationFreqTable(parameters []Parameter) (*scoreDeduction, *scoreUndete
 
 	// The declared SoC comes from the same resolver the hardware label uses, so this layer
 	// never forms a second opinion about which chip the report claims.
-	read := func(key string) string {
-		for _, p := range parameters {
-			if p.Group+"."+p.Key == key && p.Status == "AVAILABLE" && p.Value != nil {
-				return *p.Value
-			}
-		}
-		return ""
-	}
-	socID, _, known := declaredSoc(read)
+	socID, _, known := declaredSoc(parameterValues(parameters))
 	if !known {
 		// No declaration, or a chip the registry has never heard of. Either way there is
 		// nothing to hold the ladder against, and that is worth saying out loud: an operator
@@ -338,10 +321,102 @@ func declarationFreqTable(parameters []Parameter) (*scoreDeduction, *scoreUndete
 	if agree {
 		return nil, nil
 	}
+	// R2：这一条与 FOREIGN_PROFILE 可能是**同一个**事实的两种读法（实测画像指向哪颗芯片，
+	// 内核频率表指向哪颗芯片）。同一颗时那条 30 分已经把它算过，这里不再收 12 分。
+	//
+	// 为什么在这里重算一遍硬件标签：注册表 `Run` 只把 Parameters 交给判据（signature 见
+	// declarationProbe），拿不到 args.Hardware。生产路径上两者来自同一份报告、同一套
+	// 解析（suppressProjectedKernelChannels 幂等），所以重算结果与标签一致；不一致只可能
+	// 出现在「标签不是由这份参数算出来的」测试里，那种输入本来就不代表一份报告。
+	if merged, _ := declarationFreqAbsorbed(parameters, hardwareFactsLabel(signalFieldsOf(parameters).row)); merged != "" {
+		return nil, nil
+	}
 	return &scoreDeduction{
 		Code: "SOC_FREQ_TABLE_MISMATCH", Label: "soc_freq_table",
 		Axis: axisDeclaration, Points: socFreqMismatchPoints,
 		Keys:   []string{"cpu.cpufreqTable", "cpu.cpuParts"},
 		Detail: detail + "；需人工确认是否为厂商改配的频率表",
 	}, nil
+}
+
+// socFreqRow 挑出这条判据要读的那一行：状态与（可读时的）值。
+//
+// 与 declarationFreqTable 分开，是因为 declarationFreqAbsorbed 也要读同一行，而它必须
+// 在**完全相同的取行规则**下判断「这条阶梯到底是不是同一颗芯片」——两处各抄一遍取行
+// 逻辑，等于给「同一个问题」留两个实现。
+//
+// 同一份报告出现两行 `cpu.cpufreqTable` 只可能来自合成 fixture，这里保持原来的后行覆盖。
+func socFreqRow(parameters []Parameter) (status, value string) {
+	for _, p := range parameters {
+		if p.Group+"."+p.Key != "cpu.cpufreqTable" {
+			continue
+		}
+		status = p.Status
+		value = ""
+		if p.Status == "AVAILABLE" && p.Value != nil {
+			value = strings.TrimSpace(*p.Value)
+		}
+	}
+	return status, value
+}
+
+// parameterValues 是「读一个字段，只取 AVAILABLE 的值，否则空串」的视角。
+//
+// 与 hardware_facts.go 的 hardwareFactsReader 是同一条纪律（拒绝过的行不许当值用），
+// 只是这里要按 key 直接读参数表，而不是走证据表。
+func parameterValues(parameters []Parameter) func(string) string {
+	return func(key string) string {
+		for _, p := range parameters {
+			if p.Group+"."+p.Key == key && p.Status == "AVAILABLE" && p.Value != nil {
+				return *p.Value
+			}
+		}
+		return ""
+	}
+}
+
+// declarationFreqAbsorbed 回答「这条频率表矛盾是不是 FOREIGN_PROFILE 那一条的同一根因」，
+// 并在是的时候交出要并进 30 分的句子与键。
+//
+// ## 三个条件缺一不可
+//
+//  1. 阶梯这一行 AVAILABLE 且**产出了矛盾判定**（不是缺口、不是一致）；
+//  2. `socFreqLadderOwner` 能说出这条阶梯属于谁——"" 是「没有意见」，**不是**「同一颗」；
+//  3. FOREIGN_PROFILE 恰好指认了一颗芯片，且就是第 2 步那颗。
+//
+// ## 为什么第 3 条要「恰好一颗」
+//
+// 两条 foreign 通道指向两颗不同的芯片时，这个标签本身就不止一个事实；把它与阶梯比成
+// 「同一颗」等于替报告挑一颗，而挑错的方向是把一条独立的谎言藏起来。
+//
+// ## 为什么 owner 是第三颗芯片时两条都留
+//
+// 那是两个不同的谎言：实测画像说「我是 gs101」，内核阶梯说「我是 sdm845」，声明的又是
+// 第三颗。把它们合成一条，报告里就只剩一个数字，读者再也看不出这里有两处矛盾。
+func declarationFreqAbsorbed(parameters []Parameter, hardware profileLabel) (detail string, keys []string) {
+	status, value := socFreqRow(parameters)
+	if status != "AVAILABLE" || value == "" {
+		return "", nil
+	}
+	socID, _, known := declaredSoc(parameterValues(parameters))
+	if !known {
+		// 与 declarationFreqTable 同一条短路：声明认不出时这条判据根本不产出矛盾，
+		// 也就没有任何东西可以被「并进」30 分。
+		return "", nil
+	}
+	compared, agree, comparisonDetail := socFreqComparison(socID, value)
+	if !compared || agree {
+		return "", nil
+	}
+	owner := socFreqLadderOwner(value)
+	if owner == "" {
+		return "", nil
+	}
+	chip := foreignProfileChip(hardware)
+	if chip == "" || chip != owner {
+		return "", nil
+	}
+	return comparisonDetail + "；内核频率表（cpu.cpufreqTable）指向的是同一颗芯片，" +
+			"同一个根因只计一次",
+		[]string{"cpu.cpufreqTable", "cpu.cpuParts"}
 }

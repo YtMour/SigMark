@@ -1,5 +1,12 @@
 // 声明轴的三条「标签出口」：硬件声明冲突、身份冲突、overlay 代号。
 //
+// ## H3 之后的一处例外：foreign-profile 的 30 分从 overlay 出口发出
+//
+// 「同一颗芯片只算一次」要求把 SOC_FREQ_TABLE_MISMATCH 的 12 分并进 FOREIGN_PROFILE 的
+// 30 分，而判断「同一颗」需要同时看到**标签**（画像指认谁）与 **cpu.cpufreqTable**
+// （内核阶梯属于谁）。编排层只把 parameters 交给 overlay 出口，所以那 30 分（以及它的
+// 压档）跟着 parameters 走到 declarationForeignProfileOutlet。文档写在那个函数上。
+//
 // ## 为什么它们仍然不在注册表里
 //
 // declaration_registry.go 的 30 条探针已经接管了绝大多数单条判据，剩下的正是这三块：
@@ -24,6 +31,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -101,6 +109,11 @@ func unreadableChannelGaps(label profileLabel) []scoreUndetermined {
 //
 // 30 分只在 foreign-profile 分支上给，而分支来自 hardware 判定自己发布的 basis：
 // 这一层从不重新推导硬件结论（那是 hardware_facts.go 的产出），只负责给它定价。
+//
+// 这条出口负责的是「标签说了什么」的另一半：未归类的 basis、读不到的通道、覆盖率缺口，
+// 以及多条通道冲突时的那 30 分。foreign-profile 那一支的扣分与压档由
+// declarationForeignProfileOutlet 发出——它要与内核频率表合并，需要 parameters，而本函数
+// 只拿得到标签本身。哪一支在哪发，两处注释都写明了，别只改一处。
 func declarationHardwareOutlet(hardware profileLabel) declarationPortion {
 	portion := declarationPortion{total: 1}
 	switch hardware.State {
@@ -159,15 +172,16 @@ func unclassifiedBasisGap(hardware profileLabel) []scoreUndetermined {
 // So it is removed from the 30-point side here: a label that fired *only* on the codename
 // must not collect 30 + 15 for one disagreement over two identical keys. That is the same
 // root cause counted twice, which R2 forbids.
+//
+// foreign-profile 那 30 分也不在这里发：它要和内核频率表合并（R2），而合并需要
+// parameters——本函数拿不到。见 declarationForeignProfileOutlet。
 func declarationHardwarePricing(hardware profileLabel) (*scoreDeduction, *scoreCap) {
 	conflictBasis, _ := conflictBasisOf(hardware.Basis)
 	// 先看 foreign-profile：它来自已登记画像的比对结果，比「多条通道互相矛盾」更硬，
-	// 也与后者互斥（原内联是 if / else if，保持同一条短路）。
-	if foreign, keys := foreignProfileAttribution(hardware); foreign {
-		detail := "实测 " + scoreEvidenceSummary(hardware, keys) + " 与另一颗已登记 SoC 的画像值一致"
-		return &scoreDeduction{Code: "FOREIGN_PROFILE", Label: hardware.Code, Axis: axisDeclaration,
-				Points: declarationHardwarePoints, Keys: keys, Detail: detail},
-			&scoreCap{Code: "DECISIVE_FOREIGN_PROFILE", Band: bandD, Reason: detail}
+	// 也与后者互斥（原内联是 if / else if，保持同一条短路）。定价移到
+	// declarationForeignProfileOutlet，这里只保留互斥的语义：命中它就不再走冲突支。
+	if foreign, _ := foreignProfileAttribution(hardware); foreign {
+		return nil, nil
 	}
 	if len(conflictBasis) == 0 {
 		// Only the overlay channel fired: the 15-point overlay deduction is the whole
@@ -347,9 +361,245 @@ func declarationIdentityPricing(identity profileLabel) (*scoreDeduction, *scoreC
 	return deduction, &scoreCap{Code: "DECISIVE_IDENTITY_APP_UID", Band: bandD, Reason: detail}
 }
 
+// ── foreign-profile 指认 ─────────────────────────────────────────────────────
+
+// foreignProfileChip names the registered SoC the foreign-profile branch pointed at.
+//
+// `foreignProfileAttribution` answers *whether* the measured values matched another
+// registered SoC and which fields carried the match; it never says **which** SoC. The
+// detail sentence therefore used to read「与另一颗已登记 SoC 的画像值一致」— true,
+// unhelpful, and unusable as a key: R2 asks whether the kernel's OPP ladder belongs to
+// *the same* chip, and "another SoC" cannot be compared with what `socFreqLadderOwner`
+// answers.
+//
+// It returns "" whenever the label named no chip, or named more than one. Two foreign
+// channels pointing at two different chips is not one fact, and picking either of them
+// would be a coin flip dressed as evidence. "" means "no name", never "clean".
+//
+// The declared id is resolved from the label's own rows (best effort: the hardware label
+// carries `system.socModel` only), and the candidate scan skips it exactly like
+// `foreignProfile` does, so a registered device is never identified as itself through
+// this path.
+func foreignProfileChip(label profileLabel) string {
+	foreign, keys := foreignProfileAttribution(label)
+	if !foreign {
+		return ""
+	}
+	declaredID := labelDeclaredSocID(label)
+	owners := []string{}
+	seen := map[string]bool{}
+	for _, key := range keys {
+		owner := foreignProfileChannelOwner(key, labelEvidenceValue(label, key), declaredID)
+		if owner == "" || seen[owner] {
+			continue
+		}
+		seen[owner] = true
+		owners = append(owners, owner)
+	}
+	if len(owners) != 1 {
+		return ""
+	}
+	return owners[0]
+}
+
+// foreignProfileChannelOwner answers "whose value is this", for one channel.
+//
+// A channel this code does not know how to read is not evidence about a chip: it names
+// nobody. That is deliberate — the basis prefix allows any `group.key`, and guessing an
+// owner from an unknown key would attach a chip name to a channel that never compared it.
+func foreignProfileChannelOwner(key, measured, declaredID string) string {
+	if measured == "" {
+		return ""
+	}
+	switch key {
+	case "cpu.cpuCapacity":
+		return uniqueProfileOwner(declaredID, measured, func(p socProfile) string { return p.capacities })
+	case "memory.cmaTotal":
+		return uniqueProfileOwner(declaredID, measured, func(p socProfile) string {
+			if p.cmaMiB == 0 {
+				return ""
+			}
+			return cmaText(p.cmaMiB)
+		})
+	case "cpu.cpuParts":
+		return uniqueCoreSetOwner(declaredID, coreParts(measured))
+	}
+	return ""
+}
+
+// uniqueProfileOwner names the single registered SoC whose profile field equals measured.
+// Two candidates → "", because then the value does not say which chip this is.
+//
+// The scan is sorted for the same reason `foreignProfileOwner` is: the same report must
+// always produce the same sentence, and a map walk would not.
+func uniqueProfileOwner(declaredID, measured string, field func(socProfile) string) string {
+	owner := ""
+	for _, id := range sortedSocProfileIDs() {
+		if id == declaredID {
+			continue
+		}
+		if want := field(socProfiles[id]); want != "" && want == measured {
+			if owner != "" {
+				return ""
+			}
+			owner = id
+		}
+	}
+	return owner
+}
+
+// uniqueCoreSetOwner is the reverse-MIDR half of the same question: the measured part set
+// must equal exactly one registered SoC's full set. A shared set (sdm845 / sdm710 both
+// report {0x802, 0x803}) names nobody, which is the same rule `foreignCores` applies when
+// it decides whether this channel may fire at all.
+func uniqueCoreSetOwner(declaredID string, parts map[string]bool) string {
+	if len(parts) < 2 {
+		return ""
+	}
+	owner := ""
+	for _, id := range sortedSocProfileIDs() {
+		if id == declaredID {
+			continue
+		}
+		candidate := socProfiles[id]
+		if len(candidate.cores) == 0 || len(candidate.cores) != len(parts) {
+			continue
+		}
+		matches := true
+		for part := range parts {
+			if !candidate.cores[part] {
+				matches = false
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		if owner != "" {
+			return ""
+		}
+		owner = id
+	}
+	return owner
+}
+
+func sortedSocProfileIDs() []string {
+	ids := make([]string, 0, len(socProfiles))
+	for id := range socProfiles {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// labelEvidenceValue is "the value of this row, if it answered". A row that was collected
+// but rejected (RESTRICTED / UNAVAILABLE) has no value to own, so it names nobody — the
+// same distinction the channels themselves draw.
+func labelEvidenceValue(label profileLabel, key string) string {
+	for _, row := range label.Evidence {
+		if row.Key == key && row.Status == "AVAILABLE" && strings.TrimSpace(row.Value) != "" {
+			return strings.TrimSpace(row.Value)
+		}
+	}
+	return ""
+}
+
+// labelDeclaredSocID resolves the declared SoC from the rows the hardware label kept.
+//
+// It is a best effort and says so: the label carries `system.socModel` but not
+// `system.boardPlatform` / `cpu.hardware` / `system.board`, so a report that names its SoC
+// only through the board platform resolves to "". The owner scan treats "" as "skip
+// nothing", which can only make it *less* willing to name a chip (two candidates → ""),
+// never more.
+func labelDeclaredSocID(label profileLabel) string {
+	rows := map[string]profileEvidence{}
+	for _, row := range label.Evidence {
+		rows[row.Key] = row
+	}
+	id, _, _ := declaredSoc(func(key string) string {
+		if row, ok := rows[key]; ok && row.Status == "AVAILABLE" {
+			return row.Value
+		}
+		return ""
+	})
+	return id
+}
+
+// socDisplayName is "gs101（Tensor G1）": the registry id is the key every other sentence
+// uses, and the marketing name is what a person recognises.
+func socDisplayName(id string) string {
+	if profile, ok := socProfiles[id]; ok && profile.label != "" {
+		return id + "（" + profile.label + "）"
+	}
+	return id
+}
+
+// declarationForeignProfileOutlet prices the foreign-profile branch: 30 points plus the
+// decisive cap, with the chip it identified named in the detail.
+//
+// ## 为什么它由 declarationOverlayOutlet 这一侧发出
+//
+// R2 says one root cause is charged once. The kernel OPP ladder and the measured profile
+// are two witnesses to the *same* question (which chip is this?), so when they name the
+// same chip the 12-point SOC_FREQ_TABLE_MISMATCH has to be folded into this 30-point line
+// instead of being booked separately. Folding needs both facts at once: the **label**
+// (which chip the profile matched) and **`cpu.cpufreqTable`** (which chip owns the ladder).
+// The orchestrator hands `parameters` to exactly one outlet — the overlay one — so the
+// 30-point line travels to where the parameters are. The alternative (teaching the
+// hardware outlet to read the ladder itself) would put a second, parameter-less reading of
+// `cpu.cpufreqTable` next to the one the probe already does: two implementations of one
+// question, which is how the two answers start to disagree.
+//
+// The cap is emitted here too, next to the deduction it belongs to: a cap and its
+// deduction living in two functions is one edit away from capping a device for a finding
+// that is no longer printed.
+//
+// What stays in declarationHardwareOutlet: the unclassified-basis gap, the unreadable
+// channels and the coverage gaps. The predicate itself is still `foreignProfileAttribution`
+// and nowhere else.
+func declarationForeignProfileOutlet(hardware profileLabel, parameters []Parameter) declarationPortion {
+	foreign, keys := foreignProfileAttribution(hardware)
+	if !foreign {
+		return declarationPortion{}
+	}
+	detail := foreignProfileDetail(hardware, keys)
+	if merged, mergedKeys := declarationFreqAbsorbed(parameters, hardware); merged != "" {
+		detail += "；" + merged
+		keys = append(keys, mergedKeys...)
+	}
+	keys = dedupeStrings(keys)
+	return declarationPortion{
+		deductions: []scoreDeduction{{
+			Code: "FOREIGN_PROFILE", Label: hardware.Code, Axis: axisDeclaration,
+			Points: declarationHardwarePoints, Keys: keys, Detail: detail,
+		}},
+		caps: []scoreCap{{Code: "DECISIVE_FOREIGN_PROFILE", Band: bandD, Reason: detail}},
+	}
+}
+
+// foreignProfileDetail is the one sentence a reader gets for the 30 points.
+//
+// It names the chip whenever the label can name one. "another registered SoC" was the
+// whole problem: the operator could not tell *which* SoC the readings belonged to, and the
+// duplicate-pricing question (R2) could not even be asked, because two sentences that both
+// said "another chip" cannot be compared.
+func foreignProfileDetail(hardware profileLabel, keys []string) string {
+	summary := scoreEvidenceSummary(hardware, keys)
+	if chip := foreignProfileChip(hardware); chip != "" {
+		return "实测 " + summary + " 与已登记 SoC " + socDisplayName(chip) + "的画像值一致"
+	}
+	return "实测 " + summary + " 与另一颗已登记 SoC 的画像值一致"
+}
+
 // ── overlay 代号 ─────────────────────────────────────────────────────────────
 
 // declarationOverlayOutlet 是 overlay_codename 那一块：15 分，证据行从硬件标签投影。
+//
+// 它同时转发 foreign-profile 那一支的 30 分与压档（declarationForeignProfileOutlet）。
+// 为什么是这一条出口：三个出口里只有它同时拿到 parameters 与 hardware，而 H3 的合并
+// （频率表 owner == 画像指认的芯片 → 12 分并入 30 分）需要两者同时在场。名字仍然叫
+// overlay，是因为调用点在 axis_declaration.go，改名会牵动编排层；这里把职责写清楚，
+// 让下一个人知道它不只管 overlay。
 //
 // The deduction's Label is hardware_declaration_conflict, not "overlay_codename": an
 // overlay codename mismatch is one channel of that label (§13 F2), and the contract
@@ -367,6 +617,12 @@ func declarationOverlayOutlet(parameters []Parameter, hardware profileLabel) dec
 	overlayReading := overlayEvidenceReadingOf(parameters)
 	pathConflict := overlayReading.Conflict
 	portion := declarationPortion{total: 1}
+	// foreign-profile 的 30 分与压档在这一条出口里发出：它是唯一同时拿到 parameters 与
+	// hardware 的出口，而把频率表并进 30 分需要两者同时在场（理由见
+	// declarationForeignProfileOutlet）。分母不加：它回答的仍是硬件标签那一个问题。
+	foreign := declarationForeignProfileOutlet(hardware, parameters)
+	portion.deductions = append(portion.deductions, foreign.deductions...)
+	portion.caps = append(portion.caps, foreign.caps...)
 	switch overlayState {
 	case "hit":
 		portion.decided++

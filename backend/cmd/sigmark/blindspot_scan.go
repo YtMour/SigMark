@@ -17,6 +17,15 @@ import (
 //   - 变了  → 有判据在守这个字段；
 //   - 没变  → 这个字段在判定面上是裸的，改它零成本。
 //
+// 但「没变」有两种，**必须分开列**，否则这份清单会说假话：
+//   - 没有判据在用它     → 真盲区，进 silent；
+//   - 判据在用它但值被丢弃 → 不是盲区，进 downgraded。
+//
+// 第二种的来源是内核投影：/proc/cpuinfo、cpu_capacity、/proc/meminfo 的文件身份对不上时，
+// 打分入口在读之前就把这几行降级成未读（suppressProjectedKernelChannels），于是改它们
+// 永远「沉默」。把这种沉默印成「没人用它」，读者会去补一条本来就在的判据，而真问题
+// 是内核被换掉了——H11 在 rom-review 上就是这个形状，这里是同一件事的另一张脸。
+//
 // 这份清单的价值在于它是**算出来的**，不是评审会上回忆出来的。人工猜盲区，猜到的永远是
 // 自己想得起来的那些字段；扫一遍才知道哪些字段连一条判据都没有。
 //
@@ -55,13 +64,25 @@ type blindspotRow struct {
 	AddedCodes []string `json:"addedCodes"`
 }
 
+// blindspotDowngradedRow 是「改了不会有反应，但不是因为没人看它」的字段。
+//
+// 这一栏是这张清单的第二类真话。被投影降级的行（cpu.cpuParts / cpu.cpuCapacity /
+// memory.cmaTotal / memory.kernelMemTotal / cpu.cpuInfo）值在读之前就被打分入口丢掉了，
+// 所以探它必然「沉默」——但那不是盲区：判据正在用这个字段，只是这次拿不到可信的值。
+// 以前它们落进 Silent，于是「内核被换掉了」被印成「没人用它」，读者会去补一条本来就有的判据。
+type blindspotDowngradedRow struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
 type blindspotScan struct {
-	Schema   string         `json:"schema"`
-	ReportID string         `json:"reportId"`
-	Probes   int            `json:"probes"`   // 实际试了几个字段（跳过的不算）
-	Detected int            `json:"detected"` // 其中有变化的个数
-	Silent   []blindspotRow `json:"silent"`   // 改了但没人发现，按 Key 升序
-	Note     string         `json:"note"`
+	Schema     string                   `json:"schema"`
+	ReportID   string                   `json:"reportId"`
+	Probes     int                      `json:"probes"`     // 实际试了几个字段（跳过的不算）
+	Detected   int                      `json:"detected"`   // 其中有变化的个数
+	Silent     []blindspotRow           `json:"silent"`     // 改了但没人发现，按 Key 升序
+	Downgraded []blindspotDowngradedRow `json:"downgraded"` // 值在判定前就被丢弃的字段，按 Key 升序
+	Note       string                   `json:"note"`
 }
 
 // blindspotIdentityFields 是「身份类」字段：值回答的是「这是哪台机器」。
@@ -122,13 +143,17 @@ var blindspotCoreSiblings = map[string]string{
 	"0xd48": "0xd44",
 }
 
-// blindspotScanOf 扫一份报告的判定盲区。纯函数：同样的输入永远同样的输出（Silent 已排序）。
+// blindspotScanOf 扫一份报告的判定盲区。纯函数：同样的输入永远同样的输出（两栏都已排序）。
 func blindspotScanOf(doc Report) blindspotScan {
 	scan := blindspotScan{
-		Schema:   blindspotSchema,
-		ReportID: doc.RequestID,
-		Silent:   []blindspotRow{},
+		Schema:     blindspotSchema,
+		ReportID:   doc.RequestID,
+		Silent:     []blindspotRow{},
+		Downgraded: []blindspotDowngradedRow{},
 	}
+	// 值在判定之前就被丢弃的行要单独列：探它们必然「沉默」，而那种沉默不是盲区。
+	// 与 counterfactualOf 取同一份判断（同一个函数），两侧才可能给出一致的说法。
+	downgrades := projectedDowngrades(doc.Parameters)
 	seen := map[string]bool{}
 	skipped := 0
 	for _, parameter := range doc.Parameters {
@@ -137,6 +162,11 @@ func blindspotScanOf(doc Report) blindspotScan {
 			continue // 同一个 group.key 出现两次时只探一次：两次探的是同一行。
 		}
 		seen[key] = true
+		if why, ok := downgrades[key]; ok {
+			// 既不算探过、也不算沉默：改成什么都不可能被发现，试它只会把清单拉长。
+			scan.Downgraded = append(scan.Downgraded, blindspotDowngradedRow{Key: key, Reason: why})
+			continue
+		}
 		// 没有值就没有「另一个值」。把缺失改成有值问的是另一个问题（「凭空补一行会不会被抓」），
 		// 混进来会让 Probes 的含义变糊，所以这里直接跳过。
 		if parameter.Status != "AVAILABLE" || parameter.Value == nil {
@@ -160,6 +190,7 @@ func blindspotScanOf(doc Report) blindspotScan {
 		})
 	}
 	sort.Slice(scan.Silent, func(a, b int) bool { return scan.Silent[a].Key < scan.Silent[b].Key })
+	sort.Slice(scan.Downgraded, func(a, b int) bool { return scan.Downgraded[a].Key < scan.Downgraded[b].Key })
 	scan.Note = blindspotNote(scan, skipped)
 	return scan
 }
@@ -181,6 +212,12 @@ func blindspotNote(scan blindspotScan, skipped int) string {
 		strconv.Itoa(len(scan.Silent)) + " 个沉默"
 	if skipped > 0 {
 		note += "（另有 " + strconv.Itoa(skipped) + " 个字段没有可读值或找不到同族兄弟值，已跳过）"
+	}
+	if len(scan.Downgraded) > 0 {
+		// 这一句不能省：不写它，读者会把「没列进 silent」读成「这条已经验过了」，
+		// 而真相是这几条读数的来源被判为投影，值压根没进判定。
+		note += "；还有 " + strconv.Itoa(len(scan.Downgraded)) + " 个字段的值在判定之前就被丢弃了" +
+			"（见 downgraded），既不算探过也不算沉默：判据在用它们，只是这次拿不到可信的值"
 	}
 	return note + "。沉默 ≠ 无害：它只说明现在没有判据在看这个字段（或两侧都判不出来），" +
 		"改了没人发现不等于改了是安全的——这份清单要的是「去补一条判据」，不是「这个字段可以随便改」。"

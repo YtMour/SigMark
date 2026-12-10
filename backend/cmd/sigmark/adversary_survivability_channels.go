@@ -44,6 +44,19 @@ func surviveParams(parameters []Parameter) surviveReader {
 	}
 }
 
+// surviveDeclaredText 返回报告实际写下的声明串，键序与 declaredSoc 一致。
+//
+// 与 socDeclared 的分工：socDeclared 只答「有没有声明」，它答「声明的是什么」。
+// 两个都要，因为 detail 里的三种情况必须能分开：已登记 / 未登记 / 没声明。
+func surviveDeclaredText(read surviveReader) string {
+	for _, key := range []string{"system.socModel", "system.boardPlatform", "cpu.hardware", "system.board"} {
+		if value := strings.TrimSpace(read(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 // socByDeclaredLabel 把「声明写成标签」的情况解析回登记 id。
 // 真机与自定义系统都可能报 Tensor、Snapdragon 8 Gen 2 这类名字而不是 id；
 // 认不出来只能记 no-reference，但「认得出却装认不出」会让 S 被登记表的写法打赢。
@@ -95,7 +108,38 @@ type surviveDecl struct {
 	profile    socProfile
 	known      bool
 	coreSet    string // report.CoreSet 的文案，通道一要在 detail 里指名它
+	// declaredText 是报告**实际写下的**声明串，原样保留大小写。
+	//
+	// 它存在的唯一理由是：declaredID 只答「声明解析成了哪颗已登记芯片」，解析不出来时
+	// 一律是空串——于是「没声明」与「声明了一个我们不认识的名字」在 detail 里长得一模一样。
+	// 未登记声明正是红方最省事的伪装（写一个表外名字，让所有比对都失去参照），把它擦成
+	// 空白等于替它把话说圆了。H10 的判据侧已经在 rom-review 修过（未登记声明不再能掩盖
+	// 实测他机），这里是它的说明侧。
+	declaredText string
+	// downgraded 是「被内核投影降级、值没进判定」的键 → 一句原因。通道一/二/三要用它
+	// 把「没读到」与「读到了但不能用」分开：两句话指向相反的修法。
+	downgraded map[string]string
 	parameters []Parameter
+}
+
+// downgrade 答「这个键这次是不是被投影降级了」，空串表示没有。
+func (decl surviveDecl) downgrade(key string) string {
+	if decl.downgraded == nil {
+		return ""
+	}
+	return decl.downgraded[key]
+}
+
+// declaredPhrase 把「报告声明了什么」说全：已登记 / 未登记 / 根本没声明。
+func (decl surviveDecl) declaredPhrase() string {
+	switch {
+	case decl.declaredID != "":
+		return "声明的是 " + decl.declaredID
+	case decl.declaredText != "":
+		return "声明的 " + decl.declaredText + " 不在登记表里（这个名字我们没有参照值）"
+	default:
+		return "这份报告没有声明任何 SoC"
+	}
 }
 
 // surviveOf 计算一份报告的通道明细与 S。纯函数，测试直接喂参数。
@@ -109,6 +153,9 @@ type surviveDecl struct {
 // 也按这个顺序排。八条通道都是纯读数、不改共享状态，所以可以先全部算完再按同一顺序
 // 结算——这正是把「读」和「记分」分开的直接好处。
 func surviveOf(parameters []Parameter, model string) surviveReport {
+	// 投影的键要在扣之前从**原始行**上算：扣完再从结果里反推「哪几行是我扣掉的」
+	// 也能做对，但两处各自推一次就多一处会漂的口径。这里只算一次，传给三条通道用。
+	downgraded := projectedDowngrades(parameters)
 	parameters, _ = suppressProjectedKernelChannels(parameters)
 	read := surviveParams(parameters)
 	declaredID, profile, known := declaredSoc(read)
@@ -123,7 +170,8 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		report.Device = strings.ToLower(read("system.boardPlatform"))
 	}
 	decl := surviveDecl{declaredID: declaredID, profile: profile, known: known,
-		coreSet: report.CoreSet, parameters: parameters}
+		coreSet: report.CoreSet, declaredText: surviveDeclaredText(read),
+		downgraded: downgraded, parameters: parameters}
 
 	for _, channel := range []surviveChannel{
 		surviveChannelCoreSet(read, decl),
@@ -178,17 +226,29 @@ func surviveChannelCoreSet(read surviveReader, decl surviveDecl) surviveChannel 
 	parts := coreParts(read("cpu.cpuParts"))
 	switch {
 	case len(parts) == 0:
+		// 「被投影降级」与「没读到」必须分开说：前者是有人换了内核的回答（要去查取证链），
+		// 后者是设备没回答（要去查采集）。两句都记 unread、都不进分母，但修法相反。
+		if why := decl.downgrade("cpu.cpuParts"); why != "" {
+			return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveUnread,
+				"cpu.cpuParts 这次没有可信读数：" + why + "，内容不进判定——不是设备没回答"}
+		}
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveUnread, "cpu.cpuParts 没读到"}
 	case !decl.known:
 		// 声明未登记时不该直接躺平：如果实测核集正面命中另一颗已登记芯片，
 		// 那就是「声明不是它」的硬矛盾，而不是「我们没参照」。
 		// 保留这层判断意味着红方不能靠「声明一颗表外芯片」把核集通道关掉。
+		//
+		// 判据与声明名是否登记**无关**：foreignCores 的声明参数传空串，它只问
+		// 「这套核精确等于哪一颗登记芯片」。说明侧则必须把声明写全——这个分支里
+		// declaredID 必然是空串（解析不出 id 才走到这儿），照着它写会印出「而声明  不是它」，
+		// 把红方最省事的那种伪装（写一个表外名字）擦成空白。
 		if id, ok := foreignCores("", parts); ok {
 			return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
-				"实测核集 " + decl.coreSet + " 正面命中登记芯片 " + id + "，而声明 " + decl.declaredID + " 不是它"}
+				"实测核集 " + decl.coreSet + " 精确等于登记芯片 " + id + "；" + decl.declaredPhrase() +
+					"，所以这套核不是它给出来的"}
 		}
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveNoReference,
-			"声明的 SoC 未登记，实测核集也没命中任何登记芯片"}
+			decl.declaredPhrase() + "，实测核集也没命中任何登记芯片"}
 	case sameCoreSet(decl.profile.cores, parts):
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveAgree,
 			"核集与声明 SoC 的登记值一致：" + decl.coreSet}
@@ -203,6 +263,10 @@ func surviveChannelCapacity(read surviveReader, decl surviveDecl) surviveChannel
 	capacity := read("cpu.cpuCapacity")
 	switch {
 	case capacity == "":
+		if why := decl.downgrade("cpu.cpuCapacity"); why != "" {
+			return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveUnread,
+				"cpu.cpuCapacity 这次没有可信读数：" + why + "，内容不进判定——不是设备没回答"}
+		}
 		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveUnread, "cpu.cpuCapacity 没读到"}
 	case !decl.known || decl.profile.capacities == "":
 		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveNoReference,
@@ -219,12 +283,21 @@ func surviveChannelCapacity(read surviveReader, decl surviveDecl) surviveChannel
 func surviveChannelCmaTotal(read surviveReader, decl surviveDecl) surviveChannel {
 	cmaRaw := read("memory.cmaTotal")
 	cma, cmaOK := cmaValue(cmaRaw)
+	// 正面定名要连着名字一起取：foreignProfile 只答「是别人」，读者要的是「是谁」。
+	// foreignProfileOwner 的布尔值就来自 foreignProfile，两处不可能不一致。
+	cmaOwner, cmaForeign := foreignProfileOwner("", cmaText(cma),
+		func(p socProfile) string { return cmaText(p.cmaMiB) })
 	switch {
 	case cmaRaw == "":
+		if why := decl.downgrade("memory.cmaTotal"); why != "" {
+			return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread,
+				"memory.cmaTotal 这次没有可信读数：" + why + "，内容不进判定——不是设备没回答"}
+		}
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "memory.cmaTotal 没读到"}
-	case !decl.known && foreignProfile("", cmaText(cma), func(p socProfile) string { return cmaText(p.cmaMiB) }):
+	case !decl.known && cmaForeign:
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
-			"实测 " + cmaText(cma) + " 命中另一颗登记芯片的预留池，声明 " + decl.declaredID + " 不是它"}
+			"实测 " + cmaText(cma) + " 的预留池是登记芯片 " + cmaOwner + " 的；" + decl.declaredPhrase() +
+				"，这个池子不是它留的"}
 	case !decl.known || decl.profile.cmaMiB == 0:
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveNoReference,
 			"声明的 SoC 没有登记 CmaTotal"}
@@ -239,20 +312,27 @@ func surviveChannelCmaTotal(read surviveReader, decl surviveDecl) surviveChannel
 }
 
 // 通道四：GPU 驱动串（vendor blob，红方可以换，但换了就是另一家的驱动）。
+//
+// 注意这条通道的定名比核集粗：登记表里的 GPU 家族名常常是「adreno」这种一家通吃的词，
+// 一个串能同时命中五六颗芯片。这里沿用「命中即冲突」的口径（与打分链的 GPU 通道一致），
+// 所以它给的是线索而不是定案——真正钉死芯片的是核集与 CmaTotal 那两条。
+// 另见 rom_review_matching.go 里「GPU 族太粗，不做正面定名」的说明。
 func surviveChannelGPUFamily(read surviveReader, decl surviveDecl) surviveChannel {
 	renderer := read("runtime.glesRenderer")
 	gpu := gpuFamilyOf(renderer)
-	switch {
-	case renderer == "":
-		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveUnread, "runtime.glesRenderer 没读到"}
-	case !decl.known && foreignProfile("", gpu, func(p socProfile) string {
+	gpuOwner, gpuForeign := foreignProfileOwner("", gpu, func(p socProfile) string {
 		if len(p.gpus) == 0 {
 			return ""
 		}
 		return p.gpus[0]
-	}):
+	})
+	switch {
+	case renderer == "":
+		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveUnread, "runtime.glesRenderer 没读到"}
+	case !decl.known && gpuForeign:
 		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveConflict,
-			"实测 GPU 家族 " + gpu + " 命中另一颗登记芯片，声明 " + decl.declaredID + " 不是它"}
+			"实测 GPU 家族 " + gpu + " 与登记芯片 " + gpuOwner + " 一致；" + decl.declaredPhrase() +
+				"，这个驱动家族不是它带来的（族名较粗，只作线索）"}
 	case !decl.known || len(decl.profile.gpus) == 0:
 		return surviveChannel{"gpu.family", "GPU 驱动家族", layerVendor, surviveNoReference,
 			"声明的 SoC 没有登记 GPU 家族"}

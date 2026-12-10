@@ -59,7 +59,14 @@ type counterfactualResult struct {
 	RemovedGaps  []string `json:"removedGaps"`
 	Applied      []string `json:"applied"`
 	Ignored      []string `json:"ignored"`
-	Note         string   `json:"note"`
+	// Downgraded 是 Applied 里「改进去的值根本没进判定」的那些键：它们的内核来源
+	// 被投影了，打分入口在读到值之前就把整行降级成未读。它必须与 Applied 分开列，
+	// 因为这两种「没反应」指向完全相反的修法（见 projectedDowngrades 的注释）。
+	Downgraded []string `json:"downgraded"`
+	Note       string   `json:"note"`
+	// downgradeWhy 存每个被丢弃的键的具体原因（哪个伪文件、哪种 basis），只用于 Note 的
+	// 措辞，不进 JSON：键已经给了，说明里再存一份就是同一件事两处口径。
+	downgradeWhy map[string]string `json:"-"`
 }
 
 // applyCounterfactualOverrides 返回改过的报告与「生效 / 忽略」两份清单。
@@ -113,10 +120,68 @@ func gapSignatures(score deviceScore) []string {
 	return out
 }
 
+// projectedDowngrades 回答「这份报告里哪些字段的值在读之前就被丢掉了」，键 → 一句原因。
+//
+// ## 为什么必须有这一层
+//
+// counterfactual 与 blindspot 问的都是「改这一处会被抓吗」，而这个问题有一个隐含前提：
+// 改进去的值真的进了判定。被内核投影降级的行不满足这个前提——打分入口在读到它之前就把
+// 整行改成了未读（suppressProjectedKernelChannels），于是任何试算都不可能被发现。
+// 少这一层，两个入口会对同一件事说出最误导的那句话：「这条字段没有判据在用它」。
+// 真相是判据在用它、只是拿不到可信的值。两者指向相反的修法：一个是去补一条判据，
+// 一个是去查内核为什么把答案换掉了。H11 在 rom-review 上是这个形状，这里是它的其余脸。
+//
+// ## 键集合取自事实，不取自推断
+//
+// 键来自 suppressProjectedKernelChannels 的实际输出（逐行比状态），而不是把
+// kernelProvenanceDependents 再抄一遍：抄一遍就多一处会漂的口径，而这里漂了的后果是
+// 「说出一个其实没被降级的字段」——那比不说更糟。原因文字仍由探针给出，因为只有它知道
+// 是哪个文件、哪种 basis 对不上。
+func projectedDowngrades(parameters []Parameter) map[string]string {
+	suppressed, _ := suppressProjectedKernelChannels(parameters)
+	if len(suppressed) != len(parameters) {
+		return map[string]string{} // 不该发生：宁可少说一句，也不猜一个键出来。
+	}
+	reasons := map[string]string{}
+	for _, probe := range kernelProvenanceOf(parameters).projected() {
+		for _, key := range probe.dependents() {
+			reasons[key] = "内核伪文件 " + probe.Path + " 的文件身份与它声称的不一致（" + probe.Basis() +
+				"），读数按投影降级"
+		}
+	}
+	out := map[string]string{}
+	for i := range parameters {
+		if parameters[i].Status == suppressed[i].Status {
+			continue
+		}
+		key := parameters[i].Group + "." + parameters[i].Key
+		reason := reasons[key]
+		if reason == "" {
+			reason = "这次采集里它的来源被判为投影，内容没有进判定"
+		}
+		out[key] = reason
+	}
+	return out
+}
+
+// counterfactualOverridesNotJudged 把 applied 里那些「值被判定丢弃」的键挑出来（保持有序）。
+func counterfactualOverridesNotJudged(applied []string, downgrades map[string]string) []string {
+	out := []string{}
+	for _, key := range applied {
+		if _, ok := downgrades[key]; ok {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 func counterfactualOf(doc Report, overrides []counterfactualOverride) counterfactualResult {
 	trial, applied, ignored := applyCounterfactualOverrides(doc, overrides)
 	base := scoreReportDocument(doc)
 	next := scoreReportDocument(trial)
+	// 试算之前就要知道「哪些键的值根本进不了判定」：判据没动不是因为没判据，
+	// 而是因为这条读数在判定入口被丢弃了。
+	downgrades := projectedDowngrades(doc.Parameters)
 
 	result := counterfactualResult{
 		Schema:    "sigmark-counterfactual/1",
@@ -126,6 +191,8 @@ func counterfactualOf(doc Report, overrides []counterfactualOverride) counterfac
 		AddedCodes: []string{}, RemovedCodes: []string{},
 		AddedGaps: []string{}, RemovedGaps: []string{},
 		Applied: applied, Ignored: ignored,
+		Downgraded:   counterfactualOverridesNotJudged(applied, downgrades),
+		downgradeWhy: downgrades,
 	}
 	if base.Value != nil && next.Value != nil {
 		result.ValueDelta = *next.Value - *base.Value
@@ -183,10 +250,32 @@ func deductionCodeSet(score deviceScore) map[string]bool {
 }
 
 // counterfactualNote 把「这份结果能说明什么」写进响应，而不是留给读者猜。
+//
+// 它必须分开三种「没反应」，因为三种的修法完全不同：
+//
+//	① 字段不存在  → Applied 为空：字段集更旧，什么都没试；
+//	② 没有判据    → 两侧都没动，扣分与缺口都没变；
+//	③ 值被丢弃    → 判据在用这个字段，但它的内核来源被投影了，值没进判定。
+//
+// ③ 以前与 ② 共用一句话，于是 counterfactual 会对一份被投影的报告说「这条字段没有判据
+// 在用它」——而它其实是全场唯一在喊「内核被换掉了」的那份报告。
 func counterfactualNote(result counterfactualResult) string {
 	if len(result.Applied) == 0 {
 		return "这些字段在这份报告里都不存在（可能是字段集更旧）：什么都没改，两侧判定必然相同。"
 	}
+	base := counterfactualChangeNote(result)
+	if len(result.Downgraded) == 0 {
+		return base
+	}
+	// 全部生效的行都被丢弃：只报「没影响」就是一句反话，必须换成丢弃的说法。
+	if len(result.Downgraded) == len(result.Applied) {
+		return counterfactualDowngradeNote(result)
+	}
+	return base + "另外，" + counterfactualDowngradeNote(result)
+}
+
+// counterfactualChangeNote 只说「扣分与缺口怎么变」这一半。
+func counterfactualChangeNote(result counterfactualResult) string {
 	// 两侧同时出现是常态，而不是例外：改一个字段往往撤掉一条扣分、又触发另一条。
 	// 实测（报告 e5f42e59 把 device 改成正确代号 ovaltine）：撤掉 MODEL_CODENAME_CONFLICT，
 	// 却新增 IDENTITY_APP_UID 与 OVERLAY_CODENAME_MISMATCH —— 伪装在 propertyDevice 与
@@ -207,6 +296,23 @@ func counterfactualNote(result counterfactualResult) string {
 	default:
 		return "改这一处不影响任何扣分与缺口：这条字段没有判据在用它，或两侧都判不出来。"
 	}
+}
+
+// counterfactualDowngradeNote 说清「值被判定丢弃」这一半：点名哪几行、为什么丢。
+func counterfactualDowngradeNote(result counterfactualResult) string {
+	why := ""
+	for _, key := range result.Downgraded {
+		if text, ok := result.downgradeWhy[key]; ok && text != "" {
+			why = text
+			break
+		}
+	}
+	if why == "" {
+		why = "这次采集里它的来源被判为投影，内容没有进判定"
+	}
+	return strings.Join(result.Downgraded, "、") + " 的值在判定之前就被丢弃了：" + why +
+		"，内容没有进任何判据。所以改它当然不会有反应——这不等于「没有判据在用它」，" +
+		"而是判据在用它、却拿不到可信的值；要查的是那条内核通道为什么被换掉了。"
 }
 
 // counterfactualHandler 只读探针。挂在管理组：它读全库报告，不是公开面。

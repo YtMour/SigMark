@@ -188,7 +188,7 @@ func declarationHardwarePricing(hardware profileLabel) (*scoreDeduction, *scoreC
 		// price of it, and no 30-point hardware deduction is added on top.
 		return nil, nil
 	}
-	keys := scoreAvailableKeys(hardware)
+	keys := hardwareConflictKeys(hardware, conflictBasis)
 	detail := "多条独立通道互相矛盾（" + strings.Join(conflictBasis, "、") + "）：" +
 		scoreEvidenceSummary(hardware, keys)
 	return &scoreDeduction{Code: "HARDWARE_CHANNEL_CONFLICT", Label: hardware.Code, Axis: axisDeclaration,

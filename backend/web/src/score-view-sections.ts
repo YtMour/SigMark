@@ -104,6 +104,9 @@ export const buildUndetermined = (raw: unknown, modelCodenameConflict = false): 
       reasonText: reason === 'MODEL_CODENAME_MISMATCH' && modelCodenameConflict
         ? base + modelCodenameConflictBesideGap
         : base,
+      // 后端对这条缺口的改口，原样带上来（不做措辞加工）。缺失 = 旧报告，归一成空串，
+      // 由渲染层回落 reasonText——这里的 reasonText 不能被 detail 顶掉，它是兜底文案。
+      detail: typeof item.detail === 'string' ? item.detail : '',
     };
   });
 

@@ -53,6 +53,77 @@ func scoreAvailableKeys(label profileLabel) []string {
 	return keys
 }
 
+// hardwareConflictKeys names the evidence rows that actually took part in a
+// HARDWARE_CHANNEL_CONFLICT, instead of every row that happened to be readable.
+//
+// H9: the 30-point line used to cite scoreAvailableKeys(hardware) — all ten archived
+// rows — so 17/75 reports shared system.device with MODEL_CODENAME_CONFLICT and read as
+// if the two findings were about the same channel. `Keys` is the report's public
+// "which fields participated in this judgement" contract; a row that merely answered
+// is not a participant. One basis maps to the measured row(s) that produced it.
+//
+// The declared side (system.socModel) is deliberately not added. It is the same field
+// for every channel, so adding it back would recreate the overlap this function exists
+// to remove; the deduction detail already starts with the basis names.
+//
+// The RAM channel is special: only rows that were parsed into a usable size took part
+// in the dispersion comparison. A row that answered with `not-a-size` is a separate
+// UNPARSEABLE gap, not a participant here.
+func hardwareConflictKeys(label profileLabel, conflictBasis []string) []string {
+	wanted := map[string]bool{}
+	for _, basis := range conflictBasis {
+		switch {
+		case basis == "ram_dispersion":
+			for _, key := range []string{"memory.totalRam", "memory.physicalRam", "memory.kernelMemTotal"} {
+				wanted[key] = true
+			}
+		case basis == "cpu_core_set":
+			wanted["cpu.cpuParts"] = true
+		case basis == "gpu_family":
+			wanted["runtime.glesRenderer"] = true
+		case basis == "cpu_capacity_mismatch":
+			wanted["cpu.cpuCapacity"] = true
+		case basis == "cma_total_mismatch":
+			wanted["memory.cmaTotal"] = true
+		case basis == "kernel_projection":
+			wanted[kernelProvenanceParameter] = true
+		case basis == "file_identity_inconsistent":
+			wanted[fileIntegrityParameter] = true
+		case strings.HasPrefix(basis, "foreign_policy:"):
+			wanted[selinuxVendorParameter] = true
+		case strings.HasPrefix(basis, "foreign_profile:"):
+			// Foreign-profile is priced by its own 30-point branch, but keep the mapping
+			// complete: a future caller that prices a mixed label must not silently drop
+			// the channel it knows about.
+			wanted[strings.TrimPrefix(basis, "foreign_profile:")] = true
+		}
+	}
+	keys := []string{}
+	for _, row := range label.Evidence {
+		if !wanted[row.Key] {
+			continue
+		}
+		if row.Status != "AVAILABLE" || strings.TrimSpace(row.Value) == "" ||
+			strings.EqualFold(strings.TrimSpace(row.Value), "unknown") {
+			continue
+		}
+		if row.Key == "memory.totalRam" || row.Key == "memory.physicalRam" || row.Key == "memory.kernelMemTotal" {
+			value, ok := gibValue(row.Value)
+			if !ok || value <= 0.5 {
+				continue
+			}
+		}
+		keys = append(keys, row.Key)
+	}
+	if len(keys) == 0 {
+		// A priced deduction must never cite zero fields (R1). This arm is only reachable
+		// if a new basis is added to conflictBasisOf without a mapping here; the broad
+		// fallback is ugly, but a naked number is worse.
+		return scoreAvailableKeys(label)
+	}
+	return keys
+}
+
 func scoreEvidenceSummary(label profileLabel, keys []string) string {
 	wanted := map[string]bool{}
 	for _, key := range keys {
@@ -219,7 +290,7 @@ func policyUndecidedGaps(axis string, label profileLabel) []scoreUndetermined {
 	out := []scoreUndetermined{}
 	if keys := basisKeys(label, "unregistered_soc:"); len(keys) > 0 {
 		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
-			Reason: scoreReasonSocUnregistered})
+			Reason: scoreReasonSocUnregistered, Detail: socUnregisteredDetail(label)})
 	}
 	if keys := basisKeys(label, "below_attribution_floor:"); len(keys) > 0 {
 		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
@@ -234,6 +305,33 @@ func policyUndecidedGaps(axis string, label profileLabel) []scoreUndetermined {
 			Reason: scoreReasonProbeFailed})
 	}
 	return out
+}
+
+// socUnregisteredDetail is the sentence SOC_UNREGISTERED carries when the same report
+// has already identified a registered chip through FOREIGN_PROFILE.
+//
+// H8: 24/75 reports said both「没有可对照的基准」(this gap's generic label) and
+// 「实测 … 与已登记 SoC gs101 的画像值一致」(the 30-point deduction). Both statements
+// were true — the declared name really is absent from socProfiles, and the measured
+// profile really does match gs101 — but read together they accuse the report of
+// contradicting itself. The reason and keys must not move: the frontend keys its label
+// table and its reason vocabulary off the reason code. So the correction travels in
+// Detail, and only reports that can actually name the chip get it.
+//
+// Empty means "use the generic SOC_UNREGISTERED label": when no foreign profile named a
+// chip, the registry is the limit and there is nothing to correct.
+func socUnregisteredDetail(label profileLabel) string {
+	chip := foreignProfileChip(label)
+	if chip == "" {
+		return ""
+	}
+	declared := labelEvidenceValue(label, "system.socModel")
+	subject := "声明的 SoC"
+	if declared != "" {
+		subject = "system.socModel=" + declared
+	}
+	return subject + " 不在登记表里；但实测画像匹配 " + socDisplayName(chip) +
+		"（见 FOREIGN_PROFILE），所以不是「无基准」，而是「声明名与实测画像不一致」"
 }
 
 // scoreReasonRank keeps the most specific status when a label has several gaps:

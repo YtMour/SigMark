@@ -2033,3 +2033,38 @@ note 从「4 对一致/4 对无法判定」变「5 对一致/3 对无法判定�
 「先看 checks 里 matches-another-hardware 的那几条」，但这次新结论来自 `authenticity.evidence` 的型号/代号对，
 不一定有对应 check。**新变 contradictory 的正好 10 份**（`17f5ae77` `18968144` `19e0003c` `29cc3ca6`
 `640099f9` `715ab81d` `af968977` `b493cdd2` `de5bf397` `f99d9b6c`），文案对齐另开一单。
+---
+
+## H8 / H9 修复记录（2026-12-11）
+
+**H8 · `SOC_UNREGISTERED` 不再说「没有可对照的基准」**
+
+给 `scoreUndetermined` 加**可选**字段 `Detail`（`json:"detail,omitempty"`）；`socUnregisteredDetail()`
+只在 `foreignProfileChip` 能**唯一指认**一颗登记芯片时才返回新文案，否则返回空串（老报告字节不变）。
+
+实际文案（语料 `02397786`）：
+`system.socModel=GS201 不在登记表里；但实测画像匹配 gs101（Tensor G1）（见 FOREIGN_PROFILE），所以不是「无基准」，而是「声明名与实测画像不一致」`
+
+**24/75 份带 `SOC_UNREGISTERED` 的报告全部同时有 `FOREIGN_PROFILE`，现在 24/24 都改口并点名 gs101。**
+`Reason` 与 `Keys` 完全没动。
+
+**H9 · `HARDWARE_CHANNEL_CONFLICT` 的 `Keys` 只列真正参与矛盾的字段**
+
+新增 `hardwareConflictKeys(hardware, conflictBasis)`，按 basis 映射到具体字段（`ram_dispersion` → 三条内存读数、
+`gpu_family` → `runtime.glesRenderer`、`cpu_capacity_mismatch` → `cpu.cpuCapacity`…），
+不再用 `scoreAvailableKeys(hardware)` 把**所有** AVAILABLE 行都列上。
+
+**效果**：18 份受影响，`Keys` 合计 **159 → 69**（单份 7–10 个降到 3–5 个），
+**与 `MODEL_CODENAME_CONFLICT` 共享 `system.device` 的份数 17 → 0**。30 分、压档、band、value 全未改。
+
+**闭环补上了前端**：`ScoreUndetermined` 加可选 `detail`，视图保留它，缺口渲染 `detail.trim() ? detail : reasonText`。
+**老报告没有这个字段时渲染逐字节不变**（拿改前真实 markup 做基线钉住），空串/纯空白同样回落。
+
+**验证**：`detail` 与 `Keys` 的重放差异分三类列清——判定 **0/75**、`Keys` **18/75**、文案 **42/75**；
+正式重放（只序列化 value/band/coverage/code:points/gap reason+keys）与基线 `9C573ADD…40242DC` **逐字节相同**。
+web **274 pass**（新增 5 条）；反证四组全红过（不接线 / 空串当内容 / 删 detail / 不 trim）。
+
+**前端列出的其它「后端会说、前端还说旧话」（未修）**：
+`profileLabel.basis` 没上屏——`device_profile.go` 已逐条说明每个硬件标签**是哪条通道分支**定的
+（`overlay_codename` / `foreign_profile:cpu.cpuCapacity` / `unregistered_soc:…`），
+但 `device-profile.tsx` 只渲染通用解释，于是「overlay 代号对不上」与「CPU 容量与另一台机型一致」在屏幕上同一句话。

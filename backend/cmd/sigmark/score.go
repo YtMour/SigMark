@@ -367,6 +367,13 @@ type scoreUndetermined struct {
 	Axis   string   `json:"axis"`
 	Keys   []string `json:"keys"`
 	Reason string   `json:"reason"`
+	// Detail optionally overrides the generic reason label with the sentence this
+	// particular report needs. Most gaps are fully described by their reason code, so
+	// it stays empty (and omitted) there. H8 is the case that needed it: a report can
+	// carry SOC_UNREGISTERED ("the registry has no baseline") *and* FOREIGN_PROFILE
+	// ("the measured profile matches gs101") at once, and the generic sentence then
+	// contradicts the deduction in the same document.
+	Detail string `json:"detail,omitempty"`
 }
 
 type deviceScore struct {

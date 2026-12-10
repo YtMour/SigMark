@@ -15,11 +15,16 @@ package main
 // through to showing the raw code, which is the safe direction.
 const scoreReasonProfileUnset = "PROFILE_UNSET"
 
-// scoreReasonModelCodenameMismatch 是「型号与代号对不上」的缺口原因码。
+// scoreReasonModelCodenameMismatch 是「型号与代号对不上」的**缺口**原因码，本身 0 分。
 //
-// 它只报缺口、不扣分：判它需要一张 `型号 → 代号` 表，而那张表覆盖不全（手抄或公开数据），
-// 用不全的表扣分就是「单厂商证据」那个毛病。判据是单向的——表里没这个型号就一个字都不说，
-// 表里有且实测代号不在允许集合里才出声。见 model_codenames.go 的长注释。
+// 「缺口 0 分」不等于「这一对键不扣分」：同一对 `system.model` / `system.device`
+// 在两侧都登记过时由 modelCodenameConflict 另出一条 10 分的
+// MODEL_CODENAME_CONFLICT（见 model_codenames.go）。两条并存、不重复计价——缺口回答
+// 「这条通道核过没有」，矛盾回答「核出了什么」。
+//
+// 所以「表覆盖不全、所以不敢扣分」这个说法是错的：表覆盖到的形态（`lemonadep` 属于
+// `le2123`、`NE2213` 的代号应是 `ovaltine`）判得出来，也确实在扣分；只有表里认不出
+// 的那个代号才停在缺口。缺口不是免罚通知，它只是账本上「核过」那一行。
 const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 
 // scoreCodeModelCodenameConflict：型号与代号各自都在登记表里，却属于不同的型号。

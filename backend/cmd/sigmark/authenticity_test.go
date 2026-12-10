@@ -61,28 +61,46 @@ func TestAuthenticityPairs(t *testing.T) {
 		detail string // substring the detail must contain
 	}{
 		// ---- 第 1 对：机型名/代号 ↔ 核集 -------------------------------------
+		// 这一对查的是 authenticity_model_cores.go 的私有表，不是 socAliases：型号与代号
+		// （Pixel 6 / oriole）本来就不该出现在共享的 SoC 登记表里——declaredSoc 还查
+		// cpu.hardware，混进去会让 band/value 跟着动。
 		{
-			name: "model names the SoC the core set belongs to",
-			pair: authenticityPairModelCores,
-			// "Tensor" is a registry alias for gs101; /proc/cpuinfo then reports gs101's
-			// three ARM parts. Same chip on both sides.
-			values: map[string]string{"system.model": "Tensor", "cpu.cpuParts": tensorParts},
+			name:   "both the model and the codename name the core set's SoC",
+			pair:   authenticityPairModelCores,
+			values: map[string]string{"system.model": "Pixel 6", "system.device": "oriole", "cpu.cpuParts": tensorParts},
 			want:   authenticityPairAgree,
 			detail: "完全一致",
 		},
 		{
+			name: "only the model is registered and it matches the core set",
+			// MI 9 SE 在表里（sdm710），grus 不在；核集与 sdm710 的登记核集精确相等。
+			pair:   authenticityPairModelCores,
+			values: map[string]string{"system.model": "MI 9 SE", "system.device": "grus", "cpu.cpuParts": "0x51:0x802×4 / 0x51:0x803×4"},
+			want:   authenticityPairAgree,
+			detail: "未参与本次比对",
+		},
+		{
+			name: "the model and the codename point at two different SoCs",
+			// H5 的真实形状：NE2213（一加 10 Pro，SM8450）自称 lemonadep（一加 9 Pro，SM8350）。
+			// 两侧都登记且交集为空 → conflict，不需要核集也能判。
+			pair:   authenticityPairModelCores,
+			values: map[string]string{"system.model": "NE2213", "system.device": "lemonadep", "cpu.cpuParts": "0x41:0xd46×4 / 0x41:0xd47×3 / 0x41:0xd48×1"},
+			want:   authenticityPairConflict,
+			detail: "两颗不同的硅",
+		},
+		{
 			name:   "model names another chip than the core set",
 			pair:   authenticityPairModelCores,
-			values: map[string]string{"system.model": "Snapdragon 845", "cpu.cpuParts": tensorParts},
+			values: map[string]string{"system.model": "Pixel 6", "system.device": "oriole", "cpu.cpuParts": "0x51:0x802×4 / 0x51:0x803×4"},
 			want:   authenticityPairConflict,
-			detail: "0xd44",
+			detail: "0x802",
 		},
 		{
 			name:   "an unregistered model name is a gap, not a contradiction",
 			pair:   authenticityPairModelCores,
 			values: map[string]string{"system.model": "SM-S911B", "system.device": "dm1q", "cpu.cpuParts": tensorParts},
 			want:   authenticityPairUnknown,
-			detail: "不是登记表里的 SoC 名",
+			detail: "型号/代号不在映射表里（登记缺口",
 		},
 		{
 			name:   "no model declaration at all",
@@ -94,18 +112,18 @@ func TestAuthenticityPairs(t *testing.T) {
 		{
 			name:   "core set missing on a named chip",
 			pair:   authenticityPairModelCores,
-			values: map[string]string{"system.model": "Tensor"},
+			values: map[string]string{"system.model": "Pixel 6"},
 			status: map[string]string{"cpu.cpuParts": "UNAVAILABLE"},
 			want:   authenticityPairUnknown,
 			detail: "cpu.cpuParts 未读到",
 		},
 		{
-			name: "a proper subset is not an identification",
+			name: "a proper subset is not an exact match",
 			pair: authenticityPairModelCores,
-			// One part of three: /proc/cpuinfo can be truncated, and a smaller chip looks
-			// exactly like a subset of a bigger one.
-			values: map[string]string{"system.model": "Tensor", "cpu.cpuParts": "0x41:0xd05×4"},
-			want:   authenticityPairUnknown,
+			// 这一对要求核集精确等于登记核集；子集既证明不了、也对不上，所以记 conflict。
+			// （第 2 对的 coresPair 把子集记 unknown，两种规则刻意不同，见实现注释。）
+			values: map[string]string{"system.model": "Pixel 6", "cpu.cpuParts": "0x41:0xd05×4"},
+			want:   authenticityPairConflict,
 			detail: "真子集",
 		},
 
@@ -590,8 +608,10 @@ func TestAuthenticityReproducesTheRealSamsungDisguise(t *testing.T) {
 	if gpu := authenticityPairOf(t, auth, authenticityPairGPU); gpu.State != authenticityPairAgree {
 		t.Errorf("gpu pair = %q, want agree（伪装层把渲染器字符串一起抄了，这里一致才是诚实）", gpu.State)
 	}
-	// The model/device names themselves are not registry entries, so that pair is a gap.
+	// The model/device names themselves are not in the model/codename table, so that pair
+	// is a registration gap — not a contradiction, and exactly the case the axis must not
+	// turn into a charge.
 	if model := authenticityPairOf(t, auth, authenticityPairModelCores); model.State != authenticityPairUnknown {
-		t.Errorf("model pair = %q, want unknown（SM-S911B 不是 SoC 登记名）", model.State)
+		t.Errorf("model pair = %q, want unknown（SM-S911B / dm1q 不在型号/代号映射表里）", model.State)
 	}
 }

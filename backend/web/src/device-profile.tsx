@@ -6,6 +6,7 @@ import {followReadLink} from './reader-history';
 import {ScorePanel} from './score-panel';
 import {TruthLabeller} from './truth-labeller';
 import {CounterfactualPanel} from './counterfactual-panel';
+import {CounterfactualRankPanel} from './counterfactual-rank-panel';
 import {BlindspotPanel} from './blindspot-panel';
 import type {ScorePayload} from './score-view';
 
@@ -109,6 +110,7 @@ export function DeviceProfilePanel({reportId}:{reportId:string}) {
       <ScorePanel score={data.score}/>
       <TruthLabeller reportId={reportId}/>
       <CounterfactualPanel reportId={reportId}/>
+      <CounterfactualRankPanel reportId={reportId}/>
       <BlindspotPanel reportId={reportId}/>
       <div className="security-readings">{data.labels.map(l=><ProfileLabelCard key={l.code} label={l} linked={data.linked} historySamples={data.historySamples}/>)}</div>
       {!!data.identityHistory?.length&&<details className="panel security-card" data-profile="identity-history" open>

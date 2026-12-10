@@ -276,6 +276,24 @@ pre { padding: 14px 16px; overflow: auto; }
 .counterfactual-delta.is-worse { color: var(--mc-primary); background: var(--mc-primary-deep); }
 .counterfactual-delta.is-better { color: var(--mc-secondary); background: var(--mc-chip); }
 .counterfactual-panel .error { color: #F5A3A3; }
+/* ── 反事实排行：报告详情页里的那块 ──────────────────────── */
+.counterfactual-rank-panel { display: flex; flex-direction: column; gap: 12px; }
+.counterfactual-rank-panel .pane-title { align-items: flex-start; }
+.counterfactual-rank-panel .primary { min-height: 44px; font-size: 16px; padding: 0 20px; }
+.counterfactual-rank-result { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--mc-hairline); }
+.counterfactual-rank-summary { font-size: 16px; }
+.counterfactual-rank-table { font-size: 13px; }
+.counterfactual-rank-table caption { text-align: left; color: var(--mc-secondary); padding-bottom: 6px; }
+.counterfactual-rank-table code { font-size: 12px; }
+.counterfactual-rank-delta { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* 降级栏与排行表分开画：它是另一类「没反应」，不是表格里的一个分组。 */
+.counterfactual-rank-downgraded { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 3px solid var(--mc-primary); background: var(--mc-primary-deep); border-radius: var(--mc-web-radius-tag); }
+.counterfactual-rank-downgraded h4 { margin: 0; font-size: 14px; }
+.counterfactual-rank-downgraded dl { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.counterfactual-rank-downgraded dt code { font-size: 12px; }
+/* reason 点名伪文件与 basis，可能很长：允许在任意位置折行，别让它把面板顶宽。 */
+.counterfactual-rank-downgraded dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.counterfactual-rank-panel .error { color: #F5A3A3; }
 /* ── 判据盲区：报告详情页里的那块 ─────────────────────────── */
 .blindspot-panel { display: flex; flex-direction: column; gap: 12px; }
 .blindspot-panel .pane-title { align-items: flex-start; }

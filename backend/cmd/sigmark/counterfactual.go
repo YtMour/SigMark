@@ -259,22 +259,33 @@ func deductionCodeSet(score deviceScore) map[string]bool {
 //
 // ③ 以前与 ② 共用一句话，于是 counterfactual 会对一份被投影的报告说「这条字段没有判据
 // 在用它」——而它其实是全场唯一在喊「内核被换掉了」的那份报告。
+//
+// ## 顺序：被丢弃的先说（H16）
+//
+// 这句话在面板上是第一段被读到的文本，读者通常在第一个句号处就形成了结论。所以只要
+// applied ∩ downgraded 非空，被丢弃这件事就必须排在**最前**：先说哪几行的值没进判定、
+// 为什么没进，再说同一批里没被丢弃的改动把判定变成了什么。
+// 「没有判据在用它」这半句只在交集为空时出现——只要有一行的值被丢弃，没反应就可能正是
+// 它造成的，此时说「没有判据」就是把因果说反。
 func counterfactualNote(result counterfactualResult) string {
 	if len(result.Applied) == 0 {
 		return "这些字段在这份报告里都不存在（可能是字段集更旧）：什么都没改，两侧判定必然相同。"
 	}
-	base := counterfactualChangeNote(result)
 	if len(result.Downgraded) == 0 {
-		return base
+		return counterfactualChangeNote(result)
 	}
-	// 全部生效的行都被丢弃：只报「没影响」就是一句反话，必须换成丢弃的说法。
-	if len(result.Downgraded) == len(result.Applied) {
-		return counterfactualDowngradeNote(result)
+	note := counterfactualDowngradeNote(result)
+	// 全部生效的行都被丢弃：后面没有任何「真实变化」可说，也不许补一句「没有判据在用它」。
+	if len(result.Downgraded) >= len(result.Applied) {
+		return note
 	}
-	return base + "另外，" + counterfactualDowngradeNote(result)
+	return note + "另外，" + counterfactualResidualChangeNote(result)
 }
 
 // counterfactualChangeNote 只说「扣分与缺口怎么变」这一半。
+//
+// 它只在**没有任何行被丢弃**时使用：那句「这条字段没有判据在用它」是一句结论，
+// 一批里只要有一行的值没进判定，就没有资格下这个结论（见 counterfactualNote 的顺序一节）。
 func counterfactualChangeNote(result counterfactualResult) string {
 	// 两侧同时出现是常态，而不是例外：改一个字段往往撤掉一条扣分、又触发另一条。
 	// 实测（报告 e5f42e59 把 device 改成正确代号 ovaltine）：撤掉 MODEL_CODENAME_CONFLICT，
@@ -298,7 +309,37 @@ func counterfactualChangeNote(result counterfactualResult) string {
 	}
 }
 
+// counterfactualResidualChangeNote 说「没被丢弃的那几处改动把判定变成了什么」。
+//
+// 它不能复用 counterfactualChangeNote：那几句的主语是「这一处」，而它紧跟在点名某几行之后，
+// 读者会把变化安到刚刚被丢弃的行上——那只是换了个方向把因果说反。
+//
+// 最后那一支尤其不能沿用它的话：「什么都没变」在这一批里不是「没有判据在用」的证据，
+// 因为没反应可能正是被丢弃的那几行造成的。所以只陈述差集为空，不归因。
+func counterfactualResidualChangeNote(result counterfactualResult) string {
+	added, removed := len(result.AddedCodes), len(result.RemovedCodes)
+	switch {
+	case added > 0 && removed > 0:
+		return "没被丢弃的那几处改动同时撤掉了 " + strconv.Itoa(removed) + " 条扣分、新增了 " +
+			strconv.Itoa(added) + " 条：字段之间是互相牵制的，单点改动往往换来另一处露馅。"
+	case result.BandChanged && added > 0:
+		return "没被丢弃的那几处改动把结论往上带跨了一档：这台机被判重的直接原因在它们里面。"
+	case result.BandChanged:
+		return "没被丢弃的那几处改动让结论跨了档：那条判据对这台机是决定性的。"
+	case added > 0:
+		return "没被丢弃的那几处改动新增了扣分，但没有跨档——它们是「加分项」，不是决定项。"
+	case removed > 0:
+		return "没被丢弃的那几处改动撤掉了已有扣分：说明现有结论依赖它们，单独看不足以支撑指控。"
+	default:
+		return "没被丢弃的那几处改动没有改变扣分与缺口——但它们是不是被判据用着，这次试算答不了。"
+	}
+}
+
 // counterfactualDowngradeNote 说清「值被判定丢弃」这一半：点名哪几行、为什么丢。
+//
+// 这里刻意不出现「没有判据在用它」这半句，连否定式引用也不留：守卫是按子串钉的
+// （TestCounterfactualAllDiscardedNeverSaysNoCriterion），留着「这不等于「没有判据在用它」」，
+// 下一个人删掉否定词就会悄悄变回原话，而测试照样绿。
 func counterfactualDowngradeNote(result counterfactualResult) string {
 	why := ""
 	for _, key := range result.Downgraded {
@@ -311,8 +352,8 @@ func counterfactualDowngradeNote(result counterfactualResult) string {
 		why = "这次采集里它的来源被判为投影，内容没有进判定"
 	}
 	return strings.Join(result.Downgraded, "、") + " 的值在判定之前就被丢弃了：" + why +
-		"，内容没有进任何判据。所以改它当然不会有反应——这不等于「没有判据在用它」，" +
-		"而是判据在用它、却拿不到可信的值；要查的是那条内核通道为什么被换掉了。"
+		"，内容没有进任何判据。所以改它当然不会有反应——但这不等于说判据没在用它：" +
+		"判据一直在用，只是拿不到可信的值；要查的是那条内核通道为什么被换掉了。"
 }
 
 // counterfactualHandler 只读探针。挂在管理组：它读全库报告，不是公开面。

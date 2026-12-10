@@ -2068,3 +2068,56 @@ web **274 pass**（新增 5 条）；反证四组全红过（不接线 / 空串�
 `profileLabel.basis` 没上屏——`device_profile.go` 已逐条说明每个硬件标签**是哪条通道分支**定的
 （`overlay_codename` / `foreign_profile:cpu.cpuCapacity` / `unregistered_soc:…`），
 但 `device-profile.tsx` 只渲染通用解释，于是「overlay 代号对不上」与「CPU 容量与另一台机型一致」在屏幕上同一句话。
+---
+
+## 第 7 轮：basis 上屏 + 两条入口级分歧（H10 / H11，未修）
+
+### 已完成：`profileLabel.basis` 接上控制台
+
+`device-profile.tsx` 的 `Label` 加 `basis?: string|string[]`（后端实际是数组），
+标签卡片在 basis 非空时多渲染一行「依据：」，把前缀族翻成人话
+（`foreign_profile:` → 实测画像 / `overlay_codename` → overlay 代号 / `unregistered_soc:` → 未登记 SoC /
+`profile_unset:` → 画像缺字段 / `foreign_policy:` → 策略指纹），**认不出的原样显示**（不臆造解释）。
+
+**basis 缺失时渲染逐字节不变**——基线是从改前真实 SSR markup 抄下来的（1121 字节，SHA-256 `837BD41A…F6E2F6`），
+不是手写。改 `basis.length>0` 为 `>=0` 会让这条基线红（多出一个空 `<p>`），证明守卫钉的是旧行为。
+
+分布（75 份快照）：**750 个标签，75 个带 basis（全是 `hardware_declaration_conflict`），432 条 basis，19 种取值**。
+web **277 pass**。
+
+### H10 · rom-review 的 FOREIGN_PROFILE 结论取决于「声明名在不在登记表里」
+
+**同一份报告** `0dc9ce70`（声明 `SM8650` + `boardPlatform=pineapple`，实测是 gs101 的画像）：
+
+| 入口 | 结论 |
+| --- | --- |
+| `scoreReportDocument` | D / 82，cap `DECISIVE_FOREIGN_PROFILE`，detail 点名 gs101 |
+| `rom_review` | **`plausible`**，四条 machine-constant 全 `same-as-baseline` |
+
+**控制实验**：硬件一字未动，只把声明名改成已登记的 `mt6985` → rom-review 从 `plausible` 翻成 `suspicious`。
+
+这正是打分入口注释里写明不许发生的攻击（`hardwareFactsCheckForeignCoreSet` 的注释）：
+「没有这条，对手只要声明一颗没登记过的 SoC，就可以……」——**score 侧修了，rom-review 侧原样复发。**
+根因：`rom_review_matching.go:216` 只查 `known && !fits`，而 `rom_review_matching.go:326` 对未登记名字返回 `known=false`，
+于是 `baselineHoldsValue`（`matchesOtherHardware` 之前）先赢。
+
+**规模**：43 份带 `DECISIVE_FOREIGN_PROFILE`，其中 **16 份 rom-review 不判 suspicious**。
+
+### H11 · rom-review 读原始参数，绕过内核投影降级
+
+`18968144`（`environment.kernelProvenance` 五条探针全部 `fd_stat_disagree`）：
+
+- 打分入口：D / 78，cap `DECISIVE_KERNEL_PROJECTION`，四个字段记 `UNAVAILABLE` 缺口；
+- rom-review：同一个响应里 `target.coreSet=0xd46…`、三条 check 全 `same-as-baseline`、`verdict=plausible`，
+  而旁边就挂着 `target.authenticity.state=contradictory`——**一句话里自相矛盾**。
+
+根因：`reviewFactsOf`（`rom_review_matching.go:64`）用 `availableParameter` 读原始参数行，
+而打分入口先走 `suppressProjectedKernelChannels` 把它们降级；且 `romReviewChannels` 里没有
+`environment.kernelProvenance`，决定性的 cap 在 rom-review 的 verdict 里完全不可见。
+**规模 12/75（lemonadep 批），36 个字段行**。同根因的次生表现：`counterfactual` 说「这条字段没有判据在用它」、
+`blindspotScan` 把 `cpu.cpuParts` 列进 silent。
+
+### 这两条的共同教训
+
+**「修好了一处」不等于「修好了」。** H1–H9 修的都是**打分入口**；rom-review 是同一事实的**第二份实现**，
+它的判据、读数方式都是独立写的一份。这类分歧不会报错，只会让同一个系统对同一份报告说两套话。

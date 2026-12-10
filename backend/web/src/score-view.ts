@@ -25,12 +25,16 @@ export type {
 export {
   bandLabels, bandTones, bandOrder, coverageFloor, scoreQualifier,
   unscoredHeadline, unscoredNote, unscoredGateNote, capExplanation,
+  advisoryReasonsLeadScored, advisoryReasonsLeadUnscored, environmentIncompleteNote,
+  modelCodenameConflictBesideGap,
   undeterminedLead, undeterminedNote, undecidedReasonLabels, undecidedReasonsLead,
   undecidedReasonText, evidenceTierNotes, attestationStateLabels, reasonLabelOf,
   authenticityStateLabels, authenticityPairStateLabels,
 } from './score-view-labels.ts';
 export {scoreVersion, versionMismatchNote} from './score-view-version.ts';
 export {authenticityLabel, authenticityNote} from './score-view-authenticity.ts';
+// 闸门词表也属于公开契约：测试与调用方都该从主入口拿，避免第二份清单。
+export {gateBlocked, verdictWithholdingReasonCodes} from './score-view-sections.ts';
 
 import {bandLabels} from './score-view-labels.ts';
 import {bandOf, finite} from './score-view-format.ts';

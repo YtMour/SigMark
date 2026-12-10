@@ -1895,7 +1895,7 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 （与当前树有 69/75 缺口差异、16 份核心字段差异）。本轮**已用当前树重生成**，
 它就是现在唯一可信的基线——以后每轮的「逐字节相同」都以它为准。
 
-### H5 · 真伪轴第 1 对「机型/代号 ↔ 核集」75/75 永远判不出（**哨兵已立，未修**）
+### H5 · 真伪轴第 1 对「机型/代号 ↔ 核集」75/75 永远判不出 —— **已修·有守卫**
 
 `authenticity.go` 把 `system.model` / `system.device` 送进 `coresPair`，
 而 `readAuthenticityDeclaration` 只查 `socProfiles`（`gs101` / `sm8450` 这类 **SoC id**）
@@ -2003,3 +2003,33 @@ web **269 pass**（新增 7 条）、`tsc` 干净、`vite build` 成功；Go 全
 `cpu.hardware`，那份快照里 `cpu.hardware` 有 12 份就是代号；一旦混进共享表，
 `socModel` 为空的报告会从「未登记 SoC」变成真硬件比对，band/value/75 份重放/5 份金标全跟着动。
 **映射必须是这一对私有的解析器。**
+### H5 修复记录（2026-12-11）
+
+**做法**：给这一对建**私有**映射表 `modelCoresExpectations`（12 个键 / 9 条登记），
+`model` 与 `device` 各自 → **允许的 SoC 集合**；`authenticity.go` 的第 1 对改走 `modelCoresPair()`。
+`socAliases` **一个字没动**（那条雷没踩）。
+
+**解析规则**：两侧都登记 → 交集为空即 conflict（「自称的机型和自称的代号指向两颗不同的硅」），
+交集非空则核集必须精确等于其中一颗；只有一侧登记就与那一侧比；两侧都没登记 → unknown，
+话术从「不是登记表里的 SoC 名」改成「**型号/代号不在映射表里（登记缺口，不是矛盾）**」。
+
+**效果**：该 pair 从 **75/75 unknown** 变成 **agree=14 / conflict=20 / unknown=41**——
+34 份真的判出东西，20 个 conflict 全是 `NE2213/lemonadep`（自称一加 10 Pro，却报一加 9 Pro 的代号）。
+**判定 0 变化**：重放与基线 `9C573ADD…40242DC` **逐字节相同**，另做全量指纹（把 authenticity 置空后
+比 value/band/decisive/coverage/三轴/caps/deductions/undetermined）两次相同。
+
+**golden 改了 5 份 7 行，全在 authenticity 内**：`score-mi8` 的 state 从 unknown 变 agree（核集与 sdm845 精确一致）、
+note 从「4 对一致/4 对无法判定」变「5 对一致/3 对无法判定」；另 4 份只改 detail 话术（型号不在表里）。
+
+**哨兵转绿**：`SIGMARK_H5_SENTINEL=1 go test -run TestH5` → PASS，日志 `agree=14 conflict=20 unknown=41`，
+「走『不是登记表里的 SoC 名』分支 **0 份**」。哨兵文件本身没改——它本来就是为这一刻写的。
+
+**七条反证全红过**（都还原了）：把 NE2213 配上 lemonadep 的 SoC → 红（「指向两颗不同的硅」）；
+表项指向未登记 SoC → 红；全部降成 public（无 verified）→ 红；加第 13 条键 → 红（超上限）；
+删掉 dipper → golden 红；表键换成 socProfiles 的 id → 红（命名空间混用）；
+表键换成 socAliases 的营销名 → 红（「declaredSoc 还查 cpu.hardware，会让 band/value 跟着动」）。
+
+**遗留（不在写作用域）**：`rom_review_matching.go` 的 `authenticityTail` 会对 contradictory 追加一句
+「先看 checks 里 matches-another-hardware 的那几条」，但这次新结论来自 `authenticity.evidence` 的型号/代号对，
+不一定有对应 check。**新变 contradictory 的正好 10 份**（`17f5ae77` `18968144` `19e0003c` `29cc3ca6`
+`640099f9` `715ab81d` `af968977` `b493cdd2` `de5bf397` `f99d9b6c`），文案对齐另开一单。

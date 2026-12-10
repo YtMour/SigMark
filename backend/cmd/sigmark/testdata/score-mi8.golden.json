@@ -15,8 +15,8 @@
     "evidence": [
       {
         "pair": "system.model/system.device ↔ cpu.cpuParts",
-        "state": "unknown",
-        "detail": "声明值 system.model=MI 8 / system.device=dipper 不是登记表里的 SoC 名，无法判定它指向哪颗芯片（覆盖缺口，不是矛盾）"
+        "state": "agree",
+        "detail": "实测核集 0x802+0x803 与 sdm845（Snapdragon 845）的登记核集 0x802+0x803 完全一致；system.model=MI 8 与 system.device=dipper 登记的 SoC 集合在 sdm845 上相交"
       },
       {
         "pair": "system.socModel/system.board ↔ cpu.cpuParts",
@@ -54,7 +54,7 @@
         "detail": "system.device=dipper 与 system.propertyDevice=dipper 一致"
       }
     ],
-    "note": "4 对判据一致、4 对无法判定；这只能说明读到的那几条通道没有互相矛盾，不等于证明是真机。"
+    "note": "5 对判据一致、3 对无法判定；这只能说明读到的那几条通道没有互相矛盾，不等于证明是真机。"
   },
   "axes": [
     {

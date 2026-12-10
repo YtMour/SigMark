@@ -16,7 +16,7 @@
       {
         "pair": "system.model/system.device ↔ cpu.cpuParts",
         "state": "unknown",
-        "detail": "声明值 system.model=23078PND5G / system.device=corot 不是登记表里的 SoC 名，无法判定它指向哪颗芯片（覆盖缺口，不是矛盾）"
+        "detail": "声明值 system.model=23078PND5G / system.device=corot —— 型号/代号不在映射表里（登记缺口，不是矛盾）：这张表只登记核实过的机型与代号，认不出不等于它是假的"
       },
       {
         "pair": "system.socModel/system.board ↔ cpu.cpuParts",

@@ -30,16 +30,18 @@ import (
 //  2. **unknown 不是 agree。** 缺登记值、缺读数、只读到一侧，全部记 unknown：
 //     「没判」与「判了没问题」是两件事，把前者渲染成后者，就是本仓库反复踩过的
 //     「未知被渲染成干净」。
-//  3. **判据全部复用 hardware_facts.go 的比对函数**（coreParts / cmaValue / cmaText /
+//  3. **判据复用 hardware_facts.go 的比对函数**（coreParts / cmaValue / cmaText /
 //     foreignProfile / declaredSoc / socDeclared / socProfiles / socAliases），
-//     这里只负责把「某一对通道指向哪颗已登记 SoC」这件事问清楚，不另建一套登记表。
-//     否则判定链会有两份真相：hardware_facts 改了，这里不跟着改。
+//     这里只负责把「某一对通道指向哪颗已登记 SoC」这件事问清楚。**唯一的例外是第 1 对**：
+//     它的输入是手机型号与出厂代号，不是 SoC 名，所以用 authenticity_model_cores.go 里
+//     一张私有表；把型号塞进 socAliases 会连带改掉 declaredSoc 的基准，让 band/value 跟着动。
+//     其它任何一对都不许另建登记表，否则判定链会有两份真相。
 //
 // 六对判据（pair 名是线上契约，前端原样显示，不许改写）。第 3 对与第 6 对各写成两行
 // evidence，因为它们是两条独立通道：「只改了容量没改 CMA」是最常见的半伪装形态，混成
 // 一行会把它抹平。合计 8 行 evidence。
 //
-//	第 1 对  system.model/system.device ↔ cpu.cpuParts        机型名/代号是否指向与核集同一颗已登记 SoC
+//	第 1 对  system.model/system.device ↔ cpu.cpuParts        机型名/代号是否指向与核集同一颗已登记 SoC（私有映射表）
 //	第 2 对  system.socModel/system.board ↔ cpu.cpuParts      主板/SoC 声明是否指向同一颗已登记 SoC
 //	第 3 对  declared.soc ↔ cpu.cpuCapacity                   实测算力权重是否等于该 SoC（或另一颗已登记 SoC）的基准
 //	         declared.soc ↔ memory.cmaTotal                   实测 CMA 是否等于该 SoC（或另一颗已登记 SoC）的基准
@@ -190,7 +192,7 @@ func authenticityAxis(parameters []Parameter, gate scoreGate) scoreAuthenticity 
 		gate:            gate,
 	}
 	evidence := []authenticityPair{
-		in.coresPair(authenticityPairModelCores, []string{"system.model", "system.device"}),
+		in.modelCoresPair(),
 		in.coresPair(authenticityPairSocCores, []string{"system.socModel", "system.board"}),
 		in.capacityPair(),
 		in.cmaPair(),
@@ -242,7 +244,10 @@ func summarizeAuthenticity(evidence []authenticityPair, gate scoreGate) scoreAut
 }
 
 // coresPair judges "does this declaration point at the same registered SoC the measured
-// core set points at?", reusing coreParts + the registry's core sets.
+// core set points at?", reusing coreParts + the registry's core sets. It serves the second
+// pair (system.socModel/system.board). The first pair deliberately does NOT come through
+// here: its inputs are phone models and codenames, not SoC names — see
+// authenticity_model_cores.go for that private table and its resolution rules.
 //
 // Three outcomes, and the third one matters as much as the other two:
 //

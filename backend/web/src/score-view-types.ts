@@ -15,7 +15,12 @@ export type ScoreAxis = {
   coverage?: number; deductions?: Deduction[];
 };
 export type ScoreCap = { code: string; band?: string; reason?: string };
-export type ScoreUndetermined = { axis: string; keys?: string[]; reason?: string };
+// detail 是后端对静态标签的**改口**：同样的 reason 码，这份报告的实际情况和通用文案
+// 对不上时由后端补一句更准确的话（目前只有 SOC_UNREGISTERED 会带——声明未登记、但实测
+// 画像匹配到某颗已登记 SoC 时，「没有可对照的硬件基准」就不成立了）。
+// 它是可选的：旧报告没有这个字段，此时必须原样回落到 reasonText 的静态标签，
+// 一个字节都不许变。reason 码与 keys 不动——前端靠 reason 查词表，纠正只能走 detail。
+export type ScoreUndetermined = { axis: string; keys?: string[]; reason?: string; detail?: string };
 // 真伪轴（后端 authenticity）。与 band 并列的第二根结论：band 说「有多可疑」，
 // 这一轴说「它说的和它做的是不是同一件事」。旧报告没有这个字段 —— 按缺失处理，
 // 整块不渲染，绝不默认成 consistent（那等于替一份没做过的比对下结论）。
@@ -53,7 +58,9 @@ export type AxisView = {
   deductions: DeductionView[];
 };
 export type CapView = { code: string; band: string; bandLabel: string; reason: string };
-export type UndeterminedView = { axis: string; axisLabel: string; keys: string[]; reason: string; reasonText: string };
+// detail 归一成字符串：空串 = 后端没给（旧报告）或给了空串，渲染层据此回落到 reasonText。
+// 空缺口的通用文案（reasonText）仍然照旧算好：它是有 detail 时的兜底，不是被删掉的旧话。
+export type UndeterminedView = { axis: string; axisLabel: string; keys: string[]; reason: string; reasonText: string; detail: string };
 export type UndecidedReasonView = { code: string; text: string };
 export type AuthenticityState = 'consistent' | 'contradictory' | 'unknown';
 export type AuthenticityPairState = 'agree' | 'conflict' | 'unknown';

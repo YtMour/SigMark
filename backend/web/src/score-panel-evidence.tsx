@@ -113,12 +113,17 @@ export function ScoreAxes({axes}:{axes:AxisView[]}){
 export function ScoreGaps({axes,items,lead,note,scored}:{
   axes:AxisView[];items:UndeterminedView[];lead:string;note:string;scored:boolean}){
   const axisLabel=(code:string)=>axes.find(axis=>axis.code===code)?.label||code;
+  // 一条缺口该说的话：后端改过口（detail 非空）就用后端的原话，否则回落到 reason 码的
+  // 静态标签。detail 只有后端能填——前端不许拿它拼任何自己的判断。
+  // 旧报告没有这个字段，所以回落分支必须与加 detail 之前逐字节相同；空串（含只有空白）
+  // 也视同没有，不能在屏上留一个空白段落。
+  const gapText=(item:UndeterminedView)=>item.detail.trim()?item.detail:item.reasonText;
   return <>
     {!!items.length&&<section className="score-undetermined" aria-label="本次判断未覆盖的通道">
       <h3>本次判断不覆盖的通道</h3>
       <p>{lead}</p>
       <ul>{items.map((item,index)=><li key={item.axis+'|'+item.reason+'|'+index}>
-        <strong>{axisLabel(item.axis)}</strong><span className="score-undetermined-reason">{item.reasonText}</span>
+        <strong>{axisLabel(item.axis)}</strong><span className="score-undetermined-reason">{gapText(item)}</span>
         {!!item.keys.length&&<span className="score-undetermined-keys">
           {item.keys.map(key=><code key={key}>{key}</code>)}</span>}
       </li>)}</ul>

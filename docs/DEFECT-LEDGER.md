@@ -1797,7 +1797,7 @@ ledger available     269
 
 ## 新缺陷候选（2026-12-10 缺陷狩猎，未修，等决策）
 
-### H1 · `VIRTIO_DRIVER_LOADED` 在当前语料上永不触发，且 RESTRICTED 不留痕
+### H1 · `VIRTIO_DRIVER_LOADED` 在当前语料上永不触发，且 RESTRICTED 不留痕（未修）
 
 `system.virtualModules` 在 75 份语料里 **64/64 都是 RESTRICTED**、`AVAILABLE` 为 0；
 而该通道只在 `AVAILABLE` 时参与，`firmwareReadDeniedDeductions` 里也**没有它**。
@@ -1807,7 +1807,7 @@ ledger available     269
 
 **边界**：这不是死代码（哪天有 ROM 允许列 `/sys/module` 它就活），是「当前语料空转」。
 
-### H2 · `CPU_CORE_COUNT_MISMATCH` 的原因码文案与代码方向相反
+### H2 · `CPU_CORE_COUNT_MISMATCH` 的原因码文案与代码方向相反 —— **已修·有守卫**
 
 `score_reasons.go` 写「…或 coresConfigured **大于** cores」，而代码是 `cores > configured` 才报；
 文案里那半句「cpuParts 核数之和」对应的判据 **BL16 就已否掉、代码已删**。
@@ -1815,7 +1815,7 @@ ledger available     269
 这不是纯注释：原因码文案就是运维在缺口列表里读到的那句话，也是跨语言标签守卫的对账基准。
 台账 BL15 写的是「可用核数 > 配置核数」——与代码一致、与 `score_reasons.go` **相反**，两份文档自己打架。
 
-### H3 · 同一颗芯片被扣两次：`FOREIGN_PROFILE`(30) + `SOC_FREQ_TABLE_MISMATCH`(12)
+### H3 · 同一颗芯片被扣两次：`FOREIGN_PROFILE`(30) + `SOC_FREQ_TABLE_MISMATCH`(12)（未修，需决策）
 
 75 份语料里 **16 份同时带这两条**，两条 detail 都指向 gs101（一条说实测画像等于 gs101，
 另一条说内核频率表是 gs101 的阶梯）。而 R2 的口径是「同一根因只算一次」。
@@ -1828,7 +1828,7 @@ owner 是第三颗芯片时两条都留——那是两个不同的谎言。
 **反方证据照实说**：设计文档把四条扣分并列累加，但从没为「FOREIGN_PROFILE 与 SOC_FREQ」
 写过「两条不同事实」的论证——是**从没被审过**，不是已裁决。
 
-### H4 · 同一个键的同一个缺口出现两次（6/75）
+### H4 · 同一个键的同一个缺口出现两次（6/75） —— **已修·有守卫**
 
 `environment.overlayDeviceCodename` 的 `UNAVAILABLE` 缺口在同一份报告里出现两次
 （axis/reason/keys 完全相同），因为 overlay 出口与 `unreadableChannelGaps(hardware)` 各发一条。
@@ -1836,3 +1836,23 @@ owner 是第三颗芯片时两条都留——那是两个不同的谎言。
 
 这与 `score.go` 的注释「a key that two channels failed to read is one gap」相反：
 去重只在单条 gap 内部做，跨 gap 不做。
+### H2 / H4 修复记录（2026-12-10）
+
+**H2**：`score_reasons.go` 与 `score-view-labels.ts` 两处文案改成与代码一致
+（「可用核数 cpu.cores 大于内核配置核数 cpu.coresConfigured（能用的核不可能是硬件里没有的）」），
+删掉已随 BL16 一起消失的「cpuParts 核数之和」。
+守卫 `TestCoreCountReasonWordingMatchesTheCodeDirection`：**只在那条常量/标签上方紧邻的注释块里**断言
+（整文件禁「核集」会误伤——`cpu.cpuParts` 本来就叫核集），定位不到常量时 Fatal 而不是跳过。
+
+**H4**：`dedupeScoreUndetermined` 按 `(axis, reason, 排序后 keys)` 去重，保留第一条，
+在 `orderScoreUndetermined` 之后调用。**只合并三元组全同的**——不同 reason、不同键集不合并。
+
+重放逐份核对（75 份）：**判定变化 0 份**（value/band/coverage/deductions 全同），
+缺口 381 → 375，6 份各少一条重复（`004b1248` / `18fcffaf` / `78ba4b3d` / `865f1255` / `8f6be03f` / `9af00095`），
+**没有任何一份新增缺口**。那份 100/A 的干净机 `865f1255` 现在 3 条缺口、无重复。
+
+**残留风险（agent 主动报告，记下来）**：
+① 近重复（三键缺口 + 单键缺口共用一键）**不合并**——按本轮口径是对的，但读者可能仍觉得说两遍；
+② `scoreUndetermined` 现在只有三个字段，将来若加 detail，两条通道的 detail 可能不同而第一条静默胜出，
+那时要回来重审去重函数；
+③ 语料守卫在快照缺席时 Skip（不是假绿，但 CI 弱）。

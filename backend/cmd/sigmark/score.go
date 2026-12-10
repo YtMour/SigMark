@@ -451,6 +451,48 @@ func orderScoreUndetermined(gaps []scoreUndetermined) {
 	})
 }
 
+// dedupeScoreUndetermined merges gaps that two channels emitted for the same
+// (axis, reason, keys) triple — one unanswered question, written down twice.
+//
+// ## 为什么必须合并
+//
+// `environment.overlayDeviceCodename` 的 UNAVAILABLE 缺口有两个出口：overlay 出口
+// （declarationOverlayOutlet 的 default 分支）与硬件标签的 unreadableChannelGaps(hardware)。
+// 当硬件标签里唯一读不到的通道就是这个键时，两条出口发出的缺口在 axis / reason / keys
+// 上**完全相同**：同一份报告的同一件事被写了两遍。75 份归档语料里 6 份是这个形状，
+// 其中一份还是 100/A 的干净机。读者看到两行一模一样的缺口，只能得出「要么真有两个问题，
+// 要么这个面板不可靠」——两者都会让账本失去被信任的资格。
+//
+// ## 为什么按三元组合并，而不是按「键有交集」合并
+//
+// 同一个键可以有**两个不同的 reason**：UNAVAILABLE 是没人回答，RESTRICTED 是被拒绝。
+// 那是两件不同的事，合并会把「被拒绝」抹成「没问」。同理，一条缺口带多个键时它也不是
+// 另一条缺口的重复——`[cpu.cpuParts, environment.overlayDeviceCodename]` 与
+// `[environment.overlayDeviceCodename]` 回答的问题大小不同，合成一条就等于把前者的
+// 未判范围写成后者那么小。所以只在 axis、reason、排序后拼接的 keys 三者**全同**时合并。
+//
+// 保留**第一条**：调用方先定序（orderScoreUndetermined），去重不能改动那个顺序。
+// keys 在定序里已排过序；这里再排一次副本，是因为这条函数也可以被单独调用
+// （测试、未来的入口），去重结果不该取决于调用方是否先定序。
+func dedupeScoreUndetermined(gaps []scoreUndetermined) []scoreUndetermined {
+	if len(gaps) < 2 {
+		return gaps
+	}
+	seen := make(map[string]bool, len(gaps))
+	kept := make([]scoreUndetermined, 0, len(gaps))
+	for _, gap := range gaps {
+		keys := append([]string(nil), gap.Keys...)
+		sort.Strings(keys)
+		signature := gap.Axis + "\x00" + gap.Reason + "\x00" + strings.Join(keys, "\x00")
+		if seen[signature] {
+			continue
+		}
+		seen[signature] = true
+		kept = append(kept, gap)
+	}
+	return kept
+}
+
 // buildDeviceScore projects the already-computed labels plus the usage fields into
 // the three axes. parameters are only read for system.bootCount /
 // system.partitionBuildDates / system.initialSdk; every other number comes from
@@ -507,6 +549,9 @@ func buildDeviceScoreGated(parameters []Parameter, labels []profileLabel, captur
 	// 每个阶段在 score_assembly.go 里各有注释写清「为什么必须在这个位置」。
 	scoreAssembleAxes(&out, parameters, labels, capturedAt, gate)
 	scoreAttachEvidenceAndOrder(&out, parameters, gate)
+	// 跨通道去重紧跟在定序之后：去重保留第一条，所以顺序必须已经是最终顺序；
+	// 下面没有任何阶段再读 out.Undetermined，晚一步就等于让重复缺口进了文档。
+	out.Undetermined = dedupeScoreUndetermined(out.Undetermined)
 	weighted, weights := scoreWeightedAndCoverage(&out)
 	axisBlind, declarationBlind := scoreBlindness(&out)
 	out.UndecidedReasons = scoreUndecidedCodes(&out, gate, weights, declarationBlind)

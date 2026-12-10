@@ -212,6 +212,9 @@ button.danger{background:var(--tone-error-bg);border-color:var(--tone-error-line
 .security-card dl>div{border-top:1px solid var(--border);padding:4px 0}
 .security-card dd{margin:4px 0 0;overflow-wrap:anywhere}
 .security-card small{display:block}
+/* basis 来源行：前缀是「依据：」，后接后端给的通道/字段名。没有 basis 时整行不渲染。 */
+.profile-basis{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;margin:0}
+.security-card .profile-basis small{display:inline;font:11px/1.4 ui-monospace,Consolas,monospace;white-space:nowrap}
 .security-review{color:var(--amber)}
 .security-observed{color:var(--mint)}
 .security-change,.security-change .stats-table-scroll{min-width:0}

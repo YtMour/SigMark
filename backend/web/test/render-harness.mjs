@@ -24,6 +24,7 @@ import {HonestBaselinePanel, AccuracyPanel} from './src/honest-baseline.tsx';
 import {TruthLabeller} from './src/truth-labeller.tsx';
 import {CounterfactualPanel} from './src/counterfactual-panel.tsx';
 import {BlindspotPanel} from './src/blindspot-panel.tsx';
+import {ProfileLabelCard} from './src/device-profile.tsx';
 export function render(name, props){
   const C = name === 'ScorePanel' ? ScorePanel
     : name === 'ReaderParameters' ? ReaderParameters
@@ -32,6 +33,7 @@ export function render(name, props){
     : name === 'TruthLabeller' ? TruthLabeller
     : name === 'CounterfactualPanel' ? CounterfactualPanel
     : name === 'BlindspotPanel' ? BlindspotPanel
+    : name === 'ProfileLabelCard' ? ProfileLabelCard
     : null;
   if (!C) throw Error('unknown component: ' + name);
   return renderToStaticMarkup(createElement(C, props));

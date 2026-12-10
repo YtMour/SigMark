@@ -1887,3 +1887,62 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 长期应把 parameters 传给 `declarationHardwareOutlet`；② 频率表判据会重算一次 `hardwareFactsLabel`，
 生产入口同源、测试输入才可能分叉；③ `foreignProfileChip` 只认识三条 foreign 通道，将来新增要同步教它
 （不教只会**不合并**，不会误合并）；④ `docs/DEVICE-FINGERPRINT-MATRIX.md` 还引用旧 detail 文案。
+---
+
+## 第二轮缺陷狩猎（2026-12-11，找到三条高置信缺陷，未修）
+
+**先做了一件基线卫生**：`backend/var/replay-refresh.json` 原来是 H1/H3/H4 之前的旧基线
+（与当前树有 69/75 缺口差异、16 份核心字段差异）。本轮**已用当前树重生成**，
+它就是现在唯一可信的基线——以后每轮的「逐字节相同」都以它为准。
+
+### H5 · 真伪轴第 1 对「机型/代号 ↔ 核集」75/75 永远判不出
+
+`authenticity.go` 把 `system.model` / `system.device` 送进 `coresPair`，
+而 `readAuthenticityDeclaration` 只查 `socProfiles`（`gs101` / `sm8450` 这类 **SoC id**）
+与 `socAliases`（`Tensor` / `Snapdragon 8 Gen 2` 这类**营销名**）。
+手机型号与代号（`Pixel 6` / `oriole`、`NE2213` / `lemonadep`）不在其中，于是 `declared.known` 恒为 false。
+
+**证据**：75 份里该 pair 状态 **unknown 75/75**，agree/conflict 0；而三个输入键
+（`system.model` / `system.device` / `cpu.cpuParts`）**AVAILABLE 75/75**——不是没读到。
+
+**现有测试把空转遮住了**：`authenticity_test.go` 用 `system.model="Tensor"`（现实中不存在的型号）
+造出 agree/conflict，让这条 pair 看起来在工作。
+
+### H6 · 控制台把 `field_set_no_environment` 当成闸门，A/100 的机器会同时显示「没有结论」
+
+后端对任何 fs<26 都追加这个原因码，但 `scoreWithholdsVerdict` **并不因它收分**。
+前端 `score-view-sections.ts` 的 `gateBlocked` 把它算作闸门，于是：
+
+- 11 份 fs=25 报告里 **9 份已给分**，其中 `6954b0c9` 是 **A/100**——
+  面板会同时显示「A / 100」和「这份报告没有结论，原因如下」；
+- 另两份真正的停分原因是 `declaration_blind_and_undecisive`，但界面说
+  「**不是读到的数据不够，而是缺少判定需要的那条通道**」——**正好说反**。
+
+### H7 · `MODEL_CODENAME_MISMATCH` 标签说「不扣分 / 表未全覆盖」，实际 20/20 同时扣 10 分
+
+`score-view-labels.ts` 的文案写「表未全覆盖、不扣分」，但同一对
+（`model=NE2213` / `device=lemonadep`）在 20/75 份里**同时**产出 10 分 `MODEL_CODENAME_CONFLICT`，
+且 detail 明说 `lemonadep` 属于已登记的 `le2123`——表并不缺。
+
+同一份报告、同一对键：一条扣 10 分说「属于两台不同机型」，另一条缺口说「没进入判断」。
+`model_codenames_test.go` 把这两条同时断言成了契约。
+
+### 另两条同族（记账）
+
+- `SOC_UNREGISTERED`（24/75）说「没有可对照的基准」，同报告 `FOREIGN_PROFILE` 却精确匹配 gs101 画像；
+- `HARDWARE_CHANNEL_CONFLICT` 的 `Keys` 用 `scoreAvailableKeys(hardware)`（**所有** AVAILABLE 证据行），
+  而不是 `conflictBasis` 命中的通道——归因过宽，17/75 与 `MODEL_CODENAME_CONFLICT` 共享 `system.device`。
+
+### 一条观察项
+
+`system.bootQemu` 64 行全是 UNAVAILABLE（11 份 fs=25 无该行），于是 35 分 QEMU 通道与两个缺口分支
+在 75 份里 **0 次命中**。与 H1 同形，但「UNAVAILABLE 在真机上是预期状态」，
+要不要像 H1 一样留命名缺口需要产品裁决——**先记账不动**。
+
+### 新增守卫
+
+`TestForeignProfileChipCoversEveryForeignProfileChannel`：AST 两头算——
+生产侧扫所有 `foreign_profile:<key>` 字面量，识别侧扫 `foreignProfileChip` 的 switch/map/case，
+断言前者 ⊆ 后者。**反证过两次**：删一个 case → 红并点名 `cpu.cpuCapacity`；
+临时加一条 `foreign_profile:gpu.family` → 红并点名它。
+*（这条守的是 H3 的残留风险：新增第四种 foreign 通道时若不教它认 owner，会静默不合并。）*

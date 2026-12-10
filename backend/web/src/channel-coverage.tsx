@@ -1,5 +1,16 @@
 import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console-api';
+// 「算不出来」的口径与文案集中在 unknown-states.mjs：这一页有两处以前把「没拿到」
+// 读成确定结论（可用率印 0%、blockedButScored 缺失时说「都采到了」）。
+import {
+  coverageBlockedState as blockedScoredState,
+  coverageBlockedSummary,
+  coverageGroupsState,
+  coverageGroupsUnknownText,
+  coverageRate as coverageRateText,
+  coverageRateState,
+  coverageSampleText as coverageSampleTextOf,
+} from './unknown-states.mjs';
 
 // 通道覆盖矩阵面板（v1.5 第 11 条的前端）。
 //
@@ -58,23 +69,21 @@ export function coverageTone(verdict:string):'ok'|'warn'|'error'|'muted'{
 }
 
 export function coverageRate(key:CoverageKey):string{
-  const rate=typeof key.availabilityRate==='number'?key.availabilityRate:0;
-  return Math.round(rate*1000)/10+'%';
+  // 口径在 unknown-states.mjs：0 是合法读数（整列被阻断），缺字段/null 是「未知」。
+  // 以前 `typeof rate==='number'?rate:0` 把「没给」和「真的是 0%」压成同一格。
+  return coverageRateText(key);
 }
 
 // blockedSummary 把「被阻断且参与判定」变成一句能直接照做的事。
 // 空的时候也要说话：空不是「没查到」，是「没有这种通道」——这是好消息。
+// 但「没拿到」不是「没有」：那种情况只能说不知道（见 unknown-states.mjs）。
 export function blockedSummary(payload:ChannelCoveragePayload):string{
-  const keys=(payload.blockedButScored??[]).filter(Boolean);
-  if(!keys.length)return '没有被阻断的判定输入：这批设备上参与判定的通道都采到了。';
-  return keys.length+' 条通道既被系统性阻断、又参与判定：'+keys.join('、')+
-    '。这些通道读不到时，判定只能靠剩下的证据，结论会更保守。';
+  return coverageBlockedSummary(payload);
 }
 
 export function coverageSampleText(payload:ChannelCoveragePayload):string{
-  const sampled=payload.sampled??{reports:0,models:0,fieldSets:null};
-  const versions=(sampled.fieldSets??[]).join(' / ')||'—';
-  return '抽样 '+sampled.reports+' 份报告、'+sampled.models+' 个机型；字段集 '+versions+'。';
+  // 「抽样 0 份报告」是对空库的结论；字段缺失时只能说没拿到（见 unknown-states.mjs）。
+  return coverageSampleTextOf(payload);
 }
 
 // coverageEmptyText 把两种空态分开：库是空的，与过滤条件把结果筛空了。
@@ -87,6 +96,10 @@ export function coverageEmptyText(query:{model:string;soc:string}):string{
 }
 
 export function CoverageTable({groups}:{groups:CoverageGroup[]|null|undefined}){
+  const groupsState=coverageGroupsState(groups);
+  // 「表没拿到」与「表里没有通道」是两件事：以前两者都印「这份抽样里没有任何通道数据」。
+  if(groupsState!=='known')
+    return <p className="empty" role="status" data-groups-state={groupsState}>{coverageGroupsUnknownText(groupsState)}</p>;
   const rows=(groups??[]).flatMap(group=>(group.keys??[]).map(key=>({group:group.group,key})));
   if(!rows.length)return <p className="empty" role="status">这份抽样里没有任何通道数据。</p>;
   return <div className="table-wrap">
@@ -97,7 +110,11 @@ export function CoverageTable({groups}:{groups:CoverageGroup[]|null|undefined}){
       </tr></thead>
       <tbody>{rows.map(({group,key})=><tr key={key.key} data-verdict={key.verdict} data-tone={coverageTone(key.verdict)}>
         <td><code>{key.key}</code><small>{group}</small></td>
-        <td><span className="value">{coverageRate(key)}</span></td>
+        {/* 可用率只有「后端给了数」才当数显示；没给就是未知。
+            data-rate-state 把两种成因分开（explicit / absent），排查时能分清
+            「这一版接口不带」与「后端说这次算不出来」。 */}
+        <td><span className={coverageRateState(key.availabilityRate)==='known'?'value':'muted'}
+          data-rate-state={coverageRateState(key.availabilityRate)}>{coverageRate(key)}</span></td>
         <td>{key.available} / {key.restricted} / {key.unavailable}</td>
         <td>{key.missing}</td>
         <td><span className={'state '+coverageTone(key.verdict)}>{coverageVerdictLabel(key.verdict)}</span></td>
@@ -152,11 +169,21 @@ export function ChannelCoveragePanel(){
     {error&&<p className="panel inset error" role="alert">{error}</p>}
     {data?<>
       <p className="muted inset">{coverageSampleText(data)}</p>
-      <p className="inset" data-blocked-scored={(data.blockedButScored??[]).length?'true':'false'}>
+      {/* 三种状态而不是两种：true=有、false=后端算过且没有、unknown=没拿到。
+          以前这里只有 true/false，于是「没拿到」被画成「没有」。 */}
+      <p className="inset" data-blocked-scored={
+        blockedScoredState(data.blockedButScored)==='blocked'?'true'
+          :blockedScoredState(data.blockedButScored)==='none'?'false':'unknown'}>
         {blockedSummary(data)}
       </p>
-      {(data.groups??[]).length?<CoverageTable groups={data.groups}/>:
-        <p className="empty" role="status">{coverageEmptyText(applied)}</p>}
+      {/* 三种状态：有通道 / 后端算过且没有 / 没拿到。第三种以前被画成
+          「库里还没有可统计的报告」——那是在替一个没读到的响应下结论。 */}
+      {coverageGroupsState(data.groups)==='known'
+        ?((data.groups??[]).length
+          ?<CoverageTable groups={data.groups}/>
+          :<p className="empty" role="status">{coverageEmptyText(applied)}</p>)
+        :<p className="empty" role="status" data-groups-state={coverageGroupsState(data.groups)}>
+          {coverageGroupsUnknownText(coverageGroupsState(data.groups))}</p>}
       <ul className="inset muted" aria-label="矩阵的局限">
         {(data.notes??[]).map((note,index)=><li key={index}>{note}</li>)}
       </ul>

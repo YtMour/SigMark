@@ -4417,3 +4417,45 @@ counterfactual 12 份说明变准；survivability **36 份 detail 变了共 103 
 ### 仍未做
 
 前端还没渲染 `counterfactual_rank.downgraded`（本轮只到 API 响应）。
+---
+
+## 第 11 轮：反事实排行面板（此前根本不存在）+ H15/H16（2026-12-11）
+
+### 先纠一个前提
+
+我原以为「控制台把降级行显示成 N 行没影响」——**实测不成立**：`backend/web/src` 全量 grep
+`counterfactualRank|排行榜|没影响` **零命中**，后端路由 `POST /api/admin/reports/{id}/counterfactual/rank`
+在前端**零调用**，`dist` 老包也没有。所以「运维看到 N 行没影响」在 Web 上从来没发生过——
+那句话只是后端 Note 的字符串，**界面上根本没地方显示**。
+
+这不是「补一栏」，是**先把这块面板建起来**：新增 `counterfactual-rank-panel.tsx`（点一次才 POST，
+含「只算不改，不落库」），挂到报告详情页；降级栏标题 `这些行被降级——不是「没影响」（N 行）`，
+逐条列 `key` + 整条 reason（不截断、可折行）。
+
+**逐字节基线不是手写的**：先写「没有降级栏」的组件 → 用真实渲染管线渲出 markup → 存为基线 →
+再接降级栏；三态（缺失 / `[]` / `null`）全部与基线逐字节相等，有降级行时基线去掉收尾 `</div>`
+必须是新输出的**前缀**（前面一个字节都没动）。
+
+**四次变异全红过**：删整块降级栏 → 红；去掉 `length>0 &&` → 两条红；去掉归一化 → **组件渲崩**；
+删折行样式 → 红。第三次顺手补了个窟窿：**组件渲崩时 harness 以前返回 null 导致测试跳过而不是红**，
+「老响应把面板打白屏」会以「环境没装 esbuild」的样子混过去。现在崩溃写哨兵 → throw。
+
+web **282 pass / 0 skipped**（改前 277）。
+
+### H15 · 判据盲区面板漏渲染 `downgraded` —— 悬空引用（未修）
+
+后端 note 明写「还有 K 个字段…（**见 downgraded**），既不算探过也不算沉默」，但
+`blindspot-panel.tsx` 既没声明也没渲染 `scan.downgraded`——**屏幕上没有 downgraded 可看**，
+且「探了 N 个」的分母静默少了那几行。本轮不改（它的散文没说「没影响」，且改它要走同一套基线纪律 +
+它自己的首帧守卫），但**已记账**。
+
+### H16 · 反事实探针面板只认 `note`/`ignored`，且 Go 侧那句话排在降级说明之前（未修）
+
+`counterfactual-panel.tsx` 不渲染 `result.downgraded`；更糟的是「部分 applied 被降级」时，
+`counterfactual.go` 那句「改这一处不影响任何扣分与缺口：这条字段没有判据在用它…」排在降级说明**前面**，
+**屏幕上先读到「没影响」**。建议 `counterfactualChangeNote` 在 `applied ∩ downgraded` 非空时换掉那句。
+
+### 一条流程教训
+
+**白屏 `null` 混在 Skip 里**：harness 返回 null 既表示「没装 esbuild」也表示「组件崩了」，
+测试跳过而不是红。这与前面十次「守卫空转」同源——**跳过和通过长得一样，比红色更危险**。

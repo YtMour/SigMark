@@ -33,10 +33,11 @@ export type ScorePayload = {
   // 原因）；attestationState 是四态枚举。两者都可能缺失（旧报告），按缺失处理。
   evidenceTierNote?: string; attestationState?: string;
   axes?: ScoreAxis[]; caps?: ScoreCap[]; undetermined?: ScoreUndetermined[];
-  // 可判定性原因码（后端 undecidedReasons）。回答「为什么这份报告没有结论」，取值是
-  // field_set_too_old / field_set_no_environment / coverage_below_floor /
-  // weights_all_zero / declaration_blind_and_undecisive。旧报告没有这个字段，按缺失
-  // 处理——不给原因，也不许编一条出来。
+  // 可判定性原因码（后端 undecidedReasons），取值是 field_set_too_old /
+  // field_set_no_environment / coverage_below_floor / weights_all_zero /
+  // declaration_blind_and_undecisive。注意只有后三 + field_set_too_old 决定「有没有结论」；
+  // field_set_no_environment 只是环境通道不完整的说明，后端不因它收分。
+  // 旧报告没有这个字段，按缺失处理——不给原因，也不许编一条出来。
   undecidedReasons?: string[];
   // /10 起新增的真伪轴。缺失 = 这份报告出自 /9 或更早的后端。
   authenticity?: AuthenticityPayload;
@@ -81,10 +82,19 @@ export type ScoreView = {
   axes: AxisView[]; ledger: LedgerRow[];
   caps: CapView[]; hasCaps: boolean; capNotice: string | null; capExplanation: string;
   undetermined: UndeterminedView[]; undeterminedLead: string; undeterminedNote: string;
-  // 可判定性原因：band=="?" 时挂在等级旁边的人话原因。旧报告（后端没有
-  // undecidedReasons）是空数组，此时界面只说「判定不足」，不编原因——「没说为什么」
-  // 和「理由是这些」是两件事。
+  // 可判定性原因（后端原样全部透出，顺序不动）。旧报告（后端没有 undecidedReasons）
+  // 是空数组，此时界面只说「判定不足」，不编原因——「没说为什么」和「理由是这些」是两件事。
   undecidedReasons: UndecidedReasonView[]; undecidedReasonsLead: string;
+  // 按「是否真的决定结论」拆开的两个视图：
+  //   verdictReasons —— 只有后端 scoreWithholdsVerdict 会收分的那四条；已给分时恒为空，
+  //                     界面据此关闭「这份报告没有结论」这块，绝不把附注读成停分。
+  //   advisoryReasons —— 非闸门说明（field_set_no_environment 等），永远不当停分原因。
+  verdictReasons: UndecidedReasonView[];
+  advisoryReasons: UndecidedReasonView[];
+  advisoryReasonsLead: string;
+  // 已给分且环境通道不完整时的附注；其余情形为 null。它回答「影响哪些判断」，
+  // 不是「为什么没有结论」。
+  environmentNote: string | null;
   // 决定性项标题。有 cap 但等级是 ? 时，cap 只是证据而不是结论（字段集闸门压过 R5），
   // 标题必须跟着变，否则界面会一边说「已直接压到 D」一边显示「判定不足」。
   capHeading: string;

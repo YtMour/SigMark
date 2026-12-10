@@ -1,7 +1,7 @@
 import {useId} from 'react';
 import {scoreView,type ScorePayload} from './score-view';
-import {ScoreBand,ScoreCaps,ScoreCoverage,ScoreHeader,ScoreNote,
-  ScoreUndecided,ScoreVersion} from './score-panel-conclusion';
+import {ScoreAdvisory,ScoreBand,ScoreCaps,ScoreCoverage,ScoreEnvironmentNote,ScoreHeader,
+  ScoreNote,ScoreUndecided,ScoreVersion} from './score-panel-conclusion';
 import {ScoreAuthenticity,ScoreAxes,ScoreEvidenceTier,ScoreGaps} from './score-panel-evidence';
 import './score-view.css';
 
@@ -32,7 +32,11 @@ export function ScorePanel({score}:{score?:ScorePayload|null}){
         capNotice={view.capNotice} capExplanation={view.capExplanation}/>
       <ScoreBand band={view.band} headline={view.headline} scored={view.scored}
         scoreText={view.scoreText} scoreQualifier={view.scoreQualifier}/>
-      <ScoreUndecided reasons={view.undecidedReasons} lead={view.undecidedReasonsLead}/>
+      {/* 原因块只收「真正决定结论」的四条；环境缺口是附注，不是停分理由。 */}
+      <ScoreUndecided reasons={view.verdictReasons} lead={view.undecidedReasonsLead}
+        scored={view.scored}/>
+      <ScoreEnvironmentNote note={view.environmentNote}/>
+      <ScoreAdvisory reasons={view.advisoryReasons} lead={view.advisoryReasonsLead}/>
       <ScoreCoverage coverageText={view.coverageText}
         coverageLabel={view.coverageLabel} decisive={view.decisive}/>
       <ScoreAuthenticity auth={view.authenticity}/>

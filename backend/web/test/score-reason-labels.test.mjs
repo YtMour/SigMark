@@ -45,6 +45,9 @@ const BACKEND_REASON_CODES = [
   // 白名单配套：判定依据里有未归类的名字（不扣分，只现形）
   'UNCLASSIFIED_BASIS',
   'PROBE_FAILED',
+  // 型号 ↔ 代号对不上。它是**缺口**，同屏可能另有一条 10 分扣分；
+  // 标签不能说「不扣分」或「表未覆盖」（见 score-h7-codename-label.test.mjs）。
+  'MODEL_CODENAME_MISMATCH',
 ];
 
 test('every backend reason code becomes a Chinese sentence', () => {

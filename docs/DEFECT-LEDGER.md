@@ -1908,7 +1908,7 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 **现有测试把空转遮住了**：`authenticity_test.go` 用 `system.model="Tensor"`（现实中不存在的型号）
 造出 agree/conflict，让这条 pair 看起来在工作。
 
-### H6 · 控制台把 `field_set_no_environment` 当成闸门，A/100 的机器会同时显示「没有结论」
+### H6 · 控制台把 `field_set_no_environment` 当成闸门，A/100 的机器会同时显示「没有结论」 —— **已修·有守卫**
 
 后端对任何 fs<26 都追加这个原因码，但 `scoreWithholdsVerdict` **并不因它收分**。
 前端 `score-view-sections.ts` 的 `gateBlocked` 把它算作闸门，于是：
@@ -1918,7 +1918,7 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 - 另两份真正的停分原因是 `declaration_blind_and_undecisive`，但界面说
   「**不是读到的数据不够，而是缺少判定需要的那条通道**」——**正好说反**。
 
-### H7 · `MODEL_CODENAME_MISMATCH` 标签说「不扣分 / 表未全覆盖」，实际 20/20 同时扣 10 分
+### H7 · `MODEL_CODENAME_MISMATCH` 标签说「不扣分 / 表未全覆盖」，实际 20/20 同时扣 10 分 —— **已修·有守卫**
 
 `score-view-labels.ts` 的文案写「表未全覆盖、不扣分」，但同一对
 （`model=NE2213` / `device=lemonadep`）在 20/75 份里**同时**产出 10 分 `MODEL_CODENAME_CONFLICT`，
@@ -1946,3 +1946,29 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 断言前者 ⊆ 后者。**反证过两次**：删一个 case → 红并点名 `cpu.cpuCapacity`；
 临时加一条 `foreign_profile:gpu.family` → 红并点名它。
 *（这条守的是 H3 的残留风险：新增第四种 foreign 通道时若不教它认 owner，会静默不合并。）*
+### H6 / H7 修复记录（2026-12-11）
+
+**H6**：前端新增 `verdictWithholdingReasonCodes`，**只含后端 `scoreWithholdsVerdict` 真正会收分的四条**
+（`field_set_too_old` / `coverage_below_floor` / `weights_all_zero` / `declaration_blind_and_undecisive`）。
+`gateBlocked` 不再包含 `field_set_no_environment`；原因拆成 `verdictReasons`（只在未给分时进「为什么没有结论」）
+与 `advisoryReasons`（环境缺口等说明）。已给分时 `ScoreUndecided` 整块不渲染，改渲 `ScoreEnvironmentNote`；
+未给分时附注明确写「它们不是本次停分的原因」。
+
+**H7**：标签改成「型号与设备代号对不上：这是两个字段互相打架，不是表里没有这个型号。
+若该代号属于另一台已登记机型，会另记一条扣分」；同屏存在 `MODEL_CODENAME_CONFLICT` 时，
+缺口文案追加「同屏的扣分项可能已就此扣分——两者是同一对字段的两个面向」。
+
+**反证（都贴了红）**：把 `gateBlocked` 改回含 `field_set_no_environment` → 3 条红，
+其中一条实测渲染出 `scored=true` 却含「没有结论」；把 `note` 改回用 `gateBlocked` → 红，
+文案变成「不是读到的数据不够，而是缺通道」；H7 标签改回旧文案 → 2 条红（「表未全覆盖」仍在）。
+
+web **269 pass**（新增 7 条）、`tsc` 干净、`vite build` 成功；Go 全绿；重放与基线
+`9C573ADD…40242DC` **逐字节相同**（本轮只改前端）。
+
+**两处后端注释仍在说反话**（agent 指出，我确认，留待单独清理）：
+`score.go` 仍把 `field_set_no_environment` 称作「环境闸门」并说五个码是「为什么没有结论」的完整枚举；
+`score_reasons.go` 第 20 行仍写 `MODEL_CODENAME_MISMATCH`「只报缺口、不扣分 / 表覆盖不全」——
+**前端旧标签就是从这句抄来的**，留着会继续误导下一个实现者。
+
+**一个可选的后端契约硬化**：现在「哪四条会收分」是前端硬编码清单，后端新增收分条件时前端不会知道。
+彻底消除的办法是后端在 `undecidedReasons` 里带 `blocksVerdict` 标志，或返回顶层 `verdictWithheld`。

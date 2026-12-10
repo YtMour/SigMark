@@ -10,9 +10,11 @@
 // 与证据块（轴、缺口、层级、认证、真伪轴）改动的理由从来不同，分开拼也让 diff 只看一半。
 
 import {
-  bandLabels, bandTones, capExplanation, coverageFloor, evidenceTierNotes, attestationStateLabels,
-  reasonLabelOf, scoreQualifier, undecidedReasonText, undecidedReasonsLead, undeterminedLead,
-  undeterminedNote, unscoredGateNote, unscoredHeadline, unscoredNote,
+  advisoryReasonsLeadScored, advisoryReasonsLeadUnscored, bandLabels, bandTones, capExplanation,
+  coverageFloor, environmentIncompleteNote, evidenceTierNotes, attestationStateLabels,
+  modelCodenameConflictBesideGap, reasonLabelOf, scoreQualifier, undecidedReasonText,
+  undecidedReasonsLead, undeterminedLead, undeterminedNote, unscoredGateNote, unscoredHeadline,
+  unscoredNote,
 } from './score-view-labels.ts';
 import {bandOf, finite, percent, strings, list} from './score-view-format.ts';
 import {buildAuthenticityView} from './score-view-authenticity.ts';
@@ -86,15 +88,22 @@ export function buildAxes(raw: unknown, scored: boolean): {axes: AxisView[]; led
 
 // 判断缺口。reason 的兜底与 reasonLabelOf 必须是同一个表达式——同一个码在缺口表和
 // 可判定性原因表里不能有两种说法。
-export const buildUndetermined = (raw: unknown): UndeterminedView[] =>
+//
+// 第二个参数是「这份报告里有没有 MODEL_CODENAME_CONFLICT 扣分」。有的话，缺口那条要
+// 明说二者是同一件事的两个面向：后端对同一对键（system.model / system.device）会同时
+// 发一条缺口和一条 10 分扣分，读者不该把它们读成两条独立发现。
+export const buildUndetermined = (raw: unknown, modelCodenameConflict = false): UndeterminedView[] =>
   list<ScoreUndetermined>(raw).map(item => {
     const reason = typeof item.reason === 'string' ? item.reason : '';
+    const base = reasonLabelOf(reason);
     return {
       axis: typeof item.axis === 'string' ? item.axis : '',
       axisLabel: typeof item.axis === 'string' ? item.axis : '',
       keys: strings(item.keys),
       reason,
-      reasonText: reasonLabelOf(reason),
+      reasonText: reason === 'MODEL_CODENAME_MISMATCH' && modelCodenameConflict
+        ? base + modelCodenameConflictBesideGap
+        : base,
     };
   });
 
@@ -103,11 +112,29 @@ export const buildUndetermined = (raw: unknown): UndeterminedView[] =>
 export const buildUndecidedReasons = (raw: unknown): UndecidedReasonView[] =>
   strings(raw).map(code => ({ code, text: undecidedReasonText(code) }));
 
-// 闸门拦下的未给分必须能从原因码里看出来：「缺通道」和「数据不够」的修法不同，
-// 主入口据此挑 note 文案。
+// 真正决定「有没有结论」的原因码，必须与后端 scoreWithholdsVerdict 的判定一一对应：
+//   field_set_too_old             —— 字段集 < 24，连结论闸门都过不了；
+//   coverage_below_floor          —— R8，总体覆盖低于下限；
+//   weights_all_zero              —— 没有一条轴进入加权平均；
+//   declaration_blind_and_undecisive —— R10，声明轴盲且没有决定性项兜底。
+//
+// `field_set_no_environment` **故意不在这里**：后端对 fs<26 追加它，但
+// scoreWithholdsVerdict 并不因它收分（环境维度记 unknown，数值分照给）。把它算成闸门，
+// 会让 6954b0c9 这种 A/100 的报告同时显示「一致 / 100」和「这份报告没有结论」。
+export const verdictWithholdingReasonCodes: readonly string[] = [
+  'field_set_too_old',
+  'coverage_below_floor',
+  'weights_all_zero',
+  'declaration_blind_and_undecisive',
+];
+
 export const gateBlocked = (reasons: UndecidedReasonView[]): boolean =>
-  reasons.some(reason =>
-    reason.code === 'field_set_too_old' || reason.code === 'field_set_no_environment');
+  reasons.some(reason => verdictWithholdingReasonCodes.includes(reason.code));
+
+// 字段集过期是「缺通道」，其余三条是「读到的数据不够」：note 文案必须跟着真正的原因走，
+// 否则 declaration_blind 的报告会被说成「缺少判定需要的那条通道」——正好说反。
+const fieldSetTooOld = (reasons: UndecidedReasonView[]): boolean =>
+  reasons.some(reason => reason.code === 'field_set_too_old');
 
 // 决定性项的标题。有 cap 但等级是 ? 时，cap 只是证据而不是结论（字段集闸门压过 R5），
 // 标题必须跟着变，否则界面会一边说「已直接压到 D」一边显示「判定不足」。
@@ -163,6 +190,20 @@ export type ResolvedCore = {
 // 结论块：大字、语气、数字、覆盖率、决定性项徽标，以及「未给分」到底为什么。
 export function buildConclusion(payload: ScorePayload, core: ResolvedCore) {
   const {band, bandLabel, value, scored, caps, coverage} = core;
+  // 把原因码劈成两堆：
+  //   verdictReasons —— 后端 scoreWithholdsVerdict 真正会收分的那四条，只有未给分时才配
+  //                     说「这份报告没有结论」；
+  //   advisoryReasons —— 其余说明（目前是 field_set_no_environment）。已给分时它是附注，
+  //                      未给分时它也不是停分原因，必须单独说，不能混进「没有结论」清单。
+  const blockingReasons = core.undecidedReasons.filter(reason => gateBlocked([reason]));
+  const verdictReasons = scored ? [] : blockingReasons;
+  // 环境缺口在已给分时走独立附注（environmentNote），不再重复列成一条原因；
+  // 其余非闸门原因（含后端将来新增的码）照实列出，不猜它是不是闸门。
+  const advisoryReasons = scored
+    ? core.undecidedReasons.filter(reason => reason.code !== 'field_set_no_environment')
+    : core.undecidedReasons.filter(reason => !gateBlocked([reason]));
+  const hasEnvironmentGap = core.undecidedReasons.some(
+    reason => reason.code === 'field_set_no_environment');
   return {
     scored,
     band,
@@ -186,13 +227,32 @@ export function buildConclusion(payload: ScorePayload, core: ResolvedCore) {
     capNotice: capNoticeOf(caps, band),
     capExplanation,
     warnings: caps.map(cap => cap.code).filter(Boolean),
-    // 未给分的说明分两种：闸门拦下的（缺通道）不能用「没读到足够的数据」来解释。
-    note: scored ? null : (gateBlocked(core.undecidedReasons) ? unscoredGateNote : unscoredNote),
+    // 未给分的说明分两种：字段集过期（缺通道）不能用「读到的数据不够」来解释；
+    // 反过来，覆盖率/权重/声明盲也不能被说成「缺少判定需要的那条通道」。
+    note: scored ? null : (fieldSetTooOld(core.undecidedReasons) ? unscoredGateNote : unscoredNote),
+    // 原因块按「是否真的决定结论」拆开渲染：verdictReasons 才进「为什么没有结论」，
+    // advisoryReasons 进附注。已给分时 verdictReasons 恒为空——任何地方都不出现「没有结论」。
+    verdictReasons,
+    advisoryReasons,
+    advisoryReasonsLead: scored ? advisoryReasonsLeadScored : advisoryReasonsLeadUnscored,
+    // 已给分 + 环境通道不完整：只留一句「这会影响哪些判断」的附注。
+    environmentNote: scored && hasEnvironmentGap ? environmentIncompleteNote : null,
     version: core.version,
     versionSupported: core.versionSupported,
     versionWarning: core.versionWarning,
   };
 }
+
+// 这份报告的扣分账本里有没有 MODEL_CODENAME_CONFLICT。后端对同一对键会同时发缺口与
+// 扣分，缺口那条要据此补一句「同屏的扣分项可能已就此扣分」，否则读者会以为这是两条
+// 互相独立的发现。code 与 label 两种写法都认：code 是后端常量，label 是它给的中文键。
+const hasModelCodenameConflictDeduction = (payload: ScorePayload): boolean =>
+  list<ScoreAxis>(payload.axes).some(axis =>
+    list<Deduction>(axis.deductions).some(deduction => {
+      const code = typeof deduction.code === 'string' ? deduction.code.toUpperCase() : '';
+      const label = typeof deduction.label === 'string' ? deduction.label.toLowerCase() : '';
+      return code === 'MODEL_CODENAME_CONFLICT' || label === 'model_codename_conflict';
+    }));
 
 // 证据块：轴与账本、判断缺口、可判定性原因、证据层级、认证状态、真伪轴。
 export function buildEvidence(payload: ScorePayload, core: ResolvedCore) {
@@ -202,11 +262,13 @@ export function buildEvidence(payload: ScorePayload, core: ResolvedCore) {
   return {
     axes,
     ledger,
-    undetermined: buildUndetermined(payload.undetermined),
+    undetermined: buildUndetermined(payload.undetermined, hasModelCodenameConflictDeduction(payload)),
     undeterminedLead,
     undeterminedNote,
     undecidedReasons: core.undecidedReasons,
-    undecidedReasonsLead,
+    // 已给分时连视图里都不留「没有结论」这句话：面板本来就不渲染原因块，
+    // 但数据层也必须是自洽的，免得将来有人把它读到别处去。
+    undecidedReasonsLead: core.scored ? advisoryReasonsLeadScored : undecidedReasonsLead,
     // 证据层级与认证状态：旧报告没有这些字段，has* 为 false，界面不得显示任何结论——
     // 「没记录」和「记录为仅自述」是两件事，把前者渲染成后者就是「未知被渲染成干净」。
     evidenceTier: tier.tier,

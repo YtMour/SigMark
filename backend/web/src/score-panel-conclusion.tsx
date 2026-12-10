@@ -65,14 +65,40 @@ export function ScoreBand({band,headline,scored,scoreText,scoreQualifier}:{
 // 可判定性原因。紧贴等级下面：`?` 本身只会让读者猜「是不是界面没读完」，
 // 而这几条说的是判定链自己为什么停在这里（字段集没有那条通道 / 覆盖不足 /
 // 没有可平均的东西 / 声明轴盲且没人兜底）。
+// **只在未给分时渲染**：已给分的报告没有「为什么没有结论」这个问题，
+// 哪怕后端还带着 field_set_no_environment 之类的说明，也一律走下面的附注块。
 // 空数组时整块不渲染——没给原因不等于没有原因，界面不许自己编一条。
 // 样式复用 undetermined 那块（同样的「缺口清单」形状），不新增 CSS。
-export function ScoreUndecided({reasons,lead}:{reasons:UndecidedReasonView[];lead:string}){
-  if(!reasons.length)return null;
+export function ScoreUndecided({reasons,lead,scored}:{
+  reasons:UndecidedReasonView[];lead:string;scored:boolean}){
+  if(scored||!reasons.length)return null;
   return <section className="score-undetermined score-undecided"
     role="note" aria-label="这份报告为什么没有结论" data-undecided-reasons={reasons.length}>
     <h3>{lead}</h3>
     <ul>{reasons.map(reason=><li key={reason.code} data-undecided-reason={reason.code}>
+      <code>{reason.code}</code><span className="score-undetermined-reason">{reason.text}</span>
+    </li>)}</ul>
+  </section>;
+}
+
+// 已给分报告里的环境附注。标题与文案都由 score-view 决定，这里只负责「有才画」：
+// 它回答「环境通道不完整会影响哪些判断」，不是第二份「未给分原因」。
+export function ScoreEnvironmentNote({note}:{note:string|null}){
+  return note?<section className="score-undetermined score-environment-note" role="note"
+    aria-label="环境通道不完整的影响" data-environment-note="incomplete">
+    <h3>环境通道不完整，这会影响哪些判断</h3>
+    <p>{note}</p>
+  </section>:null;
+}
+
+// 非闸门说明（例如 field_set_no_environment）。它们不是停分原因，所以既不进上面那块，
+// 也不许借用「没有结论」的标题。空列表且无附注时整块不渲染。
+export function ScoreAdvisory({reasons,lead}:{reasons:UndecidedReasonView[];lead:string}){
+  if(!reasons.length)return null;
+  return <section className="score-undetermined score-advisory" role="note"
+    aria-label="不影响本次结论的说明" data-advisory-reasons={reasons.length}>
+    <h3>{lead}</h3>
+    <ul>{reasons.map(reason=><li key={reason.code} data-advisory-reason={reason.code}>
       <code>{reason.code}</code><span className="score-undetermined-reason">{reason.text}</span>
     </li>)}</ul>
   </section>;

@@ -22,10 +22,25 @@ export const scoreQualifier = '仅用于排序';
 // 等级为 ? 时的大字。它不再是一个光秃秃的问号：`?` 在中文界面里会被读成「我漏看了
 // 什么」，而这四个字说的是判定结论本身——判定不足，不是数据损坏，也不是待填。
 export const unscoredHeadline = '判定不足';
-export const unscoredNote = '本次没有读到足够的数据，所以不给分。这不等于 0 分，也不等于满分。';
-// 被闸门拦下的未给分：和「读到的数据不够」必须分开说。前者要换字段集重采（或改判定
-// 口径），后者要补采集面——混成一句话，运维会去重采一台采集完全正常的设备。
-export const unscoredGateNote = '本次没有给结论：不是读到的数据不够，而是这份报告里缺少判定需要的那条通道。这不等于 0 分，也不等于满分。';
+// 未给分的第一族：读了，但证据不够平均出一个数（R8 / 权重全零 / 声明轴盲且无决定性项）。
+// 它说的是「没有数字」，不是「没有结论」：band=D、value=null 的报告有结论（D），
+// 只是不出版分数。所以这里不能写「没有给结论」，否则又会和上方的大字打架。
+export const unscoredNote = '本次没有给分：读到的数据不够平均出一个数。这不等于 0 分，也不等于满分。';
+// 未给分的第二族：字段集过期（fs < 24），缺的是决定设备身份的硬件通道。
+// 和「读到的数据不够」必须分开说：前者要换字段集重采，后者要补采集面——混成一句话，
+// 运维会去重采一台采集完全正常的设备。
+export const unscoredGateNote = '本次没有给结论：不是读到的数据不够，而是这份报告的字段集里缺少判定需要的那条通道（cpu.cpuCapacity / memory.cmaTotal，字段集 24 起才有）。这不等于 0 分，也不等于满分。';
+
+// 已给分报告的附注引导语。`field_set_no_environment` 只在这条路径上出现：
+// 后端从不因它收分（scoreWithholdsVerdict 不读它），所以它不能出现在「为什么没有结论」里。
+// 这句话本身也不许含「没有结论」——否则一份 A/100 的报告会被它读成停分。
+export const advisoryReasonsLeadScored = '以下是本次没有覆盖到的部分，不影响上面已经给出的等级和分数：';
+// 未给分时，非闸门原因仍要展示（诚实），但必须明说它们不是停分的原因。
+export const advisoryReasonsLeadUnscored = '另有以下说明，但它们不是本次停分的原因：';
+
+// 环境通道不完整（字段集 24/25）：这句话回答的是「这会影响哪些判断」，
+// 而不是「为什么没有结论」。它只在 scored === true 时作为附注渲染。
+export const environmentIncompleteNote = '环境通道不完整：字段集 24/25 没有 system.bootQemu（自字段集 26 起才有），所以「这份报告是否来自虚拟化/模拟环境」这一类判断本次无法作出；这不影响已经读到的声明轴、行为轴、使用轴，也不改变已经给出的等级和分数。';
 export const capExplanation = '决定性项不参与三条轴的平均：它单独命中，等级就直接压到 D。九条合格项平均不掉一条致命项——平均只会稀释证据，不会消除证据。';
 export const undeterminedNote = '没进入判断不等于正常：这里列的是判断缺口，不是「已通过」。';
 
@@ -53,13 +68,17 @@ export const undeterminedLead = '这些项没有进入本次判断，所以结�
 //     score-panel.tsx 只负责把它画出来；
 //   - 纯函数、可单测：node:test 直接 import 这个 .ts 跑断言，不需要浏览器。
 //
-// 分成「我们没看」和「读了但不够」两族，因为修法完全不同：
-//   field_set_too_old / field_set_no_environment → 字段集里没有那条通道，换字段集重采；
+// 这张表要同时服务「未给分的原因」和「已给分的附注」，所以每条文案只能陈述事实，
+// 不能替读者断言「这份报告有没有结论」——那句话由 score-view-sections.ts 按 scored 决定。
+// 分族（修法完全不同）：
+//   field_set_too_old → 字段集里没有决定身份的通道，换字段集重采；
 //   coverage_below_floor / weights_all_zero / declaration_blind_and_undecisive → 读了，
-//   但证据不够平均出一个数，要补采集面，不是换字段集。
+//   但证据不够平均出一个数，要补采集面，不是换字段集；
+//   field_set_no_environment → 环境通道不完整（fs 24/25）。后端**不会**因为它收分，
+//   它既不是停分原因，也不是「环境正常」——只是这次判不了环境维度。
 export const undecidedReasonLabels: Record<string, string> = {
   field_set_too_old: '报告字段集过旧：没有决定设备身份的硬件通道（cpu.cpuCapacity / memory.cmaTotal，字段集 24 起才有），所以不出结论。修法是用新字段集重采，补不了别的。',
-  field_set_no_environment: '报告字段集没有环境通道（system.bootQemu 自字段集 26 起才有），环境维度本次未判；分数仍按已读到的事实给出。',
+  field_set_no_environment: '报告字段集没有环境通道（system.bootQemu 自字段集 26 起才有），环境维度本次未判，因此判不了这份报告是否来自虚拟化/模拟环境。',
   coverage_below_floor: '覆盖率低于判定下限：读到的证据不够平均出一个数。',
   weights_all_zero: '三条轴一条都没进入加权平均，没有可平均的东西。',
   declaration_blind_and_undecisive: '声明轴几乎没读到，而且没有任何决定性项兜底——没人看过的画面不能出版一个舒服的结论。',
@@ -206,10 +225,13 @@ const reasonLabels: Record<string, string> = {
   OVERLAY_PATHS_UNCORROBORATED: 'overlay 证据串只有一条可读路径，没有第二条可比对（不等于一致）',
   OVERLAY_EVIDENCE_TRUNCATED: 'overlay 证据串撞到长度上限，末尾的冲突行可能已被截掉',
   // 型号与代号对不上：型号一栏写一加 10 Pro（NE2213），代号却是 9 Pro 的 lemonadep。
-  // **不扣分**——判它要一张「型号 → 代号」表，而那张表覆盖不全，拿不全的表扣分等于
-  // 把「我们没登记」当成「设备有问题」。它存在的意义是把这类自相矛盾摆到台面上。
-  MODEL_CODENAME_MISMATCH: '型号与设备代号对不上（依据：型号→代号对照表，表未全覆盖）',
+  // 这条缺口只说明**这两个字段互相打架**，不说明对照表缺条目——lemonadep 明确登记在
+  // le2123（一加 9 Pro）名下，表是覆盖到的。若该代号属于另一台已登记机型，后端会
+  // **同时**再发一条 10 分扣分（model_codename_conflict）；缺口与扣分是同一件事的
+  // 两个面向，不是两条独立发现，所以这里绝不能写「不扣分」或「表未覆盖」。
+  MODEL_CODENAME_MISMATCH: '型号与设备代号对不上：这是两个字段互相打架，不是表里没有这个型号。若该代号属于另一台已登记机型，会另记一条扣分；同屏出现扣分项时，两者说的是同一件事的两个面向。',
   // 代号是**另一台已登记型号**的代号：两个已知事实互相矛盾，10 分、不压档。
+  // 它与上面的 MODEL_CODENAME_MISMATCH 是同一对字段的计分面，不是另一条独立发现。
   model_codename_conflict: '型号与设备代号属于两台不同的已登记机型（其中一个是被改的；二手机/工程机/第三方 ROM 也会这样）',
   // 判定依据里出现了判据不认识的名字。**不扣分**——这是我们自己的登记问题，
   // 不是设备的错。它存在的意义是：白名单默认「不指控」，若漏登记一个真冲突，
@@ -219,6 +241,11 @@ const reasonLabels: Record<string, string> = {
   // 这一条重采可能有用，那一条重采一定没用。
   PROBE_FAILED: '探针一个都没成功，没读到文件（重采可能有用）',
 };
+
+// 同一份报告里同时出现 MODEL_CODENAME_MISMATCH（缺口）与 MODEL_CODENAME_CONFLICT（10 分扣分）
+// 时，补在缺口文案后面的那句：让读者看出这是同一对字段的两个面向，不是两条独立发现。
+export const modelCodenameConflictBesideGap =
+  ' 同屏的扣分项可能已就此扣分——两者是同一对字段的两个面向，不是两条独立发现。';
 
 // reasonLabelOf 给缺口原因码取一句人话；不认识的原样透出（不猜含义）。
 //

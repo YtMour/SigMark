@@ -79,6 +79,17 @@ const driftFixture=(overrides={})=>({
   ...overrides,
 });
 
+// verdict=unknown 的真实 wire 形状：每一份采集都读不到核集，于是 coreSet 为空、
+// fingerprint 走 omitempty 直接缺字段（asset_drift.go：`if fingerprint == "" { continue }`）。
+// 夹具必须照这个形状：拿「有指纹的三次采集 + verdict=unknown」去断言，
+// 等于在断言一个后端不可能发出的响应，会把「两边对不上」那条守卫绕过去。
+const unknownDriftFixture=()=>driftFixture({
+  verdict:'unknown',
+  verdictText:'这份资产没有任何一次采集读到核集：所以「稳定」这个词在这里是无意义的，先把「采集能读到 cpuParts」这件事解决。',
+  captures:driftFixture().captures.map(({fingerprint,coreSet,...rest})=>({...rest,soc:''})),
+  transitions:[],declaredSocs:[],socMissing:3,
+});
+
 const familiesFixture=(overrides={})=>({
   version:'core-families/1',
   sampledReports:53,
@@ -139,7 +150,8 @@ test('头条句要说清该不该点开',async()=>{
   if(!mod)return;
   assert.match(mod.driftHeadline(driftFixture()),/3 次采集、核集全程一致，却声明过 3 种不同的芯片：硬件没动，说法在变。/);
   assert.match(mod.driftHeadline(driftFixture({verdict:'single'})),/既不能证明稳定，也不能证明变化/);
-  assert.match(mod.driftHeadline(driftFixture({verdict:'unknown'})),/先把「采集能读到 cpuParts」解决/);
+  // unknown 是**后端算出来的**结论（comparable==0）：照它说，这句话是真的。
+  assert.match(mod.driftHeadline(unknownDriftFixture()),/先把「采集能读到 cpuParts」解决/);
   assert.match(mod.driftHeadline(driftFixture({verdict:'stable'})),/说得通/);
   // undefined 不该崩，也不该输出 undefined 字样。
   assert.equal(mod.driftHeadline(undefined),'');
@@ -149,6 +161,33 @@ test('头条句要说清该不该点开',async()=>{
     /没有发现讲不通的声明/);
   assert.equal(mod.familyHeadline(undefined),'还没有可归组的核集。');
   assert.equal(mod.familyHeadline({families:[]}),'还没有可归组的核集。');
+});
+
+// 读不懂的漂移结论：以前 `default:` 把它和 unknown 一起读成「没有任何一次采集读到核集」。
+// 那是一个确定的坏消息（「你的采集一次都没读到」），而实际只是「这一版前端不认识这个词」。
+// 后端 asset_drift.go 的 verdict 是枚举；新增第六个词时，这条守卫必须变红。
+test('读不懂的漂移结论不许落到「读不到核集」上',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  const unrecognized=mod.driftHeadline(driftFixture({verdict:'soc-moved'}));
+  assert.match(unrecognized,/这里不认识/);
+  assert.match(unrecognized,/soc-moved/);
+  assert.doesNotMatch(unrecognized,/没有任何一次采集读到核集/);
+
+  // 缺字段（这一版接口不带 verdict）：同样是未知，不是结论。
+  const {verdict,...withoutVerdict}=driftFixture();
+  const missing=mod.driftHeadline(withoutVerdict);
+  assert.match(missing,/没有给漂移结论/);
+  assert.doesNotMatch(missing,/没有任何一次采集读到核集/);
+
+  // 后端判 unknown、时间线里却有带指纹的采集：两边对不上，不许照抄「一次都没读到」。
+  const contradiction=mod.driftHeadline(driftFixture({verdict:'unknown'}));
+  assert.match(contradiction,/两边对不上/);
+  assert.doesNotMatch(contradiction,/先把「采集能读到 cpuParts」解决/);
+
+  // 四种已知结论一个都没被这条守卫误伤。
+  for(const known of ['soc-conflict','changed','stable','single'])
+    assert.doesNotMatch(mod.driftHeadline(driftFixture({verdict:known})),/这里不认识/,known);
 });
 
 // 头条句里的「N 次采集」是**前端现算**的，而同一页下面还有一句后端的 verdictText，

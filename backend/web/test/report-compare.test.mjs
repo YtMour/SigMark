@@ -176,6 +176,42 @@ test('通道一侧的文字区分「未归档」与「被拒绝」',async()=>{
   assert.equal(mod.channelText(undefined),'未归档');
 });
 
+// 「没拿到」的三态：counts 与 scoringRelevant 缺失时，以前屏幕上是
+// 「相同 0 · 变化 0（共 0 条通道）」与「判定输入没有变化…不是你的改动」——两句确定结论。
+test('没拿到计数与判定输入清单时，不许替后端下结论',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  // 正常
+  assert.match(mod.diffTotals(fixture()),/共 4 条通道/);
+  // null：后端明确说算不出来
+  const nullTotals=mod.diffTotals({...fixture(),totals:null});
+  assert.match(nullTotals,/后端明确说这次算不出来/);
+  assert.match(nullTotals,/不等于「0 条通道」/);
+  assert.doesNotMatch(nullTotals,/共 0 条通道/);
+  // 字段缺失：本该有却没有
+  const {totals,...withoutTotals}=fixture();
+  const missingTotals=mod.diffTotals(withoutTotals);
+  assert.match(missingTotals,/这一版接口没有给这个字段/);
+  assert.doesNotMatch(missingTotals,/共 0 条通道/);
+
+  // 判定输入：空数组仍是结论（后端算过），null/缺失不是。
+  assert.match(mod.relevantText(fixture({scoringRelevant:[]})),/判定输入没有变化/);
+  const nullRelevant=mod.relevantText(fixture({scoringRelevant:null}));
+  assert.match(nullRelevant,/不能读成「没有变化」/);
+  assert.doesNotMatch(nullRelevant,/判定输入没有变化/);
+  const {scoringRelevant,...withoutRelevant}=fixture();
+  const missingRelevant=mod.relevantText(withoutRelevant);
+  assert.match(missingRelevant,/不能读成「没有变化」/);
+
+  // 差异表本身没拿到 ≠ 表里没有差异（以前两者都印「没有任何通道差异」）。
+  const noTable=mod.render('CompareTable',{document:fixture({channelDiff:null})});
+  assert.match(noTable,/差异表这次没拿到/);
+  assert.doesNotMatch(noTable,/没有任何通道差异/);
+  // 真的是空数组时仍然是原话。
+  assert.match(mod.render('CompareTable',{document:fixture({channelDiff:[]})}),/没有任何通道差异/);
+});
+
+
 test('空态分「还没填」与「填了但没差异」',async()=>{
   const mod=await module();
   if(!mod)return;

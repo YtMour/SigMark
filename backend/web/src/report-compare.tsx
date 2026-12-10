@@ -1,5 +1,14 @@
 import {useState} from 'react';
 import {errorMessage,request} from './console-api';
+// 三态口径与文案集中在 unknown-states.mjs：这一页以前把「没拿到」读成
+// 「判定输入没有变化」与「相同 0 · 变化 0（共 0 条通道）」——两句都是替后端下的结论。
+import {
+  compareDiffState,
+  compareDiffUnknownText,
+  compareRelevantText,
+  compareTotalsState,
+  compareTotalsText,
+} from './unknown-states.mjs';
 
 // 报告对比页（v1.5 第 8 条的前端）。
 //
@@ -88,9 +97,9 @@ export function channelText(channel:CompareChannel|undefined):string{
 }
 
 export function diffTotals(document:ReportCompare):string{
-  const totals=document.totals||{same:0,changed:0,onlyA:0,onlyB:0,statusChanged:0,total:0};
-  return '相同 '+totals.same+' · 数值变化 '+totals.changed+' · 只在旧报告 '+totals.onlyA+
-    ' · 只在新报告 '+totals.onlyB+' · 状态变化 '+totals.statusChanged+'（共 '+totals.total+' 条通道）';
+  // 后端 `totals` 是结构体、六个 int 都没有 omitempty：缺字段 = 本该有却没有。
+  // 以前 `document.totals||{全 0}` 会把「没拿到」印成「相同 0 · 变化 0（共 0 条通道）」。
+  return compareTotalsText(document);
 }
 
 // notesText 原样透传后端给出的可比性说明，并保证「不可比」时一定有话说。
@@ -103,11 +112,10 @@ export function notesText(document:ReportCompare):string[]{
 }
 
 // relevantText 回答「这些变化里，哪些真的会影响判定」。
-// 空结果不是「没查到」，而是一个结论：判定输入没动。
+// 空数组不是「没查到」，而是一个结论：判定输入没动（后端算过才会给空数组）。
+// null / 缺字段不是结论：那时只能说「这次说不了」（见 unknown-states.mjs）。
 export function relevantText(document:ReportCompare):string{
-  const keys=(document.scoringRelevant??[]).map(item=>String(item).trim()).filter(Boolean);
-  if(!keys.length)return '判定输入没有变化：这次差异里没有一条通道参与 band 与 value 的计算。分数若不同，来自字段集、采样条件或权限，不是你的改动。';
-  return '参与判定的变化 '+keys.length+' 条：'+keys.join('、')+'。分数差异要对到这些通道上看，不能只看总分。';
+  return compareRelevantText(document);
 }
 
 // changeRows 只留变化行：差异表里 190 条「相同」不该和 22 条变化占用同样的视觉权重。
@@ -156,6 +164,10 @@ function ReportSide({label,side}:{label:string;side:CompareSide|undefined}){
 
 // CompareTable 是纯展示组件：测试直接渲染它，不必起请求。
 export function CompareTable({document}:{document:ReportCompare}){
+  const diffState=compareDiffState(document.channelDiff);
+  // 「表没拿到」与「表里没有变化」是两件事：以前两者都印「没有任何通道差异」。
+  if(diffState!=='known')
+    return <p className="empty" role="status" data-diff-state={diffState}>{compareDiffUnknownText(diffState)}</p>;
   const rows=changeRows(document.channelDiff);
   if(!rows.length)return <p className="empty" role="status">{compareEmptyText({left:'a',right:'b',loaded:true})}</p>;
   return <div className="table-wrap">
@@ -228,8 +240,11 @@ export function ReportComparePage(){
         <p>{'分数：'+scoreLine(data.score?.a)+' → '+scoreLine(data.score?.b)}</p>
         <p>{deltaText(data)}</p>
       </div>
-      <p className="muted inset">{diffTotals(data)}</p>
-      <p className="inset" data-scoring-relevant={(data.scoringRelevant??[]).length?'true':'false'}>
+      <p className="muted inset" data-totals-state={compareTotalsState(data.totals)}>{diffTotals(data)}</p>
+      {/* 三种状态：true=有变化、false=后端算过且没有、unknown=没拿到。
+          以前只有 true/false，「没拿到」被画成「没有变化」。 */}
+      <p className="inset" data-scoring-relevant={
+        Array.isArray(data.scoringRelevant)?(data.scoringRelevant.length?'true':'false'):'unknown'}>
         {relevantText(data)}
       </p>
       <CompareTable document={data}/>

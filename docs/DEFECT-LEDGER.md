@@ -1769,3 +1769,70 @@ ledger available     269
 
 **agent 的报告不是证据，树的状态才是。** 这与本仓库前面几次教训同源
 （「它通过了」≠「它检查了」；这次是「它说了」≠「它做了」）。
+---
+
+## 收敛：控制台七处「三态同形」一次收完（2026-12-10）
+
+判据统一成三种状态，没有第四态：
+
+| 状态 | 判据 | 输出 |
+| --- | --- | --- |
+| 有值（含空数组 / 空串） | 后端算过 | **原话，一个字不改** |
+| `null` 或枚举 `unknown` | 后端**明确**说算不出来 | 「后端明确说这次算不出来」 |
+| 字段缺失 | 本该有却没有 | 「这一版接口没有给这个字段」 |
+
+「本该有」的证据只有一条，逐处写进注释：**Go 结构体没有 `omitempty` ＋ 前端类型是必填**。
+这样才能把「旧后端不发」与「读失败」分开——否则会凭空吓人。
+
+收的七处：`blockedButScored`、`scoringRelevant`、`totals`、可用率、`drift` 的 `default` 分支、
+`trend` 未知方向、`disguisedReports` 缺字段。顺手收掉 3 处同形状（通道差异表 / 通道覆盖表 / 抽样文案）。
+
+文案集中在新的 `unknown-states.mjs`，页面只做委托；DOM 上留 `data-*-state` 区分 `explicit` 与 `absent`。
+**另有 5 处经证据判定为不需要改**（空数组是结论不是缺失、`families:null ≡ 空库` 等），逐条写进注释。
+
+验证：web **262 pass**、`tsc` 干净、`vite build` 成功；Go 全绿、重放逐字节相同。
+「会失败」的证据：把判定在临时副本里改回旧行为，**16 条断言立刻红**。
+
+---
+
+## 新缺陷候选（2026-12-10 缺陷狩猎，未修，等决策）
+
+### H1 · `VIRTIO_DRIVER_LOADED` 在当前语料上永不触发，且 RESTRICTED 不留痕
+
+`system.virtualModules` 在 75 份语料里 **64/64 都是 RESTRICTED**、`AVAILABLE` 为 0；
+而该通道只在 `AVAILABLE` 时参与，`firmwareReadDeniedDeductions` 里也**没有它**。
+于是「问了、被拒」在判定文档里一个字都没有——**沉默被读成干净**。
+
+还挂在 `scoreDirectChannels` 上，比对视图会说它是判定输入，实际 0 次参与。
+
+**边界**：这不是死代码（哪天有 ROM 允许列 `/sys/module` 它就活），是「当前语料空转」。
+
+### H2 · `CPU_CORE_COUNT_MISMATCH` 的原因码文案与代码方向相反
+
+`score_reasons.go` 写「…或 coresConfigured **大于** cores」，而代码是 `cores > configured` 才报；
+文案里那半句「cpuParts 核数之和」对应的判据 **BL16 就已否掉、代码已删**。
+
+这不是纯注释：原因码文案就是运维在缺口列表里读到的那句话，也是跨语言标签守卫的对账基准。
+台账 BL15 写的是「可用核数 > 配置核数」——与代码一致、与 `score_reasons.go` **相反**，两份文档自己打架。
+
+### H3 · 同一颗芯片被扣两次：`FOREIGN_PROFILE`(30) + `SOC_FREQ_TABLE_MISMATCH`(12)
+
+75 份语料里 **16 份同时带这两条**，两条 detail 都指向 gs101（一条说实测画像等于 gs101，
+另一条说内核频率表是 gs101 的阶梯）。而 R2 的口径是「同一根因只算一次」。
+
+数值影响示例：声明轴 30+15+12=57 → 43，总分 77/D；去掉重复的 12 是 82/D。band 不变（cap 已压 D），
+但 `value` 是排序键，台账上同一事实两行账。
+
+**修法必须条件化**：只有 SOC_FREQ 的 owner 与 FOREIGN_PROFILE 已指认的芯片**相同**时才降权；
+owner 是第三颗芯片时两条都留——那是两个不同的谎言。
+**反方证据照实说**：设计文档把四条扣分并列累加，但从没为「FOREIGN_PROFILE 与 SOC_FREQ」
+写过「两条不同事实」的论证——是**从没被审过**，不是已裁决。
+
+### H4 · 同一个键的同一个缺口出现两次（6/75）
+
+`environment.overlayDeviceCodename` 的 `UNAVAILABLE` 缺口在同一份报告里出现两次
+（axis/reason/keys 完全相同），因为 overlay 出口与 `unreadableChannelGaps(hardware)` 各发一条。
+其中 `865f1255` 是 **A/100** 的干净机。
+
+这与 `score.go` 的注释「a key that two channels failed to read is one gap」相反：
+去重只在单条 gap 内部做，跨 gap 不做。

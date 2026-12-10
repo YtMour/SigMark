@@ -163,8 +163,13 @@ func TestReviewDetectsValueFromAnotherHardware(t *testing.T) {
 	for _, check := range review.Checks {
 		if check.Status == reviewOtherDevice {
 			found = true
-			if !strings.Contains(check.Advice, "Pixel 6") {
-				t.Fatalf("%s 应该指出值来自 Pixel 6：%s", check.Channel, check.Advice)
+			// 要把「值是从哪来的」说清。旧实现的 advice 只抄基线里的机型（Pixel 6），
+			// 而 H10 之后 cpu.cpuParts / 算力 / CMA 改由登记表正面定名：值命中的是
+			// gs101（Tensor G1），基线里那台 Pixel 6 只是同一批值的出现位置。
+			// 两句都指向同一颗芯片，所以两种写法都算说清了来源；新写法的可复核性更强
+			// （机型可以改，登记表里的画像值不能）。
+			if !strings.Contains(check.Advice, "Pixel 6") && !strings.Contains(check.Advice, "gs101") {
+				t.Fatalf("%s 应该指出值来自哪颗已登记芯片：%s", check.Channel, check.Advice)
 			}
 			break
 		}
@@ -525,5 +530,132 @@ func TestReviewDeclaredContradictionBeatsBaselineMatch(t *testing.T) {
 	}
 	if !strings.Contains(parts.Advice, "sm8550") {
 		t.Fatalf("要点名声明的芯片：%s", parts.Advice)
+	}
+}
+
+// H10：声明名「未登记」不能成为「与基线一致」的挡箭牌。
+//
+// 线上报告 0dc9ce70 的实证：硬件一字未动，只把声明从 mt6985 改成 SM8650（未登记），
+// 打分入口的结论不变（DECISIVE_FOREIGN_PROFILE），rom-review 却从 suspicious 掉回
+// plausible——核集/算力/CMA 三条全是 gs101 的值，而 gs101 真机就在基线里，旧顺序
+// 先比基线，于是四条 machine-constant 全被读成 same-as-baseline。
+//
+// 判据与打分链同源（hardwareFactsCheckForeignCoreSet）：实测画像正面命中另一颗已登记
+// 芯片时，「与基线里的某台真机一致」不构成反证——那正是抄来的值。
+func TestReviewUnregisteredDeclarationCannotMaskForeignProfile(t *testing.T) {
+	library := []reviewFacts{
+		factsOf("Pixel 6", 29, 1_700_000_000_000, pixelConstants()),
+		factsOf("Pixel 6", 29, 1_700_000_100_000, pixelConstants()),
+	}
+	// 声明 SM8650（登记表里没有这颗），实测是 gs101 的核集/算力/CMA。
+	target := factsOf("SM-S928B", 29, 1_700_000_200_000, withOverrides(pixelConstants(), map[string]string{
+		"system.socModel": "SM8650",
+	}))
+	if target.DeclaredSoc != "" {
+		t.Fatalf("测试前提不成立：SM8650 在登记表里被解析成了 %q", target.DeclaredSoc)
+	}
+
+	review := buildROMReview(target, library, "auto")
+	if review.Verdict != reviewVerdictSuspicious {
+		t.Fatalf("声明名未登记就让结论掉回 %s：%s", review.Verdict, review.VerdictText)
+	}
+	parts, ok := checkByChannel(review, "cpu.cpuParts")
+	if !ok {
+		t.Fatal("缺少 cpu.cpuParts")
+	}
+	if parts.Status != reviewOtherDevice || parts.Severity != reviewSeverityHigh {
+		t.Fatalf("核集与 gs101 完全一致，应是 matches-another-hardware/high：%s/%s（%s）",
+			parts.Status, parts.Severity, parts.Advice)
+	}
+	if !strings.Contains(parts.Advice, "gs101") {
+		t.Fatalf("要点名命中的登记芯片（gs101）：%s", parts.Advice)
+	}
+
+	// 对照组：同一份硬件，声明换成**已登记**的 mt6985——也必须 suspicious，
+	// 此时走的是「声明讲不通」而不是「命中别机」。两种声明名都不该改变结论。
+	registered := factsOf("SM-S928B", 29, 1_700_000_300_000, withOverrides(pixelConstants(), map[string]string{
+		"system.socModel": "mt6985",
+	}))
+	if got := buildROMReview(registered, library, "auto").Verdict; got != reviewVerdictSuspicious {
+		t.Fatalf("同一份硬件、已登记的假声明却判成 %s——结论取决于声明名是否登记", got)
+	}
+}
+
+// H10 的反面：未登记 ≠ 可疑。一台真实的表外新机型（整套值都不在登记表里）必须保持
+// plausible——正面定名只认「实测值恰好等于另一颗登记芯片的画像」，认不出来就是认不出来。
+// 没有这条，H10 的修法会退化成「凡是没登记的型号一律可疑」，那是 core-families 假警报
+// 的镜像错误（把覆盖率缺口当成证据）。
+func TestReviewUnregisteredDeclarationWithUnknownProfileStaysPlausible(t *testing.T) {
+	library := []reviewFacts{
+		factsOf("Pixel 6", 29, 1_700_000_000_000, pixelConstants()),
+		factsOf("Pixel 6", 29, 1_700_000_100_000, pixelConstants()),
+	}
+	fresh := map[string]string{
+		"cpu.cpuParts":         "0x41:0xd4d×1 / 0x41:0xd4e×3 / 0x41:0xd4f×4",
+		"cpu.cpuCapacity":      "300/900/2000",
+		"memory.cmaTotal":      "2048 MiB",
+		"runtime.glesRenderer": "Immortalis-G715",
+		"system.socModel":      "exynos9999",
+	}
+	review := buildROMReview(factsOf("Unregistered Phone", 29, 1_700_000_200_000, fresh), library, "auto")
+	if review.Verdict != reviewVerdictPlausible {
+		t.Fatalf("真实的表外新机型被判成 %s：%s", review.Verdict, review.VerdictText)
+	}
+	for _, check := range review.Checks {
+		if check.Severity == reviewSeverityHigh {
+			t.Fatalf("表外新机型没有命中任何登记画像，却把 %s 报成 high：%s", check.Channel, check.Advice)
+		}
+	}
+}
+
+// H11：内核伪文件的文件身份对不上时，rom-review 不许拿投影值去比基线。
+//
+// 线上报告 18968144 的实证：environment.kernelProvenance 五条探针全部 fd_stat_disagree，
+// 打分入口把 cpu.cpuParts / cpu.cpuCapacity / memory.cmaTotal 记成 UNAVAILABLE 缺口、
+// authenticity 判 contradictory，rom-review 旧实现却直接读原始行，三条全报 same-as-baseline、
+// 结论 plausible。判定链已经在打分那边说过「这些值不是内核给的」，rom-review 不能反着说。
+func TestReviewKernelProjectionSuppressesDependentChannels(t *testing.T) {
+	// 与线上样本同形：五条探针，fd 侧与 stat 侧的 dev/ino 全部对不上。
+	projected := strings.Join([]string{
+		kernelProvenanceSample("/proc/cpuinfo", 1, 914, 768, 8, realProcDev, 4026532001, realProcDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu0/cpu_capacity", 1, 915, 4, 8, realSysDev, 31748, realSysDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu4/cpu_capacity", 1, 916, 4, 8, realSysDev, 31876, realSysDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu7/cpu_capacity", 1, 917, 5, 8, realSysDev, 31900, realSysDev),
+		kernelProvenanceSample("/proc/meminfo", 1, 918, 50, 8, realProcDev, 4026532005, realProcDev),
+	}, ";")
+	report := reviewReport("Pixel 6", 33, 1_700_000_200_000, withOverrides(pixelConstants(), map[string]string{
+		"environment.kernelProvenance": projected,
+	}))
+	facts := reviewFactsOf(report)
+	for _, key := range []string{"cpu.cpuParts", "cpu.cpuCapacity", "memory.cmaTotal"} {
+		if value := facts.Values[key]; value != nil {
+			t.Fatalf("%s 来自被投影的内核，仍然进了 facts：%q", key, *value)
+		}
+	}
+
+	library := []reviewFacts{
+		factsOf("Pixel 6", 29, 1_700_000_000_000, pixelConstants()),
+		factsOf("Pixel 6", 29, 1_700_000_100_000, pixelConstants()),
+	}
+	review := buildROMReview(facts, library, "auto")
+	if review.Verdict == reviewVerdictPlausible {
+		t.Fatalf("内核投影已被打分入口认定，rom-review 却判 plausible：%s", review.VerdictText)
+	}
+	if review.Verdict != reviewVerdictSuspicious {
+		t.Fatalf("内核投影应判 suspicious，实际 %s", review.Verdict)
+	}
+	kp, ok := checkByChannel(review, "environment.kernelProvenance")
+	if !ok {
+		t.Fatal("缺少 environment.kernelProvenance：投影这件事在 checks 里一个字都没有")
+	}
+	if kp.Status != reviewKernelProjected || kp.Severity != reviewSeverityHigh {
+		t.Fatalf("内核身份对不上应是 kernel-projection/high：%s/%s（%s）",
+			kp.Status, kp.Severity, kp.Advice)
+	}
+	if !strings.Contains(kp.Advice, "fd_stat_disagree") {
+		t.Fatalf("建议要点出具体原因（fd_stat_disagree）：%s", kp.Advice)
+	}
+	if !strings.Contains(review.VerdictText, "DECISIVE_KERNEL_PROJECTION") {
+		t.Fatalf("verdictText 要点名打分入口的压档：%s", review.VerdictText)
 	}
 }

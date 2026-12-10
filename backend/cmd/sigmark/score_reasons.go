@@ -78,8 +78,8 @@ const scoreReasonSensorFifoCountExceedsTotal = "SENSOR_FIFO_COUNT_EXCEEDS_TOTAL"
 // 说明这份报告不是由普通应用上下文读出来的——其中读数不能当「App 可获得的值」。只记缺口。
 const scoreReasonPrivilegedSelinuxDomain = "PRIVILEGED_SELINUX_DOMAIN"
 
-// scoreReasonCoreCountMismatch：cpu.cpuParts 的核数之和与 cpu.cores 不符，
-// 或 coresConfigured 大于 cores（已配置核数不可能超过总数）。只记缺口。
+// scoreReasonCoreCountMismatch：可用核数 cpu.cores 大于内核配置核数 cpu.coresConfigured
+// （能用的核不可能是硬件里没有的）。只记缺口。
 const scoreReasonCoreCountMismatch = "CPU_CORE_COUNT_MISMATCH"
 
 // scoreReasonBootStateUnknown：verifiedBoot 的取值不在已知词表里。

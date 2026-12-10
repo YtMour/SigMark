@@ -155,8 +155,8 @@ const reasonLabels: Record<string, string> = {
   SENSOR_FIFO_COUNT_EXCEEDS_TOTAL: '支持批处理的传感器数超过传感器总数（子集关系被违反）',
   // 采集器不是普通应用视角：报告里的读数不能当「App 可获得的值」。
   PRIVILEGED_SELINUX_DOMAIN: '采集器运行在特权 SELinux 域（不是普通应用视角）',
-  // 核集之和与声明核数不符，或已配置核数超过总数。
-  CPU_CORE_COUNT_MISMATCH: 'CPU 核集与声明核数对不上（核数被改写的典型形状）',
+  // 可用核数大于内核配置的核数：能用的核不可能是硬件里没有的。
+  CPU_CORE_COUNT_MISMATCH: '可用核数大于内核配置的核数（能用的核不可能是硬件里没有的）',
   // 启动状态的两条：取值不认识，或 green 却没在强制执行 dm-verity。
   BOOT_STATE_UNKNOWN: '启动状态取值不在已知词表里（green/orange/yellow/red）',
   VERITY_NOT_ENFORCING_WHILE_VERIFIED: '启动链自称已验证，但 dm-verity 没有在强制执行',

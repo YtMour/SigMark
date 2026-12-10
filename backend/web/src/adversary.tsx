@@ -8,6 +8,15 @@ import {AccuracyPanel,HonestBaselinePanel} from './honest-baseline';
 // 那就是一句在有错的那一版里已经为假的话（缺陷总账「路二」）。
 import {blindSetClaim,blindSetCountHint,blindSetScopeRule,blindSetWarning,unreadableSentence}
   from './adversary-blind-set.mjs';
+// 趋势方向与导出表格里的「伪装报告数」也走同一套三态口径（unknown-states.mjs）：
+// 读不懂的方向不许画成「打平」，缺字段的计数不许印成 0。
+import {
+  disguisedReportsCaveat,
+  disguisedReportsText,
+  trendComparison,
+  trendDeltaText,
+  trendUnknownText,
+} from './unknown-states.mjs';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -142,28 +151,37 @@ function tone(state:string){
   return '';
 }
 
-const trendArrows:Record<string,string>={up:'↑',down:'↓',flat:'→'};
-
 // 「比上一轮」的配色。变好不等于安全、变差也不等于失守，所以只用箭头和颜色提示方向，
 // 不在这列下结论——结论留给下面那句人话总结，那里才有上下文。
+// 箭头本身（↑ / ↓ / →）由 unknown-states.mjs 的 trendComparison 给：方向词与箭头必须
+// 由同一处解释，否则「读不懂的词」会在这里被一个回退箭头悄悄画成「打平」。
 function trendTone(direction:string){
   if(direction==='down')return 'error';
   if(direction==='up')return 'available';
   return '';
 }
 
-function trendDeltaText(delta:number|null|undefined){
-  if(delta===null||delta===undefined)return '无从比较';
-  // S 本身就是百分比，所以报「个百分点」：说「提升了 0.35」没人能在脑子里换成条形的长度。
-  // 精确到 0.1 个百分点：资产的 S 是若干比值的平均，舍成整数会出现「↑ +0」。
-  const points=Math.round(delta*1000)/10;
-  if(points===0)return '变化小于 0.1 个百分点';
-  return (points>0?'+':'')+points+' 个百分点';
+// 方向那一格。三种状态分开渲染：
+//   compared —— 后端给了方向与幅度，照原话（箭头 + 百分点）；
+//   none     —— 后端明说「没有可比的上一行」（空字符串），原话；
+//   unknown  —— 方向读不懂 / 缺字段 / 有方向没幅度。以前这一格是一张箭头表加一个
+//               回退到「→」的默认值：任何读不懂的方向都被画成「打平」，
+//               同一行还报一个具体 delta，读起来就是「红蓝都没推进」。
+function trendCell(point:TrendPoint){
+  const comparison=trendComparison(point);
+  if(comparison.state==='compared')
+    return <span className={'tag '+trendTone(point.direction)} data-trend-state="compared">{comparison.text}</span>;
+  if(comparison.state==='none')
+    return <span className="muted" data-trend-state="none">{comparison.text}</span>;
+  return <span className="muted" data-trend-state="unknown">{trendUnknownText(comparison)}</span>;
 }
 
 // 「这一轮比上一轮」的人话总结。只讲紧邻的两天：跨过没数据的空档去跟更早的日子比，
 // 会把三天前说成上一轮，而那句话会被当成本轮改动的效果读走。
-function trendSentence(points:TrendPoint[]){
+//
+// 导出成纯函数是为了能被测试直接喂三种 payload：这句话和表格那一格必须同口径，
+// 一句说「打平」、另一格说「未知」就是同一屏两句话互相打脸（缺陷总账「路三」的形状）。
+export function trendSentence(points:TrendPoint[]){
   const latest=points[points.length-1];
   if(!latest)return '';
   if(latest.averageSurvivability==null)
@@ -173,8 +191,13 @@ function trendSentence(points:TrendPoint[]){
     return '这是第一个快照（'+latest.day+'），还没有「上一轮」可比：再攒一天，这句话才有内容。';
   const previous=points[points.length-2];
   const from=percent(previous.averageSurvivability);
-  if(latest.direction==='')
+  const comparison=trendComparison(latest);
+  if(comparison.state==='none')
     return '上一轮（'+previous.day+'）算不出平均 S，所以这一轮的 '+to+' 不能算变好还是变差。';
+  if(comparison.state==='unknown')
+    // 读不懂的方向以前会掉到最后那句「打平」上：等于替这一天宣布「红蓝两边谁也没推进一步」。
+    return '这一轮（'+latest.day+'）比上一轮（'+previous.day+'）的方向读不出来（'+comparison.reason
+      +'）：既不报进步也不报退步，先核对接口版本。';
   if(latest.direction==='up')
     return '这一轮（'+latest.day+'）比上一轮（'+previous.day+'）好：平均 S 从 '+from+' 升到 '+to+'，'+trendDeltaText(latest.delta)+'。';
   if(latest.direction==='down')
@@ -254,7 +277,9 @@ export function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
   for(const asset of assets)lines.push('| '+[
     cell(asset.assetId)+(asset.blindSet?'（盲测集）':''),
     String(asset.reports),
-    String(asset.disguisedReports??0),
+    // 缺字段不再印 0：0 是「这台机器一份伪装报告都没有」这个确定结论，
+    // 而缺字段只是「这一版没给这个数」。同一行的最差/均值 S 缺字段时已经印「—」。
+    disguisedReportsText(asset.disguisedReports),
     String(asset.identities.length),
     String(asset.coreSets.length),
     percent(asset.latest.survivability),
@@ -262,6 +287,9 @@ export function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
     percent(asset.meanSurvivability),
   ].join(' | ')+' |');
   if(!assets.length)lines.push('| （暂无） | — | — | — | — | — | — | — |');
+  // 表里的「未知」要在纸面上有解释：导出文件比屏幕更容易被当成存档证据引走。
+  const caveat=disguisedReportsCaveat(assets);
+  if(caveat)lines.push('','- '+caveat);
   return lines.join('\n')+'\n';
 }
 
@@ -400,7 +428,10 @@ export function AdversaryPage(){
 // 为什么要有这一块：上面的表只回答「现在是多少」，红蓝双方真正要决定的是
 // 「这一轮比上一轮好还是差」。没有这一块，一次「换回清白身份」就能把看板刷绿，
 // 而没人看得出它是从哪一天的什么位置爬上来的。
-function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean}){
+//
+// 导出成组件（而不是留在页面里）是为了能对着三种 payload 渲染它：
+// 「读不懂的方向」到底被画成什么，只有渲染结果能证明，读源码证不了它没掉到默认分支。
+export function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean}){
   const summary=trendSentence(points);
   return <section className="panel" aria-labelledby="survive-trend">
     <div className="pane-title"><h2 id="survive-trend">趋势</h2>
@@ -420,9 +451,7 @@ function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean}){
             <meter min={0} max={1} value={point.averageSurvivability} aria-label={point.day+' 平均 S'}/>
             <span>{percent(point.averageSurvivability)}</span>
           </div>}</td>
-        <td>{point.direction
-          ? <span className={'tag '+trendTone(point.direction)}>{trendArrows[point.direction]??'→'} {trendDeltaText(point.delta)}</span>
-          : <span className="muted">没有可比的上一轮</span>}</td>
+        <td>{trendCell(point)}</td>
         <td>{point.reports}{point.disguised?<small className="muted">（伪装未守住 {point.disguised}）</small>:null}</td>
         <td>{point.weakestChannel?<code>{point.weakestChannel}</code>:<span className="muted">—</span>}</td>
       </tr>)}</tbody>

@@ -125,9 +125,47 @@ test('可用率只显示不重算',async()=>{
   assert.equal(mod.coverageRate({availabilityRate:1}),'100%');
   assert.equal(mod.coverageRate({availabilityRate:0.471}),'47.1%');
   assert.equal(mod.coverageRate({availabilityRate:0.157}),'15.7%');
-  // 缺字段时给 0% 而不是 NaN：NaN 会以「NaN%」出现在表格里。
-  assert.equal(mod.coverageRate({}),'0%');
+  assert.equal(mod.coverageRate({availabilityRate:0}),'0%');
+  // 缺字段/ null 是「未知」，不是 0%：0 是一个合法读数（整列被阻断），
+  // 把「没给」印成 0% 等于替后端说「这条通道一条都没采到」。
+  assert.equal(mod.coverageRate({}),'未知');
+  assert.equal(mod.coverageRate({availabilityRate:null}),'未知');
 });
+
+// 「没拿到」的三态：以前面板只有 true/false 两个 data 值，
+// 于是 blockedButScored 缺失时屏幕上是「没有被阻断的判定输入：…都采到了」——一句好消息。
+test('没拿到清单时不许说「都采到了」',async()=>{
+  const mod=await module();
+  if(!mod)return;
+  // 正常：有 / 空（后端算过的结论）
+  assert.match(mod.blockedSummary(fixture()),/1 条通道既被系统性阻断/);
+  assert.match(mod.blockedSummary(fixture({blockedButScored:[]})),/没有被阻断的判定输入/);
+
+  // null：后端明确说算不出来
+  const nullValue=mod.blockedSummary(fixture({blockedButScored:null}));
+  assert.match(nullValue,/后端明确说这次算不出来/);
+  assert.doesNotMatch(nullValue,/都采到了/);
+
+  // 字段缺失：本该有却没有
+  const missing=mod.blockedSummary({sampled:{reports:51,models:12,fieldSets:[29]},groups:[],notes:[]});
+  assert.match(missing,/这一版接口没有给这个字段/);
+  assert.doesNotMatch(missing,/都采到了/);
+
+  // 表格：可用率一格也不许把「没给」印成 0%。
+  const html=mod.render('CoverageTable',{groups:[{group:'system',keys:[
+    {...fixture().groups[0].keys[1],availabilityRate:null},
+    {...fixture().groups[0].keys[0],availabilityRate:0},
+  ]}]});
+  assert.ok(html.includes('data-rate-state="explicit"'));
+  assert.ok(html.includes('data-rate-state="known"'));
+  assert.match(html,/未知/);
+
+  // 表本身没拿到 ≠ 表里没有通道。
+  const noTable=mod.render('CoverageTable',{groups:null});
+  assert.match(noTable,/通道表这次没拿到/);
+  assert.doesNotMatch(noTable,/这份抽样里没有任何通道数据/);
+});
+
 
 test('抽样信息与空态都要能读',async()=>{
   const mod=await module();
@@ -140,6 +178,11 @@ test('抽样信息与空态都要能读',async()=>{
   assert.match(mod.coverageEmptyText({model:'',soc:''}),/库里还没有可统计的报告/);
   assert.match(mod.coverageEmptyText({model:'MI 8',soc:''}),/没有匹配 机型「MI 8」/);
   assert.match(mod.coverageEmptyText({model:'',soc:'gs101'}),/SoC「gs101」/);
+
+  // 抽样信息没拿到时不许印「抽样 0 份报告」——那是对空库的结论。
+  assert.match(mod.coverageSampleText({sampled:null}),/后端明确说这次算不出来/);
+  assert.match(mod.coverageSampleText({}),/这一版接口没有给这个字段/);
+  assert.doesNotMatch(mod.coverageSampleText({}),/抽样 0 份报告/);
 
   const empty=mod.render('CoverageTable',{groups:[]});
   assert.match(empty,/没有任何通道数据/);

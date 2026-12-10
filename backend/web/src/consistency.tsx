@@ -1,5 +1,13 @@
 import {useEffect,useMemo,useState} from 'react';
 import {useApi} from './api-cache';
+// 漂移结论的三态口径在 unknown-states.mjs：`unknown` 是后端算出来的结论（照它说），
+// 读不懂的 verdict 与缺字段不是结论（不许落到同一句话上）。
+import {
+  driftMissingVerdictHeadline,
+  driftUnrecognizedHeadline,
+  driftUnknownHeadline,
+  driftVerdictState,
+} from './unknown-states.mjs';
 
 // 硬件一致性页：把「资产漂移」与「核集家族」放在一起看。
 //
@@ -129,8 +137,18 @@ export function driftHeadline(payload:DriftPayload|undefined):string{
       return comparable+' 次采集的核集与声明都一致：这台机器在各时间点上说得通。'+tail;
     case 'single':
       return '只有一次读到核集的采集：既不能证明稳定，也不能证明变化。'+tail;
+    case 'unknown':
+      // 这是**后端算出来的**结论（asset_drift.go：comparable==0 才判 unknown），
+      // 所以照它说。唯一例外是时间线里明明有带指纹的采集：那时两边对不上，
+      // 既不照抄「没有任何一次采集读到核集」，也不自己改判（见 unknown-states.mjs）。
+      return driftUnknownHeadline(withFingerprint);
     default:
-      return '没有任何一次采集读到核集：先把「采集能读到 cpuParts」解决，再谈稳定与否。';
+      // 以前这里就是最后那行「没有任何一次采集读到核集」——一个确定的坏消息，
+      // 而实际上只是「这一版前端不认识后端给的结论」。新增第六个 verdict 时，
+      // 它会静默变成一句假话，所以现在必须自己说出来。
+      return driftVerdictState(payload.verdict)==='unrecognized'
+        ?driftUnrecognizedHeadline(String(payload.verdict))
+        :driftMissingVerdictHeadline();
   }
 }
 

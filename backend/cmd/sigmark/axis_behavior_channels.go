@@ -70,14 +70,15 @@ func structuralVirtualDeduction(parameters []Parameter, markerHit bool) (scoreDe
 	}, true
 }
 
-// structuralChannelGaps names the two structural channels that could not be read.
+// structuralChannelGaps names the raw channels the behaviour axis reads without a label
+// and could not answer.
 //
 // structuralVirtualRead walks `parameters` directly and skips every row that is not
 // AVAILABLE, which means a RESTRICTED or UNAVAILABLE cpuInfo left no trace anywhere: the
 // channel silently said nothing, and the axis reported exactly what it reports on a handset
 // that was read and agreed. R4 already requires the opposite for the table labels — every
-// row that could not answer becomes a named gap — and these two keys are the only ones the
-// behaviour axis reads without going through a label.
+// row that could not answer becomes a named gap — and the behaviour axis reads this raw
+// pair without going through a label.
 //
 // Measured 2026-11-27 across 61 archived reports: cpu.cpuInfo is AVAILABLE in 60 and
 // UNAVAILABLE in 1; system.boardPlatform is AVAILABLE in 58 and absent in 3. On a handset
@@ -86,6 +87,11 @@ func structuralVirtualDeduction(parameters []Parameter, markerHit bool) (scoreDe
 // A key the report never carried is deliberately NOT named: that is "this capture predates
 // the field", not "we asked and were refused". Same line hardware_facts.go draws for
 // `unregistered_soc`, and the reason `parameterStatus` returns "" for an absent row.
+//
+// The firmware module listing joins this pass because it has the same shape and the same
+// single hook: it is a raw parameter the behaviour axis reads without a label, so stage 5 is
+// the only place that can name it. (The function name predates that third channel; the
+// contract is "gap for every raw channel that could not answer", not "structural only".)
 func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
 	gaps := []scoreUndetermined{}
 	for _, key := range []string{"cpu.cpuInfo", "system.boardPlatform"} {
@@ -95,7 +101,65 @@ func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
 				Keys: []string{key}, Reason: status})
 		}
 	}
-	return gaps
+	return append(gaps, virtualModulesGap(parameters)...)
+}
+
+// virtualModulesGap names `system.virtualModules` when the report carried the row but it
+// did not answer readably.
+//
+// The VIRTIO channel reads this key through availableParameter, which accepts an AVAILABLE
+// row and nothing else. Every other shape — RESTRICTED, UNAVAILABLE, ERROR — fell through
+// with no trace, so the axis printed exactly what it prints for a handset that was read and
+// found nothing. That is the rule this file already states in firmwareVirtualDeductions
+// ("A RESTRICTED reading is a gap, never a clean result") and did not honour for this key.
+// Measured 2026-12-11 on the 75-report corpus: 64 reports carry the row, all 64 are
+// RESTRICTED, and before this function the judgement document named virtualModules zero
+// times.
+//
+// It is a gap, never a deduction. `system.virtualModules` was removed from
+// firmwareReadDeniedDeductions on 2026-12-07 on purpose: on an original Pixel 6, SELinux
+// denies untrusted_app the /sys/module listing, so RESTRICTED is the honest handset reading
+// and pricing it fined every stock phone ten points. Naming the refusal costs nothing;
+// re-pricing it is a separate decision and must not ride along with a visibility fix.
+//
+// Absent is not a denial. A report from a field set before 27 never carried the row, and
+// "this capture predates the field" must stay silent — the same line parameterStatus draws
+// for the structural keys. An AVAILABLE row with a usable value is left entirely to the
+// VIRTIO channel, so the old judgement is unchanged. An AVAILABLE row with an empty value is
+// the third shape: the device answered, and the answer is unreadable, which is neither
+// "none" nor a refusal.
+func virtualModulesGap(parameters []Parameter) []scoreUndetermined {
+	const key = "system.virtualModules"
+	present := false
+	for _, p := range parameters {
+		if p.Group+"."+p.Key == key {
+			present = true
+			break
+		}
+	}
+	if !present {
+		return nil
+	}
+	switch status := parameterStatus(parameters, key); status {
+	case "AVAILABLE":
+		if value, ok := availableParameter(parameters, key); !ok || value == "" {
+			// "AVAILABLE and empty" used to be as silent as "none", but the two say
+			// opposite things. File it as our parser's problem, not as a clean reading.
+			return []scoreUndetermined{{Axis: axisBehavior, Keys: []string{key},
+				Reason: scoreReasonUnparseableValue}}
+		}
+		return nil
+	case "":
+		// A present row with no status is malformed, not "never collected". Silence here
+		// would make a broken capture look like a report that predates the field.
+		return []scoreUndetermined{{Axis: axisBehavior, Keys: []string{key},
+			Reason: "UNAVAILABLE"}}
+	default:
+		// RESTRICTED / UNAVAILABLE / ERROR carry the archived status as the reason, the
+		// same vocabulary every other gap uses. The device was asked; it did not answer.
+		return []scoreUndetermined{{Axis: axisBehavior, Keys: []string{key},
+			Reason: status}}
+	}
 }
 
 // scoreReasonBootFlagZero names a boot flag that exists and denies QEMU.

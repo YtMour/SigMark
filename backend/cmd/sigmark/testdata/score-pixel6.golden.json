@@ -73,7 +73,7 @@
             "cpu.cpuCapacity",
             "memory.cmaTotal"
           ],
-          "detail": "实测 cpu.cpuCapacity=160/498/1024；memory.cmaTotal=652 MiB 与另一颗已登记 SoC 的画像值一致"
+          "detail": "实测 cpu.cpuCapacity=160/498/1024；memory.cmaTotal=652 MiB 与已登记 SoC gs101（Tensor G1）的画像值一致"
         },
         {
           "code": "OVERLAY_CODENAME_MISMATCH",
@@ -109,7 +109,7 @@
     {
       "code": "DECISIVE_FOREIGN_PROFILE",
       "band": "D",
-      "reason": "实测 cpu.cpuCapacity=160/498/1024；memory.cmaTotal=652 MiB 与另一颗已登记 SoC 的画像值一致"
+      "reason": "实测 cpu.cpuCapacity=160/498/1024；memory.cmaTotal=652 MiB 与已登记 SoC gs101（Tensor G1）的画像值一致"
     }
   ],
   "undetermined": [

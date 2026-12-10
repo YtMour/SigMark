@@ -26,17 +26,28 @@ import (
 // 反效果的例子：改对了 device，反而新增两条扣分）。它测的是「这条字段在判定里有没有
 // 承重」，而这正是唯一能用同一把尺去量所有字段的问法。
 //
-// ## 三条纪律
+// ## 四条纪律
 //
 // 1. **只读、纯函数**：不碰数据库、不写文件、不改入参。它是「如果」，不是「事实」。
 // 2. **不自己判**：分数、跨档、扣分码全部来自 counterfactualOf，这里只做集合与排序。
 // 3. **说清哪些行没算进去**：没影响的行不进 Rows（否则榜首会被大量「改了等于没改」
 //    的行稀释），但必须在 Note 里交代试了几行、几行无影响——否则读者会把「没列出来」
 //    读成「没试过」。
+// 4. **「没反应」有两种，必须分栏**：真的没有判据在用，和「判据在用、但值在判定入口
+//    就被丢弃了」。后者（内核投影降级）以前与前者共用一个数字，于是这份排行榜会对
+//    一份被投影的报告说「这些行没有影响」——而真相是它们连被判的机会都没有（H11/H12
+//    的最后一张脸，见 counterfactual.go 里 projectedDowngrades 的注释）。
 
 const (
 	counterfactualRankSchema  = "sigmark-counterfactual-rank/1"
 	counterfactualRankMaxRows = 40
+	// counterfactualRankDowngradeUnknown 是「值被丢弃、但没拿到具体原因」时的兜底。
+	//
+	// 正常路径上永远用不到：counterfactualOf 的 downgradeWhy 由 projectedDowngrades 填，
+	// 而那张表对每个被降级的键都写了原因（连兜底句都在那边）。这里只为手工构造的
+	// counterfactualResult（单测会这么干）留一条不至于印出空串的路，句子与
+	// counterfactualDowngradeNote 的兜底同一句。
+	counterfactualRankDowngradeUnknown = "这次采集里它的来源被判为投影，内容没有进判定"
 )
 
 // counterfactualRankRow 是一行的试算结果。字段刻意扁平，与 counterfactualResult 的
@@ -53,13 +64,35 @@ type counterfactualRankRow struct {
 	RemovedCodes []string `json:"removedCodes"`
 }
 
+// counterfactualRankDowngradedRow 是「试过了，但值根本没进判定」那一栏的一行。
+//
+// 它与 counterfactualRankRow 分开列，不是为了排版，是因为两种「改了没反应」指向完全
+// 相反的修法：Rows 之外的普通行是「没有判据在用这个字段」（要补判据），这一栏是
+// 「判据在用、只是这次拿不到可信的值」（要去查内核通道为什么被换掉）。混成一个数字，
+// 读者会去补一条本来就在的判据。
+//
+// 字段与 blindspotScan 的 downgraded 栏对齐（key + reason），同一个后端两种探针
+// 用同一套词，前端不需要第二套术语。
+type counterfactualRankDowngradedRow struct {
+	Key string `json:"key"`
+	// Reason 是**投影的哪一处**对不上，直接取 counterfactualOf 的那份说明，这里不另写一句。
+	Reason string `json:"reason"`
+}
+
 type counterfactualRank struct {
 	Schema    string                  `json:"schema"`
 	ReportID  string                  `json:"reportId"`
 	BaseValue *int                    `json:"baseValue"`
 	BaseBand  string                  `json:"baseBand"`
 	Rows      []counterfactualRankRow `json:"rows"`
-	Note      string                  `json:"note"`
+	// Downgraded 是「试过、但值在判定之前就被丢弃」的行，按 Key 升序。
+	//
+	// 它与 Rows **互斥**：这些行不可能有影响，因为打分入口在读之前就把整行降级成了未读
+	// （suppressProjectedKernelChannels）。判定来源只有一个——counterfactualResult.Downgraded，
+	// 这里不重新推导，否则「哪几行被丢弃」会有第二份口径，而它漂了的后果是把一行普通
+	// 字段说成「被投影」，把人送去查一件没发生的事。
+	Downgraded []counterfactualRankDowngradedRow `json:"downgraded"`
+	Note       string                            `json:"note"`
 }
 
 // counterfactualRankOf 是这一层的唯一入口：一份报告进，一张排行榜出。
@@ -75,6 +108,8 @@ func counterfactualRankOf(doc Report) counterfactualRank {
 		BaseValue: base.Value,
 		BaseBand:  base.Band,
 		Rows:      []counterfactualRankRow{},
+		// 空报告也要输出 [] 而不是 null，与 Rows 同一条契约。
+		Downgraded: []counterfactualRankDowngradedRow{},
 	}
 
 	keys, duplicates := counterfactualRankKeys(doc)
@@ -89,6 +124,15 @@ func counterfactualRankOf(doc Report) counterfactualRank {
 		// 里的规则继续只有一个实现。
 		result := counterfactualOf(doc, []counterfactualOverride{{Key: key, Value: ""}})
 		if !counterfactualRankRowMatters(result) {
+			// 「没反应」在这里分两种，而这两种的修法相反：
+			//   ① 没有判据在用这个字段          → 留在 Note 的「没影响」里；
+			//   ② 判据在用、值被投影丢弃        → 进 Downgraded，单列一栏。
+			// ② 以前混在 ① 里，于是排行榜对一份被投影的报告说「这 4 行没有影响」——
+			// 而真相是这 4 行连被判的机会都没有（打分入口先降级再判）。
+			// 判据「是不是 ②」只用 counterfactualResult.Downgraded，不在这里另推一遍。
+			if reason, downgraded := counterfactualRankDowngradeOf(result, key); downgraded {
+				rank.Downgraded = append(rank.Downgraded, counterfactualRankDowngradedRow{Key: key, Reason: reason})
+			}
 			continue
 		}
 		affected++
@@ -108,6 +152,27 @@ func counterfactualRankOf(doc Report) counterfactualRank {
 	rank.Rows = counterfactualRankLimit(rank.Rows)
 	rank.Note = counterfactualRankNote(rank, len(keys), affected, duplicates, trialBands)
 	return rank
+}
+
+// counterfactualRankDowngradeOf 回答「这一行的试算为什么不可能有反应」，是则给出原因。
+//
+// 两个条件同时成立才算：**这一行确实进了 Downgraded**，且**它确实没有影响**。后者由调用方
+// 先判——matters 成立的行一律进 Rows，「值没进判定」这个说法与「它移动了判定」互相排斥，
+// 真撞上说明两份口径已经不一致，那时读者会照着 Rows 行动，而 Rows 是唯一带方向的那一侧。
+//
+// 原因取自 counterfactualResult.downgradeWhy（同一个判据的附注），不在这里另写一句：
+// 「哪个伪文件、哪种 basis 对不上」只有 projectedDowngrades 知道，第二份说法一定会漂。
+func counterfactualRankDowngradeOf(result counterfactualResult, key string) (string, bool) {
+	for _, dropped := range result.Downgraded {
+		if dropped != key {
+			continue
+		}
+		if reason := result.downgradeWhy[key]; reason != "" {
+			return reason, true
+		}
+		return counterfactualRankDowngradeUnknown, true
+	}
+	return "", false
 }
 
 // counterfactualRankKeys 列出「要试的行」，并返回被合并掉的重复行数。
@@ -141,6 +206,11 @@ func counterfactualRankKeys(doc Report) ([]string, int) {
 // 三条里任意一条成立就算「有影响」：分数动了、档位动了、扣分码换了。
 // 第三条不能省——真实报告里确实存在「分数和档位都不动，但扣分码从 A 换成 B」的行，
 // 那不是无影响，是影响被抵消了；把它当无影响过滤掉，等于向读者隐瞒一处判定依赖。
+//
+// 返回 false 的行还要再分一次：被投影降级的进 Downgraded，剩下的才是「真没影响」。
+// 这个函数**刻意不管**那一层：它回答的是「判定有没有动」，而「值有没有进判定」是
+// 另一个问题（counterfactualResult.Downgraded 回答）。两件事合在一个函数里，下一个人
+// 就会开始在这里推「哪些字段可能被投影」——那正是第三份口径。
 func counterfactualRankRowMatters(result counterfactualResult) bool {
 	return result.ValueDelta != 0 ||
 		result.BandChanged ||
@@ -184,18 +254,33 @@ func counterfactualRankLimit(rows []counterfactualRankRow) []counterfactualRankR
 
 // counterfactualRankNote 把「这张排行榜能说明什么」写进响应。
 //
-// 数字谁都会看，但符号会被读反、被过滤掉的行会被当成没试过。所以 Note 必须四件事
-// 齐备：试了几行、几行有影响、榜首改的是什么、结论是什么。少任何一件，读者都得
-// 自己反推，而反推出来的结论正好是 counterfactual.go 头部那三条纪律想拦住的东西。
+// 数字谁都会看，但符号会被读反、被过滤掉的行会被当成没试过、被投影丢掉的行会被当成
+// 「没有判据在用」。所以 Note 必须五件事齐备：试了几行、几行有影响、几行真的没影响、
+// 几行是「拿不到可信的值」、榜首改的是什么。少任何一件，读者都得自己反推，而反推出来的
+// 结论正好是 counterfactual.go 头部那三条纪律想拦住的东西。
+//
+// 三类「没反应」的和必须等于试算行数：affected + unaffected + downgraded == tried。
+// 这条算术是这一栏存在的硬理由——它让「有一类行没被数进去」变成不可能，而不是靠注释保证。
 func counterfactualRankNote(rank counterfactualRank, tried, affected, duplicates int, trialBands map[string]string) string {
 	if tried == 0 {
 		return "这份报告里没有任何参数行，没有可试的东西：排行榜为空。"
 	}
 
+	downgraded := len(rank.Downgraded)
+	unaffected := tried - affected - downgraded
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "把报告里 %d 行逐行各试一次「改成读不到」（每次只改一行，不是一次全改）：%d 行有影响，%d 行没影响。",
-		tried, affected, tried-affected)
-	b.WriteString("没影响的行不进 Rows——它改了等于没改，列出来只会把榜首往下压。")
+		tried, affected, unaffected)
+	b.WriteString("没影响的行与被丢弃的行都不进 Rows——它们改了等于没改，列出来只会把榜首往下压。")
+	if downgraded > 0 {
+		// 这一句是这个文件存在的第二个理由。不写它，读者会把 downgraded 那几行读成
+		// 「没有判据在用这个字段」，然后去补一条本来就在的判据；而真相是判据在用它们、
+		// 只是这次的内核读数拿不到可信的值（H11/H12 在 counterfactual / blindspot 上
+		// 修的就是这件事，这里是同一个缺陷的第三个出口）。
+		fmt.Fprintf(&b, "另有 %d 行的值在判定之前就被丢弃了（见 downgraded：%s）：这些行不是没影响，是这次拿不到可信的值——判据在用它们，只是内核投影把答案换掉了，换成什么都不会有反应。",
+			downgraded, counterfactualRankDowngradedSample(rank.Downgraded))
+	}
 	if duplicates > 0 {
 		fmt.Fprintf(&b, "另有 %d 行是重复的 group.key，同一个键只试了一次。", duplicates)
 	}
@@ -209,6 +294,13 @@ func counterfactualRankNote(rank counterfactualRank, tried, affected, duplicates
 	}
 
 	if len(rank.Rows) == 0 {
+		if downgraded > 0 {
+			// 「一个字段都不承重」和「我们量不到那一处」是两句话。全部行都被丢弃时
+			// 前者是一句反话：这份报告的结论可能正压在那些读不到的行上。
+			fmt.Fprintf(&b, "结论：没有任何单点改动能移动分数、跨档或换掉扣分码；而没有反应的那 %d 行本来就不可能在判定里留下痕迹——先查那条内核通道为什么被换掉，再谈「哪一行最值钱」。",
+				downgraded)
+			return b.String()
+		}
 		b.WriteString("结论：没有任何单点改动能移动分数、跨档或换掉扣分码——这份报告的结论不压在单独某一个字段上，或者两侧都判不出来。")
 		return b.String()
 	}
@@ -217,6 +309,23 @@ func counterfactualRankNote(rank counterfactualRank, tried, affected, duplicates
 	b.WriteString("榜首是 " + top.Key + "：")
 	b.WriteString(counterfactualRankTopSentence(top, rank.BaseValue, rank.BaseBand, trialBands[top.Key]))
 	return b.String()
+}
+
+// counterfactualRankDowngradedSample 给 Note 里那一栏做摘要：列出前几个键。
+//
+// 每栏最多三个：Note 是给人读的一句话，不是字段清单——完整清单在 Downgraded 里，
+// 想知道全部的人本来就该去看结构化字段。
+func counterfactualRankDowngradedSample(rows []counterfactualRankDowngradedRow) string {
+	const limit = 3
+	keys := make([]string, 0, limit+1)
+	for i, row := range rows {
+		if i == limit {
+			keys = append(keys, "…")
+			break
+		}
+		keys = append(keys, row.Key)
+	}
+	return strings.Join(keys, "、")
 }
 
 // counterfactualRankTopSentence 只解释榜首那一行。

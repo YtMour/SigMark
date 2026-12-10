@@ -191,6 +191,16 @@ func declarationHardwarePricing(hardware profileLabel) (*scoreDeduction, *scoreC
 	keys := hardwareConflictKeys(hardware, conflictBasis)
 	detail := "多条独立通道互相矛盾（" + strings.Join(conflictBasis, "、") + "）：" +
 		scoreEvidenceSummary(hardware, keys)
+	// GPU 通道只能证明「不是声明那颗芯片的 GPU 族」，证明不了「任何登记芯片都不是」：
+	// 除 gs101 外每一家登记的都是 adreno 这种一家通吃的词。75 份语料里有 5 份的冲突
+	// 只有 GPU 一条通道能指认芯片，而当时报告上一个字都没说——补句的判据与名单都在
+	// gpuFamilyConflictNote 里（它自己扫登记表算覆盖哪几颗），这里不写死任何芯片名。
+	if oneOf("gpu_family", conflictBasis...) {
+		// 第二个参数传空是**判据保证**，不是疏忽：这一支上面刚短路了 foreign-profile，
+		// 「有别的通道指认了芯片」那种情况根本不走这里（它走 FOREIGN_PROFILE，名字由
+		// foreignProfileDetail 给）。真给它一个名字反而会多出一条没人走的分支。
+		detail += gpuFamilyConflictNote(labelEvidenceValue(hardware, "runtime.glesRenderer"), "")
+	}
 	return &scoreDeduction{Code: "HARDWARE_CHANNEL_CONFLICT", Label: hardware.Code, Axis: axisDeclaration,
 		Points: declarationHardwarePoints, Keys: keys, Detail: detail}, hardwareConflictCap(hardware, conflictBasis, keys)
 }
@@ -241,8 +251,11 @@ func hardwareConflictCap(hardware profileLabel, conflictBasis, keys []string) *s
 				scoreEvidenceSummary(hardware, keys)}
 	}
 	if identity := identityMismatchKeys(conflictBasis); len(identity) > 0 {
+		// 「指向任何已登记画像之外」是这句话的旧写法，而它在 GPU 通道上说过头了：GPU 冲突
+		// 只证明「不是声明那颗芯片的 GPU 族」，证明不了「任何登记芯片都不是」。两句话的差别
+		// 见 gpuFamilyConflictNote——那里会补一句说清族名到底覆盖哪几颗，不在这里重复。
 		return &scoreCap{Code: "DECISIVE_PROFILE_UNMATCHED", Band: bandD,
-			Reason: "声明 SoC 已登记，但实测身份通道指向任何已登记画像之外（" +
+			Reason: "声明 SoC 已登记，但实测身份通道不属于它（" +
 				strings.Join(identity, "、") + "）：" + scoreEvidenceSummary(hardware, keys)}
 	}
 	return nil
@@ -586,7 +599,13 @@ func declarationForeignProfileOutlet(hardware profileLabel, parameters []Paramet
 func foreignProfileDetail(hardware profileLabel, keys []string) string {
 	summary := scoreEvidenceSummary(hardware, keys)
 	if chip := foreignProfileChip(hardware); chip != "" {
-		return "实测 " + summary + " 与已登记 SoC " + socDisplayName(chip) + "的画像值一致"
+		detail := "实测 " + summary + " 与已登记 SoC " + socDisplayName(chip) + "的画像值一致"
+		// 同一份报告里 GPU 族名也在冲突时，得说清这个芯片名是谁给的：GPU 不参与定名
+		// （族名太粗，或与画像通道指的不是同一颗），但它的存在会让人以为名字里含了 GPU 的功劳。
+		if conflicts, _ := conflictBasisOf(hardware.Basis); oneOf("gpu_family", conflicts...) {
+			detail += gpuFamilyConflictNote(labelEvidenceValue(hardware, "runtime.glesRenderer"), chip)
+		}
+		return detail
 	}
 	return "实测 " + summary + " 与另一颗已登记 SoC 的画像值一致"
 }

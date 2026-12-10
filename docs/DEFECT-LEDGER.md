@@ -1797,7 +1797,7 @@ ledger available     269
 
 ## 新缺陷候选（2026-12-10 缺陷狩猎，未修，等决策）
 
-### H1 · `VIRTIO_DRIVER_LOADED` 在当前语料上永不触发，且 RESTRICTED 不留痕（未修）
+### H1 · `VIRTIO_DRIVER_LOADED` 在当前语料上永不触发，且 RESTRICTED 不留痕 —— **已修·有守卫**
 
 `system.virtualModules` 在 75 份语料里 **64/64 都是 RESTRICTED**、`AVAILABLE` 为 0；
 而该通道只在 `AVAILABLE` 时参与，`firmwareReadDeniedDeductions` 里也**没有它**。
@@ -1815,7 +1815,7 @@ ledger available     269
 这不是纯注释：原因码文案就是运维在缺口列表里读到的那句话，也是跨语言标签守卫的对账基准。
 台账 BL15 写的是「可用核数 > 配置核数」——与代码一致、与 `score_reasons.go` **相反**，两份文档自己打架。
 
-### H3 · 同一颗芯片被扣两次：`FOREIGN_PROFILE`(30) + `SOC_FREQ_TABLE_MISMATCH`(12)（未修，需决策）
+### H3 · 同一颗芯片被扣两次：`FOREIGN_PROFILE`(30) + `SOC_FREQ_TABLE_MISMATCH`(12) —— **已修·有守卫**
 
 75 份语料里 **16 份同时带这两条**，两条 detail 都指向 gs101（一条说实测画像等于 gs101，
 另一条说内核频率表是 gs101 的阶梯）。而 R2 的口径是「同一根因只算一次」。
@@ -1856,3 +1856,34 @@ owner 是第三颗芯片时两条都留——那是两个不同的谎言。
 ② `scoreUndetermined` 现在只有三个字段，将来若加 detail，两条通道的 detail 可能不同而第一条静默胜出，
 那时要回来重审去重函数；
 ③ 语料守卫在快照缺席时 Skip（不是假绿，但 CI 弱）。
+### H1 / H3 修复记录（2026-12-11）
+
+**H1**：`system.virtualModules` 行存在但非 AVAILABLE 时，判定文档发一条**命名缺口**
+（`Reason` 用该字段自己的状态：RESTRICTED / UNAVAILABLE / ERROR），**只记缺口、绝不扣分**；
+行不存在 → 沉默；AVAILABLE 空串 → `UNPARSEABLE_VALUE`（设备答了、我们读不懂，不是 `none`）。
+
+**「没采集 ≠ 被拒绝」的三条活证据**：① 先判存在再判状态；② 字段集 25 的 11 份完全无该行，
+重放 **+0 缺口、逐字节不变**；③ 三种非 AVAILABLE 状态各自保留原名，不合并成一句「读不到」。
+
+重放隔离 A/B（同树开关钩子）：**判定 0 变化**（value/band/coverage/deductions/caps 全同），
+缺口 **375 → 439（+64）**，正好 64 份 RESTRICTED 各 +1，11 份 absent +0。
+含 4 份 **A/100** 的机器（`5a03dfbc` / `46723cef` / `865f1255` / `96be9e85`）分数仍是 A/100，
+**但它们不再把一条没答上的通道说成干净**。
+
+**H3**：先让 `FOREIGN_PROFILE` **说出它指认的是哪颗芯片**（`foreignProfileChip`：按 id 排序扫 `socProfiles`，
+两个候选就返回空——不替报告挑一颗），再让 `declarationFreqAbsorbed` 作**唯一**合并判据，三个条件缺一不可：
+频率表确实产出了矛盾判定、`socFreqLadderOwner` 认得出、且 `==` FOREIGN_PROFILE 指认的那颗。
+成立时 12 分并进 30 分那条扣分的 `detail/keys`，**SOC_FREQ 那一行不再出现**。
+
+A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（声明轴 −12，总分 +5 = 12×40%），
+**band 变化 0**——这 16 份都带 `DECISIVE_FOREIGN_PROFILE`（R5 已压 D），且即便不看 cap，
+77→82 / 73→78 / 67→72 也都在 [70,85) 的 B 档内。其余 59 份判定 0 变化（其中 27 份只改了 detail 文案：现在点名 gs101）。
+
+**反证（都做过，贴了红）**：把 `foreignProfileChip` 强制返回空 → 2 条红；把 `declarationFreqAbsorbed`
+直接返回空 → 2 条红，且报出「16 份仍然把同一颗芯片扣了两次」并列出 id；把它改成一刀切 → 2 条红
+（第三颗芯片 / owner 认不出时必须保留 12 分）。
+
+**残留风险**：① 30 分从 overlay 出口发是写作用域内的折中（只有它同时拿到 parameters + hardware），
+长期应把 parameters 传给 `declarationHardwareOutlet`；② 频率表判据会重算一次 `hardwareFactsLabel`，
+生产入口同源、测试输入才可能分叉；③ `foreignProfileChip` 只认识三条 foreign 通道，将来新增要同步教它
+（不教只会**不合并**，不会误合并）；④ `docs/DEVICE-FINGERPRINT-MATRIX.md` 还引用旧 detail 文案。

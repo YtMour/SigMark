@@ -2085,7 +2085,7 @@ web **274 pass**（新增 5 条）；反证四组全红过（不接线 / 空串�
 分布（75 份快照）：**750 个标签，75 个带 basis（全是 `hardware_declaration_conflict`），432 条 basis，19 种取值**。
 web **277 pass**。
 
-### H10 · rom-review 的 FOREIGN_PROFILE 结论取决于「声明名在不在登记表里」
+### H10 · rom-review 的 FOREIGN_PROFILE 结论取决于「声明名在不在登记表里」 —— **已修·有守卫**
 
 **同一份报告** `0dc9ce70`（声明 `SM8650` + `boardPlatform=pineapple`，实测是 gs101 的画像）：
 
@@ -2103,7 +2103,7 @@ web **277 pass**。
 
 **规模**：43 份带 `DECISIVE_FOREIGN_PROFILE`，其中 **16 份 rom-review 不判 suspicious**。
 
-### H11 · rom-review 读原始参数，绕过内核投影降级
+### H11 · rom-review 读原始参数，绕过内核投影降级 —— **已修·有守卫**
 
 `18968144`（`environment.kernelProvenance` 五条探针全部 `fd_stat_disagree`）：
 
@@ -2121,3 +2121,32 @@ web **277 pass**。
 
 **「修好了一处」不等于「修好了」。** H1–H9 修的都是**打分入口**；rom-review 是同一事实的**第二份实现**，
 它的判据、读数方式都是独立写的一份。这类分歧不会报错，只会让同一个系统对同一份报告说两套话。
+### H10 / H11 修复记录（2026-12-11）
+
+**H10**：判据链从「①声明矛盾 → ②基线一致 → ③命中别机 → ④与基线不同」改成
+「①声明矛盾 → **②正面定名** → ③基线一致 → ④命中别机真值 → ⑤与基线不同」。
+② 新增 `foreignHardwareOwner`，判据与打分链**同源**（`cpu.cpuParts` → `foreignCores`，
+`cpu.cpuCapacity`/`memory.cmaTotal` → `foreignProfileOwner`），先过 `fitsDeclaredHardware` 闸
+（声明芯片自己长得出的值不许说是抄来的，保住「共用核集是正常硬件重叠」那条）。
+**GPU 刻意不加 foreign 支**：除 gs101 外每家登记的 gpus 都是 `adreno`，一个串能命中五六颗芯片，
+正面定名会变成掷硬币——与打分链 GPU 通道无 foreign 支一致。
+
+**H11**：① `reviewFactsOf` 第一行先过 `suppressProjectedKernelChannels`（与打分入口、profileSignals 同一处扣除）；
+② `romReviewChannels` 新增 `environment.kernelProvenance`（新 kind `kernel-evidence`，探针对不上 → 新状态
+`kernel-projection`/high）；③ `reviewFacts` 带 `Caps`，`weighReviewVerdict` 加一档：**有压档 → suspicious**，
+`capSentence` 把压档代码写进 `verdictText`。
+顺带两处：内核身份串**不许 160 字截断**（截半会把投影命中降级成 unparseable，展示规则改判定了）；
+`authenticityTail` 那句「先看 matches-another-hardware 的 checks」改对（型号/代号矛盾只活在 authenticity.evidence）。
+
+**翻转统计（75 份，目标=该份、基线=其余 74 份）**：plausible 42→19，suspicious 33→56，
+**plausible→suspicious 23 份，反向 0 份，全是 band D（无 A/B 误伤）**。
+按 cap：`DECISIVE_FOREIGN_PROFILE` **16**（与 H10 记录的 16 完全吻合）、`DECISIVE_KERNEL_PROJECTION` **7**
+（H11 的 12 份里另 5 份本来就因 GPU 矛盾判了 suspicious）；**去重 = 23**（没有一份同时带两个 cap）。
+
+**5 条新测试，每条都先证会失败**，其中两条是**反面**：表外新机型（exos9999，整套值不在登记表）必须
+**保持 plausible**——未登记 ≠ 可疑；3 份内核身份诚实的报告保持 plausible，无假阳性。
+
+**打分入口 0 变化**：重放 `9C573ADD…40242DC` 逐字节相同（只加读、没加算）。
+**既有断言改了一条并说明理由**：`TestReviewDetectsValueFromAnotherHardware` 原来断言 advice 含 `Pixel 6`，
+旧写法绑死了「抄基线的机型名」这个实现；新判据由登记表正面定名，值命中的是 `gs101（Tensor G1）`——
+机型可改、登记画像不能，所以改成「Pixel 6 或 gs101 任一」。

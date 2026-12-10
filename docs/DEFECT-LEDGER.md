@@ -1895,7 +1895,7 @@ A/B（75 份，前=切回旧行为重跑）：**16 份各少一条 12 分**（�
 （与当前树有 69/75 缺口差异、16 份核心字段差异）。本轮**已用当前树重生成**，
 它就是现在唯一可信的基线——以后每轮的「逐字节相同」都以它为准。
 
-### H5 · 真伪轴第 1 对「机型/代号 ↔ 核集」75/75 永远判不出
+### H5 · 真伪轴第 1 对「机型/代号 ↔ 核集」75/75 永远判不出（**哨兵已立，未修**）
 
 `authenticity.go` 把 `system.model` / `system.device` 送进 `coresPair`，
 而 `readAuthenticityDeclaration` 只查 `socProfiles`（`gs101` / `sm8450` 这类 **SoC id**）
@@ -1972,3 +1972,34 @@ web **269 pass**（新增 7 条）、`tsc` 干净、`vite build` 成功；Go 全
 
 **一个可选的后端契约硬化**：现在「哪四条会收分」是前端硬编码清单，后端新增收分条件时前端不会知道。
 彻底消除的办法是后端在 `undecidedReasons` 里带 `blocksVerdict` 标志，或返回顶层 `verdictWithheld`。
+### 第 4 轮：清反向注释 + H5 哨兵（2026-12-11）
+
+**三处注释改成正话**（纯注释，零逻辑改动）：
+① `score.go` 明确写出「五个码里只有四条会收分，`field_set_no_environment` 只是环境说明」，
+并写明「这里以前把它叫字段集闸门，于是读者会以为 fs=25 的报告一律没有结论——实际常常照样拿得到分数」；
+② `score_reasons.go` 的 `MODEL_CODENAME_MISMATCH` 改成「缺口 0 分 ≠ 这一对键不扣分，
+同一对两侧都登记过时会另出 10 分 `MODEL_CODENAME_CONFLICT`」；
+③ 测试探针里重复那句话的注释一并改。**前端旧标签就是从②那句抄来的。**
+
+**H5 哨兵**：`TestH5AuthenticityModelCoresPairJudgesNothingInTheRealCorpus` 读 75 份真实报告，
+断言第 1 对 `agree+conflict > 0`。每次运行**都会打印分布**：
+
+```
+第 1 对分布：agree=0 conflict=0 unknown=75
+归档 AVAILABLE：system.model=75 system.device=75 cpu.cpuParts=75
+75 份全部落在「不是登记表里的 SoC 名」分支
+```
+
+**默认 Skip**（`SIGMARK_H5_SENTINEL=1` 才真跑，`scripts/h5_sentinel.ps1` 一条命令）——
+理由：常驻一条红会让「红」失去信息量，真正的回归红会淹在噪声里；但分布仍然每次都打出来，
+谁跑 `-v` 都能看见 75/75。
+
+**H5 修法判断（agent 量过语料后给的）**：**建映射，别删 pair**，而且要建「型号 + 代号」两张、
+值必须是**集合**：`NE2213`（一加 10 Pro）= SM8450、`lemonadep`（一加 9 Pro）= SM8350，
+那 20 份的核集 18 份是 SM8450/SM8475、2 份是 Tensor G1——只建型号侧抓不到代号侧的谎。
+覆盖 9 条映射即可让 34/75 份真的判出东西（约 12 agree + 20 conflict），且这些映射**本来就写在我们自己的注释里**。
+
+**唯一的雷**：别把型号/代号塞进 `socAliases` 图省事——`declaredSoc` 还查 `system.board` 与
+`cpu.hardware`，那份快照里 `cpu.hardware` 有 12 份就是代号；一旦混进共享表，
+`socModel` 为空的报告会从「未登记 SoC」变成真硬件比对，band/value/75 份重放/5 份金标全跟着动。
+**映射必须是这一对私有的解析器。**

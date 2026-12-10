@@ -576,7 +576,9 @@ func undeterminedBookkeepingReasons() []string {
 		overlayPathsUncorroborated,
 		overlayEvidenceTruncated,
 
-		// 型号 ↔ 代号 对不上。只报缺口、不扣分：判它要一张覆盖不全的表。
+		// 型号 ↔ 代号 对不上（缺口一侧，0 分）。同一对键在「两侧都登记过」时还会由
+		// modelCodenameConflict 出 10 分 MODEL_CODENAME_CONFLICT——缺口 0 分不是
+		// 「这一对不扣分」，只是「这条通道核过没有」那半句记账。
 		scoreReasonModelCodenameMismatch,
 		scoreReasonImplausibleRam,
 		scoreReasonUnparseableValue,

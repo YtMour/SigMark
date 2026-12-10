@@ -235,21 +235,30 @@ const (
 	minFieldSetForEnvironment = 26
 )
 
-// 可判定性原因码（deviceScore.UndecidedReasons）。这五个码是「为什么这份报告没有
-// 结论」的完整枚举，每一个都对应判定链上一处真实的闸门，不是文案分类：
+// 可判定性原因码（deviceScore.UndecidedReasons）。这五个码是 `undecidedReasons`
+// 列表的完整枚举，但**不是五道闸门**：其中只有四条会让判定链收分，
+// `field_set_no_environment` 只是一句环境说明，不影响是否给分。
 //
 //	field_set_too_old               —— 结论闸门（字段集 < 24）。修法只有一个：换新
 //	                                   字段集重采，补不了别的。
-//	field_set_no_environment        —— 环境闸门（字段集 < 26）。数值分照给，只有环境
-//	                                   维度记 unknown。
+//	field_set_no_environment        —— 环境说明（字段集 < 26），**不收分**。它的作用是
+//	                                   点名「环境通道在这份字段集里不存在」，环境维度记
+//	                                   unknown；band 与 value 照常出版。
 //	coverage_below_floor            —— R8，总体覆盖低于 scoreCoverageFloor。
 //	weights_all_zero                —— 三条轴没有任何一条进入加权平均，没有可平均的东西。
 //	declaration_blind_and_undecisive —— R10，声明轴读到的通道数低于下限、零扣分，且
 //	                                   没有决定性项兜底。
 //
-// 为什么要拆成码而不是一句「数据不足」：前两个是**我们没看**（字段集里没有这条
-// 通道），后三个是**读了但不够**。两种情况的修法完全不同——前者要重采，后者要么
-// 补采集面要么补判据——混成一句，运维就会去重采一台采集完全正常的设备。
+// 「收分」只发生在 scoreWithholdsVerdict 里，条件恰好四个：上面第一条
+// （gate.verdictWithheld()）加上 R8 / 权重全零 / R10 三条。第五条
+// field_set_no_environment 不进那张条件表——它对应的是
+// scoreGate.environmentUnknown()，只把环境维度标成 unknown。这里曾经把它叫作
+// 「字段集闸门」并说五个码都是闸门，于是读者会以为 fs=25 的报告一律没有结论；
+// 实际上 fs=25 的报告常常照样拿得到数值分，差别正是这一条。
+//
+// 为什么要拆成码而不是一句「数据不足」：field_set_* 两条是**我们没看**（字段集里
+// 没有这条通道），后三条是**读了但不够**。两种情况的修法完全不同——前者要重采，
+// 后者要么补采集面要么补判据——混成一句，运维就会去重采一台采集完全正常的设备。
 const (
 	// 字段集 <24：缺决定 actor 的硬件身份通道。
 	scoreUndecidedFieldSetTooOld = "field_set_too_old"
@@ -401,9 +410,10 @@ type deviceScore struct {
 	Axes         []scoreAxis         `json:"axes"`
 	Caps         []scoreCap          `json:"caps"`
 	Undetermined []scoreUndetermined `json:"undetermined"`
-	// UndecidedReasons 回答「为什么这份报告没有结论」，是原因码而不是文案：
+	// UndecidedReasons 回答「结论是在哪一步被切断的」，是原因码而不是文案：
 	// field_set_too_old / field_set_no_environment / coverage_below_floor /
 	// weights_all_zero / declaration_blind_and_undecisive。
+	// 其中 field_set_no_environment 只是环境说明，不切断分数（见上面原因码表）。
 	//
 	// 它和 Undetermined 回答的是两个问题：Undetermined 说「哪条通道没读到」，这里说
 	// 「是哪一道闸门让结论缺席」。过去这两件事在界面上都塌成一个 `?`，读者分不清

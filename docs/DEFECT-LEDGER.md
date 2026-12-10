@@ -2150,3 +2150,38 @@ web **277 pass**。
 **既有断言改了一条并说明理由**：`TestReviewDetectsValueFromAnotherHardware` 原来断言 advice 含 `Pixel 6`，
 旧写法绑死了「抄基线的机型名」这个实现；新判据由登记表正面定名，值命中的是 `gs101（Tensor G1）`——
 机型可改、登记画像不能，所以改成「Pixel 6 或 gs101 任一」。
+---
+
+## H12 · 探针侧的两张假脸（假 silent / 假「没判据」）—— **已修·有守卫**（2026-12-11）
+
+**同一类债的第三次**：H10/H11 修了 rom-review 的「第二份实现」，这一轮查探针侧，果然还有两处。
+
+| 入口 | 之前的假话 | 现在 |
+| --- | --- | --- |
+| `blindspotScanOf` | 直接遍历**原始**参数试算，而降级发生在 `scoreReportDocument` 内部 → 被投影的字段**必然沉默**。55 份把 `cpu.cpuParts` 列进 silent，其中 **12 份正是被投影的**，三键合计 **60 行假 silent** | 新增 `downgraded` 栏（`{key, reason}`）：这些行**既不算探过也不算沉默也不算跳过**，Note 明说「判据在用它们，只是这次拿不到可信的值」 |
+| `counterfactualOf` | 对同样 12 份的投影字段报「这条字段没有判据在用它」——而判据就在用它，只是值被丢弃 | 新增 `downgraded` 字段（`Applied` 的子集）；Note 拆三态：全丢弃 / 部分丢弃 / 无丢弃。**键集合取自 `suppressProjectedKernelChannels` 的实际输出**，不是再抄一份名单 |
+| `surviveOf` | 判据侧干净（已做投影降级、foreign 定名不依赖声明名），但**说明**说假话：`cpu.cpuParts 没读到`（与「设备没回答」逐字相同）；且未登记声明名时印成 `声明  不是它`（两个空格） | 三条内核通道改说「内核伪文件文件身份与声称不一致（fd_stat_disagree），读数按投影降级」；新增 `declaredPhrase()` 分三种情况说清（已登记 / 未登记 / 没有声明） |
+
+**变化统计（75 份）**：被投影 12 份；blindspot 12 份 silent 变短、挪走 60 行（含 `cpu.cpuParts` 的份数 55→43）；
+counterfactual 12 份说明变准；survivability **36 份 detail 变了共 103 句**，而 **status / evaluated / agree / conflicts / S 变化全为 0**
+（说明变了、判据没变）。
+
+**六条反证全红过**（换回 HEAD 版本再跑）：`cpu.cpuParts 没读到`、`声明  不是它`、
+`这条字段没有判据在用它，或两侧都判不出来`、`cpu.cpuParts` 落进 Silent。另有三条**防过修**的绿灯：
+`TestProjectedDowngradesMatchSuppression`（键必须与实际降级逐一对上）、
+`TestCounterfactualWithoutProjectionKeepsPlainWording`（没投影时不许说丢弃）、
+`TestSurviveKernelChannelsKeepHonestWording`（诚实采集不许被说成投影）。
+
+### 这条债的通用写法（该进准入清单）
+
+**同一事实的第二份实现必须问同一个「降级」来源。** 具体到本仓库：
+`scoreReportDocument` / `rom_review` / `surviveOf` / `blindspotScanOf` / `counterfactualOf`
+五处都要问 `suppressProjectedKernelChannels` 的结果——问一次不够，**每一处独立实现都要问**。
+这一类不会报错，只会让同一个系统对不同入口说两套话。
+
+### 未修（写清理由）
+
+1. **`counterfactual_rank.go`** 仍在说半句假话：被丢弃的行被 `counterfactualRankRowMatters` 过滤，只计进「N 行没影响」。
+   现在可以直接复用 `counterfactualResult.Downgraded` 补一栏——**下一轮做**。
+2. **`gpu.family` 的正面定名太粗**：`adreno` 一家通吃，19/75 份 conflict 点不出是哪颗芯片（rom-review 正因此拒绝给 GPU 做正面定名）。
+   这是**判据**层面的假阳性、会动 S，得单开一轮配证据；现只在注释与 detail 里标「族名较粗，只作线索」。

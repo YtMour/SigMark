@@ -232,13 +232,111 @@ func TestBlindspotScanIsPureAndDeterministic(t *testing.T) {
 // 空报告不该 panic，也不该编出一个 Probes>0 的清单。
 func TestBlindspotEmptyReport(t *testing.T) {
 	scan := blindspotScanOf(Report{})
-	if scan.Probes != 0 || scan.Detected != 0 || len(scan.Silent) != 0 {
+	if scan.Probes != 0 || scan.Detected != 0 || len(scan.Silent) != 0 || len(scan.Downgraded) != 0 {
 		t.Fatalf("空报告不该有探针结果：%+v", scan)
 	}
-	if scan.Silent == nil {
-		t.Fatal("Silent 是 nil")
+	if scan.Silent == nil || scan.Downgraded == nil {
+		t.Fatal("Silent/Downgraded 是 nil：契约要求是数组（JSON 里是 [] 而不是 null）")
 	}
 	if !strings.Contains(scan.Note, "0 个字段") {
 		t.Fatalf("Note 没说明什么都没探：%s", scan.Note)
+	}
+}
+
+// 被投影降级的字段不许落进 Silent（假沉默）。
+//
+// 旧行为（红）：cpu.cpuParts / cpu.cpuCapacity / memory.cmaTotal / memory.kernelMemTotal
+// 这几行进 Silent，说明写着「N 个沉默」，读者于是得到「这些没人用」——而它们都有判据，
+// 只是值在判定入口就被丢弃了。这是 H11 的另一张脸：把「被降级」说成「不存在」。
+//
+// 这条断言只用旧契约里的字段（Silent），所以它能在修复前的代码上独立跑红。
+func TestBlindspotDoesNotCallProjectedFieldsSilent(t *testing.T) {
+	scan := blindspotScanOf(projectedBlindspotDoc())
+	silent := map[string]bool{}
+	for _, row := range scan.Silent {
+		silent[row.Key] = true
+	}
+	for _, key := range []string{"cpu.cpuParts", "cpu.cpuCapacity", "memory.cmaTotal", "memory.kernelMemTotal"} {
+		if silent[key] {
+			t.Fatalf("%s 被列进了 Silent（试算值 %q）：它的值在读之前就被丢弃了，说成「没人用它」是假沉默",
+				key, silentTrialOf(scan, key))
+		}
+	}
+}
+
+// projectedBlindspotDoc 是同一份诚实样本，只是内核通道被投影（五组探针全部落在 tmpfs 上）。
+func projectedBlindspotDoc() Report {
+	values := honestPixel6Evidence()
+	values[kernelProvenanceParameter] = realProjectedProvenance
+	return Report{
+		SchemaVersion:   4,
+		FieldSetVersion: 34,
+		RequestID:       "00000000-0000-4000-8000-0000000000dd",
+		Parameters:      scoreFixture(values, nil),
+	}
+}
+
+func silentTrialOf(scan blindspotScan, key string) string {
+	for _, row := range scan.Silent {
+		if row.Key == key {
+			return row.Trial
+		}
+	}
+	return ""
+}
+
+// 降级的那几行必须单独列出来、带具体理由、按 Key 升序，且不进 Probes 计数。
+func TestBlindspotListsDowngradedWithReasons(t *testing.T) {
+	doc := projectedBlindspotDoc()
+	scan := blindspotScanOf(doc)
+
+	downgraded := map[string]int{}
+	for _, row := range scan.Downgraded {
+		downgraded[row.Key]++
+		if row.Reason == "" {
+			t.Fatalf("%s 被列为降级却没给理由：读这份响应的人只会知道它「怪」", row.Key)
+		}
+		if !strings.Contains(row.Reason, "内核伪文件") || !strings.Contains(row.Reason, "投影") {
+			t.Fatalf("%s 的降级理由没有点名伪文件与投影：%q", row.Key, row.Reason)
+		}
+	}
+	for _, key := range []string{"cpu.cpuParts", "cpu.cpuCapacity", "memory.cmaTotal", "memory.kernelMemTotal"} {
+		if downgraded[key] != 1 {
+			t.Fatalf("%s 在 downgraded 里出现 %d 次，应为 1 次", key, downgraded[key])
+		}
+	}
+	// 降级的不进 Probes：改了不会有反应的字段不算「试过」。
+	if scan.Probes != scan.Detected+len(scan.Silent) {
+		t.Fatalf("计数不自洽：Probes=%d Detected=%d Silent=%d",
+			scan.Probes, scan.Detected, len(scan.Silent))
+	}
+	// Note 必须把「既不算探过也不算沉默」这一类说出来。
+	for _, want := range []string{"判定之前就被丢弃", "既不算探过也不算沉默", "没有判据在看这个字段"} {
+		if !strings.Contains(scan.Note, want) {
+			t.Fatalf("Note 缺少 %q：%s", want, scan.Note)
+		}
+	}
+	// downgraded 按 Key 升序（确定性契约）。
+	for i := 1; i < len(scan.Downgraded); i++ {
+		if scan.Downgraded[i-1].Key >= scan.Downgraded[i].Key {
+			t.Fatalf("downgraded 没按 Key 升序：%q 之后是 %q",
+				scan.Downgraded[i-1].Key, scan.Downgraded[i].Key)
+		}
+	}
+
+	// 逐条复核：这几行的试算**确实**不会有任何反应——这才是它们不该进 Silent 的理由，
+	// 而不是「我们懒得探」。如果哪天某个试算真能触发判据，这条断言会先红。
+	for _, key := range []string{"cpu.cpuParts", "cpu.cpuCapacity", "memory.cmaTotal", "memory.kernelMemTotal"} {
+		value, ok := availableParameter(doc.Parameters, key)
+		if !ok {
+			t.Fatalf("%s 在样本里没有值，测试前提没了", key)
+		}
+		trial, ok := blindspotTrialValue(key, value)
+		if !ok {
+			continue // 给不出同族试算值的字段本来就不探
+		}
+		if blindspotDetected(counterfactualOf(doc, []counterfactualOverride{{Key: key, Value: trial}})) {
+			t.Fatalf("%s 的试算被判定发现了，它就不该被归为降级：%q → %q", key, value, trial)
+		}
 	}
 }

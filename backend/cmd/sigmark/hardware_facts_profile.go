@@ -22,6 +22,7 @@ package main
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -357,6 +358,116 @@ func foreignCores(declaredID string, parts map[string]bool) (string, bool) {
 		return "", false
 	}
 	return found, true
+}
+
+// gpuFamilyCoverage 是「这个渲染器串的 GPU 族名，在登记表里覆盖哪几颗芯片」的答案。
+//
+// ## 为什么需要它
+//
+// GPU 通道判的是「**声明那颗** SoC 的 GPU 族有没有出现在渲染器串里」。除 gs101 外，
+// 登记表里每一家的 gpus 都是 `adreno` 这种一家通吃的词，所以 GPU 冲突只说明「不是声明
+// 那颗芯片的 GPU 族」，**不说明**「不属于任何已登记的 GPU 族」。
+//
+// 2026-12-11 实测（75 份语料，var/report-bodies.json 重放）：GPU 通道出现在**真冲突**
+// （label.State == hit）里 6 份，其中 1 份同时被 cpuCapacity/cmaTotal 指认成同一颗（gs101），
+// 另外 5 份只有 GPU 一条通道能指认芯片——而这 5 份的渲染器串都是 `Mali-G78`，登记表里
+// **只对应 gs101**。「adreno 一家通吃导致点不出名字」在语料里一次都没发生（GPU 冲突里
+// adreno 的 0 份），所以这条规则的两半都要写：能唯一指认时点名，不能时才说「无法唯一确定」。
+//
+// 这也纠正了一句流传的说法：那 5 份报告当时的说明是「实测身份通道指向任何已登记画像
+// 之外」——而 mali-g78 明明就是 gs101 的已登记画像。说成「一颗都不是」，读者会去补一条
+// 本来就有的登记。
+//
+// ## 它不含判定
+//
+// 这个类型只回答「要说到芯片名的时候，这个名字站不站得住」。GPU 通道该不该冲突仍由
+// hardwareFactsCheckGPUFamily 一条说了算；这里不 append 通道、不改 label 状态、不参与
+// 打分。加这一层的唯一目的是：说到名字时不许编，说不出的名字时要说明为什么说不出。
+type gpuFamilyCoverage struct {
+	// Tokens 是命中的登记族名（登记表写法），按字典序去重。
+	Tokens []string
+	// Owners 是登记表里带这些族名的芯片 id，按字典序。
+	//
+	//	长度 1  → 能唯一指认，可以点名；
+	//	长度 ≥2 → 族名太粗，**不许**从中挑一颗当结论；
+	//	长度 0  → 这一串不在登记表里（真正的「不在画像内」）。
+	Owners []string
+}
+
+// gpuFamilyCoverageOf 用与 hardwareFactsCheckGPUFamily **逐字相同**的包含规则扫全表。
+//
+// 规则必须一致（都先小写、都用 strings.Contains），否则「算不算冲突」与「指不指得着谁」
+// 会给出两套答案：同一个渲染器串一边被判成「不属于声明芯片」，一边又被算出唯一所有者，
+// 读者只能信错一边。
+//
+// 占位词（unknown）与纯数字/纯标点垃圾串一律答「谁都不是」：它们不是 GPU 名字，问它们
+// 属于哪颗芯片没有意义——这与通道里那两道门的判据是同一条（usableIdentity + 字母）。
+func gpuFamilyCoverageOf(renderer string) gpuFamilyCoverage {
+	lowered := strings.ToLower(strings.TrimSpace(renderer))
+	coverage := gpuFamilyCoverage{Tokens: []string{}, Owners: []string{}}
+	if usableIdentity(lowered) == "" || !hasASCIILetter(lowered) {
+		return coverage
+	}
+	tokens, owners := map[string]bool{}, map[string]bool{}
+	for _, id := range sortedSocProfileIDs() {
+		for _, gpu := range socProfiles[id].gpus {
+			if gpu == "" || !strings.Contains(lowered, gpu) {
+				continue
+			}
+			tokens[gpu] = true
+			owners[id] = true
+		}
+	}
+	coverage.Tokens = sortedGpuSet(tokens)
+	coverage.Owners = sortedGpuSet(owners)
+	return coverage
+}
+
+// sortedGpuSet 把集合摊成有序切片：map 顺序不能进响应，否则同一份报告两次给出不同句子。
+func sortedGpuSet(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for value := range set {
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// gpuFamilyConflictNote 是 GPU 通道在冲突说明里唯一该说的一句话。
+//
+// named 是**别的**通道已经正面指认出的芯片 id（没有就传 ""）。四种情况，四句话，不许合并：
+//
+//	唯一所有者      → 可以点名（这是登记表的族名归属，不是「这台机就是它」）
+//	多个所有者      → 明说覆盖哪几颗 + 「无法唯一确定」，这是本轮要修的那句假话
+//	多个所有者+named → 沿用别的通道的芯片名，GPU 只作旁证
+//	零个所有者      → 才可以说「不在登记表里」
+//
+// 返回的句子以「；」开头，直接拼在冲突说明后面；调用点只有一行，GPU 的定名口径全在这里，
+// 下一轮登记表加一颗 adreno 芯片时不会有人要去两个文件里各改一次。
+func gpuFamilyConflictNote(renderer, named string) string {
+	coverage := gpuFamilyCoverageOf(renderer)
+	switch {
+	case len(coverage.Owners) == 1:
+		// 点名的是**登记表的归属**，不是「这台机器就是它」：句子只说这张表里只有一颗
+		// 芯片用这个族名，读者自己接下一步。
+		return "；GPU 族名 " + strings.Join(coverage.Tokens, "/") + " 在登记表里只对应 " +
+			socDisplayName(coverage.Owners[0])
+	case len(coverage.Owners) > 1:
+		note := "；GPU 族名指向 " + strconv.Itoa(len(coverage.Owners)) + " 颗登记芯片（" +
+			strings.Join(coverage.Tokens, "/") + " 覆盖 " + strings.Join(coverage.Owners, "/") + "），无法唯一确定"
+		if named != "" {
+			// 沿用别的通道的正面定名，并说清这个名字是谁给的：GPU 自己不指认。
+			note += "；芯片名取自另一条通道的正面定名 " + socDisplayName(named)
+			if !oneOf(named, coverage.Owners...) {
+				note += "（GPU 族名覆盖的是 " + strings.Join(coverage.Owners, "/") + "，两条证据不指向同一颗）"
+			}
+		}
+		return note
+	case named != "":
+		return "；GPU 族名不在登记表里（这一串谁都对不上）；芯片名取自另一条通道的正面定名 " + socDisplayName(named)
+	default:
+		return "；GPU 族名不在登记表里（没有一颗登记芯片的 GPU 族与这一串相符）"
+	}
 }
 
 // hasASCIILetter 判断一个串里有没有 ASCII 字母。

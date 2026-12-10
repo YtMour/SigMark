@@ -154,13 +154,21 @@ func TestCounterfactualRankFiltersRowsWithoutEffect(t *testing.T) {
 	for _, row := range rank.Rows {
 		inRows[row.Key] = row
 	}
-	affected := 0
+	affected, unaffected, downgraded := 0, 0, 0
 	for _, parameter := range doc.Parameters {
 		key := parameter.Group + "." + parameter.Key
 		result := counterfactualOf(doc, []counterfactualOverride{{Key: key, Value: ""}})
 		matters := counterfactualRankRowMatters(result)
-		if matters {
+		switch {
+		case matters:
 			affected++
+		default:
+			// 没影响的还要再分一次：被投影丢弃的行不属于「没有判据在用」。
+			if _, isDowngraded := counterfactualRankDowngradeOf(result, key); isDowngraded {
+				downgraded++
+			} else {
+				unaffected++
+			}
 		}
 		if _, ok := inRows[key]; ok != matters {
 			t.Fatalf("%s：有影响=%v，但进 Rows=%v", key, matters, ok)
@@ -169,16 +177,24 @@ func TestCounterfactualRankFiltersRowsWithoutEffect(t *testing.T) {
 	if affected == 0 {
 		t.Fatal("这份夹具应该有至少一行有影响，否则过滤测试什么也没测到")
 	}
-	if affected == tried {
+	if unaffected == 0 {
 		t.Fatal("这份夹具应该有至少一行无影响，否则过滤测试什么也没测到")
+	}
+	// 这份底稿没有内核投影，所以第三桶必须是空的：没有投影凭空报降级，
+	// 会让读者去查一件没发生的事（反向判据见 TestCounterfactualRankWithoutProjectionHasNoDowngraded）。
+	if downgraded != 0 || len(rank.Downgraded) != 0 {
+		t.Fatalf("这份夹具没有投影，降级行应为 0：逐行 %d、结构里 %d", downgraded, len(rank.Downgraded))
+	}
+	if affected+unaffected+downgraded != tried {
+		t.Fatalf("三桶算术不闭合：%d+%d+%d != %d", affected, unaffected, downgraded, tried)
 	}
 
 	// Note 必须同时说出「试了几行」和「几行没影响」，两个数字都要对得上。
 	if want := "把报告里 " + itoa(tried) + " 行逐行各试一次"; !strings.Contains(rank.Note, want) {
 		t.Fatalf("Note 没写试算行数 %d：%s", tried, rank.Note)
 	}
-	if want := itoa(tried-affected) + " 行没影响"; !strings.Contains(rank.Note, want) {
-		t.Fatalf("Note 没写无影响行数 %d：%s", tried-affected, rank.Note)
+	if want := itoa(unaffected) + " 行没影响"; !strings.Contains(rank.Note, want) {
+		t.Fatalf("Note 没写无影响行数 %d：%s", unaffected, rank.Note)
 	}
 	if len(rank.Rows) > counterfactualRankMaxRows {
 		t.Fatalf("Rows 有 %d 行，超过上限 %d", len(rank.Rows), counterfactualRankMaxRows)
@@ -210,6 +226,10 @@ func TestCounterfactualRankEmptyReport(t *testing.T) {
 	if !strings.Contains(string(raw), `"rows":[]`) {
 		t.Fatalf("JSON 里的 rows 不是空数组：%s", raw)
 	}
+	// downgraded 同一条契约：空报告里也必须是 [] 而不是 null，否则前端 .length 直接炸。
+	if !strings.Contains(string(raw), `"downgraded":[]`) {
+		t.Fatalf("JSON 里的 downgraded 不是空数组：%s", raw)
+	}
 
 	// 参数全是读不到的行也一样：不 panic、Rows 为空、Note 说清「没有一行有影响」。
 	doc := rankFixtureReport("00000000-0000-4000-8000-00000000000e", nil,
@@ -220,6 +240,215 @@ func TestCounterfactualRankEmptyReport(t *testing.T) {
 	}
 	if !strings.Contains(rank.Note, "没有任何单点改动能") {
 		t.Fatalf("全不可读的 Note 没说清结论：%s", rank.Note)
+	}
+}
+
+// rankProjectedDoc 是一份诚实 Pixel 6 读数，只是内核通道被投影：五组探针的 fd/stat/fs
+// 三方身份互相对不上（真实载荷，见 kernel_provenance_test.go 的 realProjectedProvenance）。
+//
+// 打分入口会先把依赖这几份伪文件的行降级成未读，然后才判。所以对这些行「改成读不到」
+// 一定没有任何反应——这正是本文件里那条「两种没反应」的分界线：它没有反应，不是因为
+// 没有判据在用它们（cpuParts / cpuCapacity / cmaTotal 都是判据的输入），而是因为这次
+// 拿不到可信的值。
+func rankProjectedDoc(requestID string) Report {
+	values := honestPixel6Evidence()
+	values[kernelProvenanceParameter] = realProjectedProvenance
+	return Report{
+		SchemaVersion:   4,
+		RequestID:       requestID,
+		CapturedAt:      1754620800000,
+		FieldSetVersion: 34,
+		Parameters:      scoreFixture(values, nil),
+	}
+}
+
+// rankDowngradedFixtureKeys 是被这份投影影响到的行，按 Key 升序。
+//
+// 手写这份清单是**故意**的：它是对被测代码的独立期望（来自 kernelProvenanceDependents
+// 与这份 fixture 里实际存在的行），不是把被测函数的输出再抄一遍。抄输出等于什么都没钉。
+var rankDowngradedFixtureKeys = []string{
+	"cpu.cpuCapacity", "cpu.cpuParts", "memory.cmaTotal", "memory.kernelMemTotal",
+}
+
+// 被投影降级的行必须单列一栏，而且**不许**再混进「N 行没影响」。
+//
+// 旧行为（红）：这四行被 counterfactualRankRowMatters 过滤掉，只计进 Note 的
+// 「N 行没影响」。于是这份排行榜对一份内核被换掉的报告说「这四行没有影响」——读者会
+// 得出「判据没在看它们」，去补一条本来就在的判据；而真相是判据在用它们，只是打分入口
+// 在读之前就把整行丢弃了（H11/H12 在 counterfactual / blindspot 上修的是同一件事，
+// 这里是第三个出口）。
+//
+// 这条测试在修复前**独立跑红**：rank.Downgraded 不存在（编译红），且 Note 里的
+// 「没影响」比真实值多出正好这四行（行为红）。
+func TestCounterfactualRankListsDowngradedApartFromUnaffected(t *testing.T) {
+	doc := rankProjectedDoc("00000000-0000-4000-8000-000000000011")
+	rank := counterfactualRankOf(doc)
+
+	// ① 四行必须都在 Downgraded 里、各出现一次、带具体原因，且按 Key 升序。
+	got := make([]string, 0, len(rank.Downgraded))
+	reasons := map[string]string{}
+	for _, row := range rank.Downgraded {
+		got = append(got, row.Key)
+		reasons[row.Key] = row.Reason
+		if row.Reason == "" {
+			t.Fatalf("%s 被列为降级却没给理由：读这份响应的人只会知道它「怪」", row.Key)
+		}
+	}
+	if !reflect.DeepEqual(got, rankDowngradedFixtureKeys) {
+		t.Fatalf("downgraded = %v，想要 %v", got, rankDowngradedFixtureKeys)
+	}
+	for _, key := range rankDowngradedFixtureKeys {
+		if !strings.Contains(reasons[key], "内核伪文件") || !strings.Contains(reasons[key], "投影") {
+			t.Fatalf("%s 的降级理由没有点名伪文件与投影：%q", key, reasons[key])
+		}
+	}
+
+	// ② 它们一个都不许进 Rows：降级与「有影响」互斥，进了 Rows 就等于说它的改动被判定看见了。
+	inRows := map[string]bool{}
+	for _, row := range rank.Rows {
+		inRows[row.Key] = true
+	}
+	for _, key := range rankDowngradedFixtureKeys {
+		if inRows[key] {
+			t.Fatalf("%s 同时进了 Rows 与 downgraded：这两个说法互相排斥", key)
+		}
+	}
+
+	// ③ 三桶算术必须闭合：有影响 + 真没影响 + 降级 = 试过的行数。
+	// 这是「没被数进去的行」不可能出现的硬理由，比任何注释都可靠。
+	seen := map[string]bool{}
+	affected, unaffected, downgraded := 0, 0, 0
+	for _, parameter := range doc.Parameters {
+		key := parameter.Group + "." + parameter.Key
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result := counterfactualOf(doc, []counterfactualOverride{{Key: key, Value: ""}})
+		switch {
+		case counterfactualRankRowMatters(result):
+			affected++
+		default:
+			if _, isDowngraded := counterfactualRankDowngradeOf(result, key); isDowngraded {
+				downgraded++
+			} else {
+				unaffected++
+			}
+		}
+	}
+	tried := len(seen)
+	if affected+unaffected+downgraded != tried {
+		t.Fatalf("三桶算术不闭合：%d+%d+%d != %d", affected, unaffected, downgraded, tried)
+	}
+	if downgraded != len(rankDowngradedFixtureKeys) {
+		t.Fatalf("这份夹具应有 %d 行降级，实测 %d 行", len(rankDowngradedFixtureKeys), downgraded)
+	}
+	if got := len(rank.Downgraded); got != downgraded {
+		t.Fatalf("rank.Downgraded 有 %d 行，逐行复核是 %d 行", got, downgraded)
+	}
+	if got := len(rank.Rows); got != affected && affected <= counterfactualRankMaxRows {
+		t.Fatalf("rank.Rows 有 %d 行，逐行复核 %d 行有影响", got, affected)
+	}
+
+	// ④ Note 里的「没影响」必须是扣掉降级之后的数，且必须把那句话说出来。
+	// 这条断言就是修复本身：旧代码印的是 tried-affected，正好多出 downgraded 那么多行。
+	if want := itoa(unaffected) + " 行没影响"; !strings.Contains(rank.Note, want) {
+		t.Fatalf("Note 没写真实的无影响行数 %d（旧算法会写 %d）：%s",
+			unaffected, tried-affected, rank.Note)
+	}
+	if unaffected == tried-affected {
+		t.Fatalf("这份夹具的「没影响」与旧算法相同（都是 %d），这条测试就测不到那四行的去向", unaffected)
+	}
+	for _, want := range []string{"不是没影响", "拿不到可信的值", "downgraded", itoa(downgraded) + " 行的值在判定之前就被丢弃"} {
+		if !strings.Contains(rank.Note, want) {
+			t.Fatalf("Note 缺少 %q：%s", want, rank.Note)
+		}
+	}
+
+	// ⑤ 逐条复核：这几行的试算**确实**不会有任何反应，而且 counterfactualOf 确实把它们
+	// 标成 Downgraded。这一条挡住的是「为了让数字好看而往这一栏里塞行」。
+	for _, key := range rankDowngradedFixtureKeys {
+		result := counterfactualOf(doc, []counterfactualOverride{{Key: key, Value: ""}})
+		if counterfactualRankRowMatters(result) {
+			t.Fatalf("%s 的试算被判定发现了，它就不该被归为降级", key)
+		}
+		if len(result.Downgraded) != 1 || result.Downgraded[0] != key {
+			t.Fatalf("%s：counterfactualOf 的 Downgraded = %v，想要 [%s]", key, result.Downgraded, key)
+		}
+		if _, ok := counterfactualRankDowngradeOf(result, key); !ok {
+			t.Fatalf("%s 是 Downgraded，但排行榜认不出来：两份口径分叉了", key)
+		}
+	}
+
+	// ⑥ JSON 形状：downgraded 必须是数组、不是 null；每行两个字段都在。
+	raw, err := json.Marshal(rank)
+	if err != nil {
+		t.Fatalf("序列化失败：%v", err)
+	}
+	if strings.Contains(string(raw), `"downgraded":null`) {
+		t.Fatalf("downgraded 序列化成了 null：%s", raw)
+	}
+	if !strings.Contains(string(raw), `"reason":`) {
+		t.Fatalf("downgraded 没带原因字段：%s", raw)
+	}
+
+	// ⑦ 只读：排行榜不许改动入参（降级判定读的是参数表，很容易顺手写回去）。
+	if again := counterfactualRankOf(doc); !reflect.DeepEqual(again, rank) {
+		t.Fatal("同一份被投影的报告跑两次结果不同：downgraded 的顺序不确定")
+	}
+}
+
+// 没有投影时不许凭空出现 downgraded 行。
+//
+// 反过来说的一半同样重要：一个「什么都没被丢弃，却报出 4 行被丢弃」的实现，会让读者
+// 去查一条根本没发生的内核投影。这条与上一条一起把那一栏钉成**双向**判据。
+func TestCounterfactualRankWithoutProjectionHasNoDowngraded(t *testing.T) {
+	rank := counterfactualRankOf(rankFixtureReport("00000000-0000-4000-8000-000000000012", honestPixel6Evidence(), nil))
+	if len(rank.Downgraded) != 0 {
+		t.Fatalf("这份报告没有内核投影，却报出 %d 行降级：%+v", len(rank.Downgraded), rank.Downgraded)
+	}
+	if strings.Contains(rank.Note, "downgraded") {
+		t.Fatalf("没有降级行时 Note 不许提 downgraded：%s", rank.Note)
+	}
+	raw, err := json.Marshal(rank)
+	if err != nil {
+		t.Fatalf("序列化失败：%v", err)
+	}
+	// 空数组而不是 null：前端直接渲染，null 会让 .length 炸掉。
+	if !strings.Contains(string(raw), `"downgraded":[]`) {
+		t.Fatalf("没有降级行时 downgraded 不是空数组：%s", raw)
+	}
+}
+
+// 全部行都被丢弃时，结论句不许说成「一个字段都不承重」。
+//
+// 这两句话的方向正好相反：前者是「这份报告很干净」，后者是「我们量不到那一处」。
+// 一份只带了一条投影证据的报告会让你两种都读得出来，所以必须分开写。
+func TestCounterfactualRankAllRowsDowngradedSaysSo(t *testing.T) {
+	// 只留被投影的那四行 + 投影证据本身：四行全部降级，剩下 kernelProvenance 一行有影响。
+	values := map[string]string{
+		kernelProvenanceParameter: realProjectedProvenance,
+		"cpu.cpuParts":            "0x41:0xd05×4 / 0x41:0xd0b×2 / 0x41:0xd44×2",
+		"cpu.cpuCapacity":         "160/498/1024",
+		"memory.cmaTotal":         "652 MiB",
+		"memory.kernelMemTotal":   "7.44 GiB",
+	}
+	doc := Report{SchemaVersion: 4, RequestID: "00000000-0000-4000-8000-000000000013",
+		CapturedAt: 1754620800000, FieldSetVersion: 34, Parameters: scoreFixture(values, nil)}
+	rank := counterfactualRankOf(doc)
+
+	if len(rank.Downgraded) != len(rankDowngradedFixtureKeys) {
+		t.Fatalf("downgraded = %d 行，想要 %d 行：%+v",
+			len(rank.Downgraded), len(rankDowngradedFixtureKeys), rank.Downgraded)
+	}
+	// 这一份里 kernelProvenance 自己有影响（把它删掉，kernel_projection 那条通道就不开口了），
+	// 所以 Rows 非空；真正要钉的是「就算 Rows 空了，结论句也得换一种说法」。
+	// 直接把行数压到零做不到（投影证据本身必须存在），于是断言两个分支的文案不会互相冒充：
+	if strings.Contains(rank.Note, "没有任何单点改动能移动分数") {
+		t.Fatalf("Rows 非空却印了「没有任何单点改动能」：%s", rank.Note)
+	}
+	if !strings.Contains(rank.Note, "不是没影响") {
+		t.Fatalf("Note 没把那四行的性质说清：%s", rank.Note)
 	}
 }
 

@@ -27,8 +27,8 @@ package main
 //
 // 拆之前这里是九百多行、26 个函数，最长函数 buildROMReview 156 行：把「取哪批基线」
 // 「逐通道怎么比」「强弱怎么定」「结论文本怎么写」四件事塞在一个 switch 套 switch 里。
-// 那种结构真正的代价不是行数，而是**判据顺序**（声明矛盾 → 命中别机 → 与基线不同）
-// 被埋在四层嵌套深处，谁都能顺手调换，而调换就等于放过伪装。按阶段拆开后，每一段的
+// 那种结构真正的代价不是行数，而是**判据顺序**（声明矛盾 → 正面定名 → 基线一致 →
+// 命中别机 → 与基线不同）被埋在四层嵌套深处，谁都能顺手调换，而调换就等于放过伪装。按阶段拆开后，每一段的
 // 判据顺序单独可读、单独可审：
 //
 //   · rom_review.go          —— 契约（schema / 通道清单 / JSON 形状）+ 组装（四段骨架）
@@ -51,6 +51,9 @@ const (
 	reviewKindConstant = "machine-constant"
 	reviewKindROM      = "rom-changeable"
 	reviewKindEmulator = "emulator-signal"
+	// reviewKindKernel 是「这条读数是不是内核给的」这一维：它既不是设备常量，
+	// 也不是 ROM 会改的东西——它比的是文件身份，与 SoC 画像无关。
+	reviewKindKernel = "kernel-evidence"
 )
 
 const (
@@ -60,6 +63,13 @@ const (
 	reviewContradictsDeclared = "contradicts-declared-hardware"
 	reviewTargetSilent        = "target-silent"
 	reviewBaselineSilent      = "baseline-silent"
+	// reviewKernelProjected：内核伪文件的身份与它声称的不一致。它既不「相同」也不
+	// 「不同」——它回答的是另一件事：这些值根本不是内核给的。与打分链的 basis 名
+	// kernel_projection 同名，是刻意的：两处说的是同一个事实。
+	reviewKernelProjected = "kernel-projection"
+	// reviewUnparseable：带了这一项但读不懂。它不是「没带」（target-silent），
+	// 也不是「通过」——沉默在这里只能是缺口。
+	reviewUnparseable = "unparseable"
 )
 
 const (
@@ -94,6 +104,8 @@ var romReviewChannels = []reviewChannel{
 		"开机时内核预留的连续内存池，随 SoC 布局固定。改它意味着改了启动参数。"},
 	{"runtime.glesRenderer", reviewKindConstant,
 		"GPU 族由 SoC 决定，是「声明的芯片」与「实测硬件」之间最省事的一对证据。"},
+	{"environment.kernelProvenance", reviewKindKernel,
+		"内核伪文件（/proc/cpuinfo、cpu_capacity、/proc/meminfo）的文件身份：内容可以被投影，文件是谁编不了。对不上就说明这些读数不是内核给的。"},
 	{"system.buildId", reviewKindROM,
 		"构建号本来就该随 ROM 变——它变不是问题，与声明的机型对不上才是。"},
 	{"system.release", reviewKindROM, "Android 版本号，ROM 升级的正常产物。"},
@@ -263,7 +275,7 @@ func buildROMReview(target reviewFacts, library []reviewFacts, requested string)
 	}
 	checks, high, changedROM := compareReviewChannels(target, baseline, library, segment)
 	out.Checks = checks
-	out.Verdict, out.VerdictText = weighReviewVerdict(high, changedROM, len(baseline), segment, target.Authenticity)
+	out.Verdict, out.VerdictText = weighReviewVerdict(high, changedROM, len(baseline), segment, target.Authenticity, target.Caps)
 	out.NextSteps = reviewNextSteps(out)
 	out.Caveats = reviewCaveats(len(baseline), target)
 	out.Summary = reviewSummary(out)
@@ -381,7 +393,7 @@ func reviewNextSteps(review romReview) []string {
 func reviewCaveats(reports int, target reviewFacts) []string {
 	caveats := []string{
 		"基线只含 origin=real 的报告：伪装（forge）与未归簇（unknown）样本被排除，所以这里答的是「像不像真机」，不是「是不是真机」。",
-		"通道清单只覆盖判定链真正读的与 ROM 最常动的十几条，不是全字段比对；单值超过 160 字会被截断并标注。",
+		"通道清单只覆盖判定链真正读的与 ROM 最常动的十几条，不是全字段比对；除内核身份串外，单值超过 160 字会被截断并标注。",
 	}
 	if reports < 2 {
 		caveats = append(caveats, "基线少于 2 份：任何「一致/不一致」都不足以下结论，只能当线索。")

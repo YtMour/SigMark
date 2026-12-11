@@ -159,7 +159,9 @@ internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? 
         assetKey?.let { http.setRequestProperty("X-SigMark-Asset-Key", it) }
         http.setFixedLengthStreamingMode(payload.size)
         http.outputStream.use { it.write(payload) }
-        when (http.responseCode) {
+        // 状态码只读一次：每个分支都带着它抛出，界面才能说清「服务器在跑，但它拒了这个包」。
+        val status = http.responseCode
+        when (status) {
             201 -> http.inputStream.use { input ->
                 val bytes = ByteArray(1024)
                 var count = 0
@@ -173,22 +175,36 @@ internal fun sendLanReport(endpoint: URI, payload: ByteArray, assetKey: String? 
                 require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false))
                 UploadReceipt(id, reply.opt("assetLinked") as? Boolean)
             }
-            400 -> throw LanFailure(uploadRejectionMessage(errorBody(http)))
-            403 -> throw LanFailure("后台未接受当前客户端，请确认手机和管理台版本匹配。")
-            413 -> throw LanFailure("报告超过后台接收上限。")
-            409 -> throw LanFailure("提交编号已对应另一份内容，未覆盖旧报告。如需产生新报告，请重新采样。")
-            429 -> throw LanFailure("提交过快，请稍候再试。")
+            400 -> {
+                val body = errorBody(http)
+                // 400 的 error 码是界面上唯一能分辨「字段集比后台新」与「报告不合契约」的线索，
+                // 所以它必须从响应体读出来，跟着异常一起走。
+                throw LanFailure(uploadRejectionMessage(body), status, responseErrorCode(body))
+            }
+            403 -> throw LanFailure("后台未接受当前客户端，请确认手机和管理台版本匹配。", status)
+            413 -> throw LanFailure("报告超过后台接收上限。", status)
+            409 -> throw LanFailure("提交编号已对应另一份内容，未覆盖旧报告。如需产生新报告，请重新采样。", status)
+            429 -> throw LanFailure("提交过快，请稍候再试。", status)
             503 -> {
                 val message = errorBody(http)
-                if (message?.contains("\"uploads_paused\"") == true) throw LanFailure("管理员已暂停接收报告。可先保存本地 JSON。")
-                throw LanFailure("后台暂时无法接收报告，请稍后重试。")
+                if (message?.contains("\"uploads_paused\"") == true) {
+                    throw LanFailure("管理员已暂停接收报告。可先保存本地 JSON。", status, responseErrorCode(message))
+                }
+                throw LanFailure("后台暂时无法接收报告，请稍后重试。", status, responseErrorCode(message))
             }
-            else -> throw LanFailure("服务端暂未接收报告（HTTP ${http.responseCode}）。")
+            else -> throw LanFailure("服务端暂未接收报告（HTTP $status）。", status, responseErrorCode(errorBody(http)))
         }
     } finally { http.disconnect() }
 }
 
-internal class LanFailure(message: String) : Exception(message)
+/**
+ * 从响应体里读契约错误码（`{"error":"invalid_report"}`），读不到返回 null。
+ *
+ * 字符集收窄到 `[A-Za-z0-9_]` 且限长 48：响应体可能是 nginx 的 HTML 错误页，
+ * 把 `</html>` 之类的东西塞进「HTTP 400 xxx」里，比不显示错误码更糟。
+ */
+internal fun responseErrorCode(body: String?): String? =
+    Regex("\"error\"\\s*:\\s*\"([A-Za-z0-9_]{1,48})\"").find(body.orEmpty())?.groupValues?.get(1)
 
 /**
  * 把错误响应体的前 512 字符读出来，读不到返回 null。

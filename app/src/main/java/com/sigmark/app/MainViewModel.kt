@@ -17,6 +17,7 @@ import com.sigmark.app.lan.ReportShelf
 import com.sigmark.app.lan.SampleUpload
 import com.sigmark.app.lan.SavedSample
 import com.sigmark.app.lan.lanEndpoint
+import com.sigmark.app.lan.lanOriginLabel
 import com.sigmark.app.model.DeviceSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,13 +41,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application), V
 
     private val repository = DeviceRepository(application.applicationContext)
     private val endpoint = lanEndpoint(BuildConfig.LAN_ORIGIN)
+    // 上传失败文案里的服务器地址：从构建参数算出来，与真正发请求用的 origin 同源，
+    // 所以 -PSIGMARK_LAN_URL 换成哪台机器，屏幕上点名的就是哪台。
+    private val lanOrigin = lanOriginLabel(BuildConfig.LAN_ORIGIN)
     private val shelf = endpoint?.let { ReportShelf(application, it.toString()) }
     private val shelfIO = Dispatchers.IO.limitedParallelism(1)
 
     private val reports = ReportLoader(this, endpoint, shelf, shelfIO, samples)
     private val loader = SnapshotLoader(this, repository, reports)
     private val tools = ToolActions(this, reports, loader)
-    private val uploader = UploadCoordinator(this, endpoint, shelf, shelfIO, uploads, samples, batches, reports)
+    private val uploader = UploadCoordinator(this, endpoint, lanOrigin, shelf, shelfIO, uploads, samples, batches, reports)
 
     // ── ViewModelHost：协作对象只能通过这三样碰状态 ────────────────────────────
     override val app: Application get() = getApplication()

@@ -5,11 +5,12 @@ package com.sigmark.app
 // 而 MainViewModel 只该提供按钮入口；把状态机留在 ViewModel 里会把「谁在改它」藏起来。
 
 import com.sigmark.app.lan.AssetIdentity
-import com.sigmark.app.lan.LanFailure
 import com.sigmark.app.lan.ReportShelf
 import com.sigmark.app.lan.SampleUpload
 import com.sigmark.app.lan.SavedSample
 import com.sigmark.app.lan.sendLanReport
+import com.sigmark.app.lan.uploadFailureOf
+import com.sigmark.app.lan.uploadFailureText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,6 +20,8 @@ import java.net.URI
 internal class UploadCoordinator(
     private val host: ViewModelHost,
     private val endpoint: URI?,
+    /** 写进失败文案的「主机:端口」，取自 BuildConfig.LAN_ORIGIN，不是写死的常量。 */
+    private val origin: String,
     private val shelf: ReportShelf?,
     private val shelfIO: kotlinx.coroutines.CoroutineDispatcher,
     private val upload: DraftSubscriptions<SampleUpload?>,
@@ -60,8 +63,9 @@ internal class UploadCoordinator(
                 upload.set(attempt.copy(sending = false, receipt = receipt))
                 saved.update { rows -> rows.map { if (it.id == attempt.report.requestId) it.copy(sent = true) else it } }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { upload.set(attempt.copy(sending = false, error =
-                if (e is LanFailure) e.message.orEmpty() else "报告已保存在手机。请连接后台所在的 Wi-Fi，再上传这份报告。")) }
+            // 三类失败给三句不同的话：连不上（去看服务器）、服务器拒收（去看日志与错误码）、其它（原文案）。
+            // 分类与措辞各是一个纯函数，所以「这两类会不会又合并回一句话」由单测守着，不靠人眼。
+            catch (e: Exception) { upload.set(attempt.copy(sending = false, error = uploadFailureText(uploadFailureOf(e, origin)))) }
         }
     }
 

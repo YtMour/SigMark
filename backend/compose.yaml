@@ -2,6 +2,10 @@ name: sigmark-lan
 services:
   db:
     image: postgres:17-alpine
+    # 2026-12-11 真机上传失败的真凶：Docker Desktop 一重启，两个容器停在 `Exited (255)`，
+    # 服务端整晚不可达，App 只显示「上传失败」，而**服务端一行日志都没有**（请求根本没到）。
+    # unless-stopped = 随 Docker 启动自动拉起，但不覆盖你手动 stop 的意图。
+    restart: unless-stopped
     environment:
       POSTGRES_USER: sigmark
       POSTGRES_DB: sigmark
@@ -15,6 +19,7 @@ services:
       retries: 15
   api:
     build: .
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://sigmark:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/sigmark?sslmode=disable
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN}

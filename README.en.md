@@ -10,10 +10,10 @@
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
-<img alt="App version" src="https://img.shields.io/badge/App-1.28.2-7FE0C4?style=flat-square&labelColor=0B1418">
+<img alt="App version" src="https://img.shields.io/badge/App-1.36.0-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
-<img alt="Docs" src="https://img.shields.io/badge/docs-50%20pages-4B5563?style=flat-square">
+<img alt="Docs" src="https://img.shields.io/badge/docs-53%20pages-4B5563?style=flat-square">
 </p>
 
 <p>
@@ -140,9 +140,9 @@ flowchart LR
 <img alt="Docker" src="https://img.shields.io/badge/Docker-3--stage%20build-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Compose" src="https://img.shields.io/badge/Docker%20Compose-2%20services-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white">
-<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-124%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
-<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-42%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
-<img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-36%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
+<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-204%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
+<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-44%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+<img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-47%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
 </p>
 
 ## Quick start
@@ -177,7 +177,7 @@ curl http://<LAN_BIND>:48272/readyz    # reports fieldSet / dictionaryVersion
 ### 3. Run the tests
 
 ```bash
-# Go: 124 test files — contracts, length limits, route placement
+# Go: 204 test files — contracts, length limits, route placement
 (cd backend && go test ./...)
 
 # Console unit tests
@@ -245,10 +245,10 @@ Details: [network diagnostics & privacy](docs/NETWORK-DIAGNOSTICS.md), [LAN pilo
 
 | Layer | Current | Source of truth |
 | --- | --- | --- |
-| App | **1.28.2 (73)**, Android 8.0 / API 26+ | [`app/build.gradle.kts`](app/build.gradle.kts) |
+| App | **1.36.0 (83)**, Android 8.0 / API 26+ | [`app/build.gradle.kts`](app/build.gradle.kts) |
 | LAN protocol | field set **34**, dictionary `sigmark-lan-fields/25`, **246** fixed keys, ceiling **270** per report | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go), [`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | Rules | `sigmark-score/10`, `sigmark-profile/10`, `sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go), [`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
-| Published build | `1.28.2`, 12 056 069 B, `sha256=5d9c9e0b…`, `signerSha256=e424900e…` | `GET /api/downloads/current` |
+| Published build | `1.36.0`, 12 121 663 B, `sha256=19c1b848…`, `signerSha256=e424900e…` | `GET /api/downloads/current` |
 | Device samples | Pixel 6 (spoofed) and Xiaomi MI 8 (stock, API 29) | [device validation](docs/DEVICE-VALIDATION.md) |
 
 > Per-release history lives in [release notes](docs/RELEASE-NOTES.md); the verified/unverified boundary is in the [handoff page](docs/HANDOFF.md). Treat numbers here as documentation, not telemetry — the build config and `/readyz` win.
@@ -269,7 +269,7 @@ SigMark/
 │   ├── web/                  # console (React 19 + Vite + Tailwind)
 │   ├── scripts/              # build center, e2e/security/load, QA scripts
 │   └── compose.yaml          # db + api
-├── docs/                     # 50 design and acceptance documents
+├── docs/                     # 53 design and acceptance documents
 ├── assets/                   # README artwork (WebP)
 └── tools/                    # standalone observation scripts
 ```

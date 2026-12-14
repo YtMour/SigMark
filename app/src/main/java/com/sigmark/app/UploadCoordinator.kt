@@ -8,6 +8,7 @@ import com.sigmark.app.lan.AssetIdentity
 import com.sigmark.app.lan.ReportShelf
 import com.sigmark.app.lan.SampleUpload
 import com.sigmark.app.lan.SavedSample
+import com.sigmark.app.lan.UploadFailure
 import com.sigmark.app.lan.sendLanReport
 import com.sigmark.app.lan.uploadFailureOf
 import com.sigmark.app.lan.uploadFailureText
@@ -90,14 +91,19 @@ internal class UploadCoordinator(
             try {
                 for (row in queue) {
                     batch.update { it.copy(current = row.id) }
-                    val delivered = try { sendOne(target, store, row.id) }
+                    // 失败原因跟着这一份走：异常在 catch 里当场分类成 连不上/服务器拒收/其它，
+                    // 记账函数只负责存。sendOne 返回 false 的那条边路（草稿 begin 不出尝试、
+                    // 又没有回执）没有异常可分类，归「其它」，保留原文案，不编一个类别。
+                    val failure: UploadFailure? = try {
+                        if (sendOne(target, store, row.id)) null else UploadFailure.Other()
+                    }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { false }
-                    if (delivered) {
+                    catch (e: Exception) { uploadFailureOf(e, origin) }
+                    if (failure == null) {
                         saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true) else it } }
                     }
                     // 记账只走纯函数：一份失败只记一次，循环继续，下一份照发。
-                    batch.update { recordBatchOutcome(it, row.id, delivered) }
+                    batch.update { recordBatchOutcome(it, row.id, failure) }
                 }
             } finally {
                 // 无论是跑完还是被取消（用户退出应用），running 都必须落回 false，

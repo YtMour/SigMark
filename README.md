@@ -10,10 +10,10 @@
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
-<img alt="App version" src="https://img.shields.io/badge/App-1.28.2-7FE0C4?style=flat-square&labelColor=0B1418">
+<img alt="App version" src="https://img.shields.io/badge/App-1.36.0-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
-<img alt="Docs" src="https://img.shields.io/badge/docs-47%20pages-4B5563?style=flat-square">
+<img alt="Docs" src="https://img.shields.io/badge/docs-53%20pages-4B5563?style=flat-square">
 </p>
 
 <p>
@@ -140,9 +140,9 @@ flowchart LR
 <img alt="Docker" src="https://img.shields.io/badge/Docker-3--stage%20build-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Compose" src="https://img.shields.io/badge/Docker%20Compose-2%20services-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white">
-<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-124%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
-<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-42%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
-<img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-36%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
+<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-204%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
+<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-44%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+<img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-47%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
 </p>
 
 ## 快速开始
@@ -176,7 +176,7 @@ curl http://<LAN_BIND>:48272/readyz    # 会报 fieldSet / dictionaryVersion
 ### 3. 跑测试
 
 ```bash
-# Go：124 个测试文件（契约、限长、白名单挂载位置）
+# Go：204 个测试文件（契约、限长、白名单挂载位置）
 (cd backend && go test ./...)
 
 # 控制台单测
@@ -242,10 +242,10 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
 
 | 层 | 当前 | 以什么为准 |
 | --- | --- | --- |
-| App | **1.28.2 (73)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
+| App | **1.36.0 (83)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
 | LAN 协议 | 字段集 **34**，词典 `sigmark-lan-fields/25`，**246** 个固定键，单份上限 **270**（246 加最多 24 条动态分区行） | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go)、[`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | 判定规则 | `sigmark-score/10`、`sigmark-profile/10`、`sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go)、[`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
-| 已发布构建 | `1.28.2`，12 056 069 B，`sha256=5d9c9e0b…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
+| 已发布构建 | `1.36.0`，12 121 663 B，`sha256=19c1b848…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
 | 真机样本 | Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29） | [设备验证记录](docs/DEVICE-VALIDATION.md) |
 
 > 逐版变更在 [版本记录](docs/RELEASE-NOTES.md)；当前待办与「已验证 / 未验证」的分界在 [交接页](docs/HANDOFF.md)。**不要**把这里的数字当实时值 —— 以构建配置与 `/readyz` 为准。
@@ -266,7 +266,7 @@ SigMark/
 │   ├── web/                  # 控制台（React 19 + Vite + Tailwind）
 │   ├── scripts/              # 构建中心、e2e / 安全 / 压测、QA 脚本
 │   └── compose.yaml          # db + api 两服务
-├── docs/                     # 50 篇设计与验收文档
+├── docs/                     # 53 篇设计与验收文档
 ├── assets/                   # README 展示素材（WebP）
 └── tools/                    # 独立观察脚本（覆盖率、ROM、root 视角）
 ```

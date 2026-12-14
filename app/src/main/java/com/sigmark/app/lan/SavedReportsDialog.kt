@@ -54,7 +54,11 @@ internal fun SavedReportsDialog(rows: List<SavedSample>, canUseCurrent: Boolean,
                 SavedRow(title(row), false, busy, { select(row.id) }, { removing = row },
                     status = when {
                         batch.running && batch.current == row.id -> "上传中…"
-                        row.id in batch.failedIds -> "上次未送达，仍在待上传"
+                        // 有原因就说原因：这一行是用户修「为什么没传上去」的入口，
+                        // 只写「上次未送达」等于把 1.35.0 修掉的缺陷在批量路径里又养了一遍。
+                        // 原因表里没有（历史批次）才退回原文案。
+                        row.id in batch.failedIds -> batch.failures[row.id]?.let { uploadFailureText(it) }
+                            ?: "上次未送达，仍在待上传"
                         else -> null
                     },
                     statusError = !batch.running && row.id in batch.failedIds)

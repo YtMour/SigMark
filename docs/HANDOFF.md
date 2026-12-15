@@ -1,27 +1,33 @@
-# SigMark 智能体交接 · 1.21.2 / 字段集 25
+# SigMark 智能体交接 · 1.37.0 / 字段集 34
 
-更新于 **2026-11-25（Asia/Shanghai）**。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
+更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
-> **字段集 30**（`latestFieldSet=30`、词典 `sigmark-lan-fields/21`、**241 个静态键**、
-> `maxFieldsFor(30)=265`、`/readyz` 报 `fieldSet=30`），App 源码侧 `LanFieldSetVersion=30`。
-> 差五轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
-> 30（`system.romArtifactSha256`）。**下文所有 25 / 235 / 259 的数字都已过期**，别照抄。
+> **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
+> `/readyz` 报 `fieldSet=34`），App **1.37.0（84）** 已发布到构建中心，源码侧 `LanFieldSetVersion=34`。
+> 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
+> 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
+> 33（`environment.selinuxVendorEvidence`）、34（`environment.fileIntegrity`）。
+> **下文所有 25 / 235 / 259 / 241 的数字都已过期**，别照抄。
 >
-> v2.0 五条路线已全部落地（服务端安装键冲突检测与资产拆分预演、MCP server、透明日志
-> `local` 档、App 安装键绑定设备盐、ROM 产物哈希绑定），细节见
-> [ROM 产物哈希绑定](ROM-ARTIFACT-BINDING.md)、[透明日志](TRANSPARENCY-LOG.md)、
-> [测试·压力·安全](TESTING-STRESS-SECURITY.md)、[接口契约](LAN-PILOT.md#v20-新增只读接口)。
-> 三支脚本当前实测：`e2e_check.py` 35/35、`security_check.py` 32/32、`load_test.py` 全部判定通过。
+> 规则版本：`sigmark-score/10`、**`sigmark-profile/10`**（正文写 /8）、`sigmark-identity/2`。
+> 三支脚本当前实测（2026-12-15 对活后台）：`e2e_check.py` **37/37**、`security_check.py` **35/35**、
+> `load_test.py` 全部判定通过。
 >
-> 红蓝双向攻坚的基础设施已落地：`GET /api/admin/adversary/survivability`（身份存活率 S）、
-> 只追加台账 `adversary_moves`、盲测集 `adversary_blind_set`，控制台新增「对抗攻防」页。
-> 实测：51 份报告里 40 份伪装，平均 S 0.346，最弱通道 `memory.cmaTotal`，缺口 `tee.attestation`。
-> 详见 双向攻坚循环（本地文档，不进版本库）。
+> **上传失败分诊主线（1.35.0 → 1.37.0，三轮全部真机验证）**：1.35.0 把单份失败拆成
+> 连不上 / 服务器拒收 / 其它三类（`UploadFailure` 密封类 + 纯函数文案，地址与错误码只从真实
+> 配置与响应取）；1.36.0 把「全部上传」批量路径接上同一个分类器（完成文案按类别计数、
+> 失败行逐行原因、`failedIds` 从原因表派生）；1.37.0 把 400 家族按错误码拆成**四码**
+> （`field_set_ahead` / `attestation_challenge_invalid` / `invalid_asset_key` / `invalid_report`），
+> 每码一句处置建议，四条文案两两不相等由单测钉死。见
+> [缺陷总账](DEFECT-LEDGER.md)「已修（App 侧 1.35.0 / 1.36.0 / 1.37.0）」各节。
 >
-> **仍未验证的部分（不要当成已做）**：字段集 30 的 APK 没在真机上跑过（只有 JVM 用例）；
-> 安装键盐绑定与 ROM 产物注入都还没上过手机；透明日志的「删除 nonce」演练没做；
-> 控制台新页面与导出按钮没有在真实浏览器里点过（只有 tsc、单测、构建产物与接口验证）。
+> v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
+>
+> **仍未验证的部分（不要当成已做）**：批量路径的「其它」分支只有单测（真机造不出既非
+> socket 故障也非 HTTP 状态码的异常）；`qa_device_profile.py` 的常量已修到 34 /
+> `sigmark-lan-fields/25` / `sigmark-profile/10`，但整轮容器回归还没跑过；浏览器 QA 需要
+> 真实部署地址与管理员令牌。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

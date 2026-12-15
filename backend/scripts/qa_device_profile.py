@@ -152,7 +152,7 @@ def main(browser, image, mobile_payloads):
         dictionary = get('/api/admin/field-dictionary')
         duration = next(item for item in dictionary['items'] if item['key']=='media.avcElapsed')
         bits = next(item for item in dictionary['items'] if item['key']=='cpu.processBitness')
-        assert dictionary['latestFieldSet']==25 and dictionary['dictionaryVersion']=='sigmark-lan-fields/16'
+        assert dictionary['latestFieldSet']==34 and dictionary['dictionaryVersion']=='sigmark-lan-fields/25'
         assert (duration['unit'], duration['sinceFieldSet'], duration['plan'], duration['temporal'])==('ms',9,'rom','experiment')
         assert duration['alsoPlans']==['full']
         assert (bits['unit'],bits['sinceFieldSet'],bits['valueKind'],bits['scope'])==('bit',11,'integer_text','lan_projection')
@@ -217,7 +217,7 @@ def main(browser, image, mobile_payloads):
         def profile(rid): return get(url(rid))
         def label(p, code): return next(l for l in p['labels'] if l['code']==code)
         p = profile(selected)
-        assert (p['reportId'], p['ruleVersion'], p['linked'],p['historySamples'],p['historyLimited']) == (selected,'sigmark-profile/8',True,4,False),p
+        assert (p['reportId'], p['ruleVersion'], p['linked'],p['historySamples'],p['historyLimited']) == (selected,'sigmark-profile/10',True,4,False),p
         assert [l['code'] for l in p['labels']]==['virtual_build_markers','selinux_permissive','debugger_attached',
             'hook_injection','root_manager_visible','multi_open','rom_verification','software_drm','identity_conflict',
             'hardware_declaration_conflict'],p

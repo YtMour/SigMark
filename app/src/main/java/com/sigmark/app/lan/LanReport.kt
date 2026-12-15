@@ -115,27 +115,72 @@ internal fun validFeedback(text: String): Boolean = text.codePointCount(0,text.l
     text.none { Character.isISOControl(it) }
 
 /**
- * 400 有两种完全相反的原因，处理办法也相反，所以必须分开说。
+ * 400 的分诊台：按响应体里的契约错误码给出对应的那一句处置建议。
  *
- * `field_set_ahead` 表示报告里的字段集比后台新——后台还是旧版本。这时候重新采集是白费的：
- * 同样的采集脚本、同样的字段集，重来一次仍然是同一个 400。真正要做的是升级管理台。
+ * 后台 submit 的 400 家族有**四个**错误码（main_submit.go 的阶段顺序就是它们的优先级）：
  *
- * `invalid_report` 才是报告本身不合契约。这时两边的字段集可能一致也可能不一致，所以提示要
- * 覆盖两个方向，不能只叫用户更新应用——实测中出问题恰恰是后台没升级的那一侧。
+ * - `field_set_ahead`  报告的字段集比后台新——后台还是旧版本。重新采集是白费的：
+ *   同样的采集脚本、同样的字段集，重来一次仍然是同一个 400。真正要做的是升级管理台。
+ * - `attestation_challenge_invalid`  这份报告用的挑战值已经签过**另一份**报告。
+ *   报告此刻没有入库（服务端先查过回执才拒的），重新采集领一个新挑战值即可。
+ * - `invalid_asset_key`  安装键不合契约（格式或 schema 不匹配）。跟报告字段取值无关。
+ * - 其余（主要是 `invalid_report`）才是报告本身不合契约。这时两边的字段集可能一致
+ *   也可能不一致，所以提示要覆盖两个方向，不能只叫用户更新应用——实测中出问题
+ *   恰恰是后台没升级的那一侧。
+ *
+ * 原来只认前两个里的 `field_set_ahead`，其余一律落到 invalid_report 那句
+ * 「重新采集一次即可通过」——对挑战值重放与安装键两种 400 是**带偏的处置建议**：
+ * 挑战值那条的正确动作是重采领新挑战值，安装键那条重采不一定有用。
+ * 错误码从响应体读（`responseErrorCode`），不靠调用方传，测试才能直接测提示文本。
  */
-internal fun uploadRejectionMessage(body: String?): String {
-    val text = body.orEmpty()
-    if (text.contains("field_set_ahead")) {
-        val server = fieldSetNumber(text, "serverFieldSet")
-        val report = fieldSetNumber(text, "reportFieldSet")
-        val detail = if (server != null && report != null) "（报告 $report，后台 $server）" else ""
-        return "后台版本较旧$detail：它还不认识这份报告用的字段集。" +
-            "这是管理台需要升级，不是手机的问题，重新采集也不会有用。升级后台后直接重试即可。"
-    }
-    return "报告未通过后台校验：字段取值不符合后台契约。" +
+internal fun uploadRejectionMessage(body: String?): String = when (responseErrorCode(body)) {
+    "field_set_ahead" -> fieldSetAheadMessage(body.orEmpty())
+    "attestation_challenge_invalid" -> challengeReplayMessage(body.orEmpty())
+    "invalid_asset_key" -> invalidAssetKeyMessage()
+    else -> invalidReportMessage()
+}
+
+private fun fieldSetAheadMessage(text: String): String {
+    val server = fieldSetNumber(text, "serverFieldSet")
+    val report = fieldSetNumber(text, "reportFieldSet")
+    val detail = if (server != null && report != null) "（报告 $report，后台 $server）" else ""
+    return "后台版本较旧$detail：它还不认识这份报告用的字段集。" +
+        "这是管理台需要升级，不是手机的问题，重新采集也不会有用。升级后台后直接重试即可。"
+}
+
+private fun invalidReportMessage(): String =
+    "报告未通过后台校验：字段取值不符合后台契约。" +
         "请确认应用与管理台版本匹配（两者都可能是较旧的一方）后再试；" +
         "若后台刚升级，重新采集一次即可通过。"
+
+/**
+ * 挑战值重放的提示。`reason` 是服务端 classify 的词表（中文），原样带上；
+ * 读不到就不带括号，**不编**一个原因。
+ *
+ * 最后那句「同一份报告的重试不受影响」不是安慰话：服务端对重放先查这份报告是否已在库，
+ * 在库就返回原回执——网络抖动后的重试走的是那条路，不会撞这个 400。
+ */
+private fun challengeReplayMessage(text: String): String {
+    val reason = errorTextField(text, "reason")
+    return "挑战值被另一个报告用过了" + (reason?.let { "（$it）" } ?: "") +
+        "：同一个挑战值只能签一份报告，这份没有入库。重新采集一次（会领取新的挑战值）再传即可；" +
+        "同一份报告的网络重试不受此影响。"
 }
+
+private fun invalidAssetKeyMessage(): String =
+    "报告携带的安装键不合后台契约：安装键格式或报告 schema 不匹配。" +
+        "重新采样生成一份新报告即可——本地旧草稿里的键可能来自更早的版本。"
+
+/**
+ * 从错误响应体里读一个字符串字段：限长 96、去控制字符，读不到返回 null。
+ *
+ * `reason` 是我们自己的词表（中文），但错误流可能是代理的 HTML 错误页，
+ * 所以需要和 [responseErrorCode] 一样的收窄——塞进 `</html>` 比不说更糟。
+ */
+private fun errorTextField(body: String, key: String): String? =
+    Regex("\"$key\"\\s*:\\s*\"([^\"\\\\]{1,96})\"").find(body)?.groupValues?.get(1)
+        ?.replace(Regex("[\\u0000-\\u001F]"), " ")
+        ?.takeIf { it.isNotBlank() }
 
 /**
  * 从响应体里读一个整数字段，读不到就返回 null，绝不猜测。

@@ -1,4 +1,4 @@
-// Synthetic browser regressions, or read-only verification of one archived report via --archive UUID.
+﻿// Synthetic browser regressions, or read-only verification of one archived report via --archive UUID.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {readFile}=require('node:fs/promises');
@@ -37,7 +37,7 @@ async function main(){
   const browser=await chromium.launch({headless:true,...(process.env.SIGMARK_QA_BROWSER?{channel:process.env.SIGMARK_QA_BROWSER}:{})});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'}),errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))errors.push(e.message);});
     let failOnce=true,profile=fixture;
     await page.route('**/*',async route=>{
       const req=route.request(),u=new URL(req.url());

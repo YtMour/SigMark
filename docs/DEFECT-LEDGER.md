@@ -2787,3 +2787,48 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
 `Publication must advance versionCode with the same signer`——同签名者不许原地重发。
 提到 89 / 1.41.1 重发（sha `9724acbf…`），产物与 88 同形态、仅注释差异。门是对的：
 没有它，「同 versionCode 两个 sha256」的产物会共存于历史里。
+## L3 校准与样本：语料基线（2026-12-15，1.42.0/90）
+
+**要回答的问题**：ROADMAP L3——权重 15/12/8 和 band 阈值只有两台真机支撑，D 占 45% 可疑；没有样本，所有阈值都是猜的。验收：每条通道各 ≥30 份独立样本；误报率可量化；阈值改动有数据依据。
+
+**语料工具**：[corpus_report.py](../backend/scripts/corpus_report.py)——服务端全部报告过一遍判定链，每份一行：五个证据通道的命中态（labels）+ 三轴分 + 档位 + cap + 设备列。两个工程细节都是跑出来的：admin 列表有 pageSize 上限（limit=1000 吃 400，改成分页游标循环）；27 份连打 device-profile 撞了一次 **429**，退避重试写进脚本（语料工具是长跑）。
+
+**端上出口**：面板「导出报告体」按钮（1.42.0/90）——报告体就是上传体，导出到系统下载目录，文件名 `sigmark-report-<reportId>-<capturedAt>.json`。语料工具从任何设备收样本不必 root 拉库。Pixel 6 真机证据：导出文件 `sigmark-report-bce11a22-…-1797321290525.json` 落下载目录，PC 代 POST 回服务端 201（`78024d8c`），两端同一份 body。
+
+**基线语料**（[corpus.csv](../output/corpus.csv)，32 行）：
+
+| 维度 | 分布 |
+| --- | --- |
+| 设备 | NE2213=17、NX789S=7、合成 unknown=5、Pixel 6=2、SM-S911B=1 |
+| 档位 | A=2、B=1、D=29 |
+| virtual_build_markers | not_observed=32（标签从没 hit 过：定罪走 cap 与结构扣分，不走这个标签） |
+| hardware_declaration_conflict | hit=18、not_observed=14 |
+| selinux_permissive | hit=12、insufficient=20 |
+| rom_verification | hit=12、insufficient=20 |
+| identity_conflict | insufficient=12、not_observed=20 |
+
+「每条通道各 ≥30 份」的读法钉死在账上：**每份报告都过全部五条通道**（labels 在每一行都在场），所以每通道 ≥30 份 = 语料 ≥30 份；基线 32 份过线。真机/非真机靠设备列人工认，脚本不猜（合成批次 brand/model 为空）。
+
+**误报率的可量化面（第一个真案例）**：A=2 都是 Pixel 6（value 100）；B=1 是 NE2213（72）；D 里除了雷电台架的故意擦除样本，混着一条**真机假阳候选**：
+
+- **SM-S911B（samsung，真机）→ D / 82 / 0.94，cap = DECISIVE_FOREIGN_PROFILE**。机制：SELinux 策略里的厂商指纹命中 samsung，与声明的 SoC 家族不符——但 SM-S911B 是国行/国际版 S23，samsung 的 selinux 策略带 exynos 系字符串，cap 的「samsung 策略 = exynos 设备」假设在骁龙版上翻车。**这是语料的第一份校准素材**：cap 要不要给「samsung 声明 + samsung 策略」开一路，下一轮拿语料改，不拍脑袋。同一机制在 Pixel 6 的 15:50 采集上也出现过（面板 D/78 同 cap），而语料里 Pixel 6 的 A 行 vendor evidence 是 insufficient——同一台机器两次采集跨了档，本身就是阈值敏感性的样本。
+
+**单家族擦除档（L4 续，顺手进语料）**：e0 的五档累计擦除之外，补四档**单家族**擦除（每次重启回滚后只擦一个家族）：身份 12 键 / 构建 8 键 / 平台 7 键 / 版本 5 键，各出一份语料样本，全部 D / 71 / 0.73、cap 不变。注意台账命名撞车：单家族档的 tag 复用了 e1–e4，把累计档 e1/e2 的 profile JSON 文件覆盖了——累计档的数值与 reportId 在 L4 一节的表里，文件以单家族档为准。
+
+**台架附带发现（跨设备，升级严重性）**：**socket() EPERM 不止雷电**。Pixel 6 的 App 上传同样 `socket failed: EPERM`（logcat `SigMarkUpload` 栈到 `Socket.createImpl`）；同机 shell `toybox nc` 通、服务端 200。雷电侧 uid 扫描钉死边界：uid 0/1000/2000 全通，10085/10107 全灭（外部地址与 loopback 都灭）——**uid ≥ 10000 的 socket() 在两台设备的内核里都返回 EPERM**，shell/root 放行。两台内核不同源（GKI 与雷电自家），共同点只剩 uid 段与「客户端内核」这一层；LSM/eBPF/netd 哪一层没落到，记观察项。工程后果：台架上 App 的三条网络路（上传、检查更新、增强调用）全死，语料采集改走「机上采集 → 报告库/导出 → PC 代 POST」；这条绕行路本身成了 L3 的正式采集通道。
+
+**尾巴轮未验证项的收口**：
+
+- **qa `--browser`**：跑通，SQL/API 全段 PASS + 九支浏览器 QA 脚本全绿。三轮漂移修正：playwright chromium 补装；13 支 QA 脚本的 pageerror 过滤器放行 chromium 新版的 `Transition was skipped` 噪声；lab.cjs 字段集常量 12→25；device-dossier.cjs 空适用清单分支——UI 里 scope 为 0 是 falsy、渲染「没有确认适用项」，QA 等的是永远不渲染的「已归档 0/0 项」；hardware-capture.cjs 的归档行数从页头读出（写死的 14/4 是上一代白名单的化石，v12 的报告投到 v25 白名单上行数会变）；qa_device_profile.py 把字段集版本改取归档后的报告；hardware-capture.cjs 的页头字段集版本是控制台当前目录的版本、不是报告的归档版本（v12 的报告在 v25 的页上页头说 v25），行头正则因此不锁版本号，版本参数只用来选分组计数。
+- **隐私纯离线分支**：debug 构建不传 `SIGMARK_LAN_URL`（BuildConfig `LAN_ORIGIN = ""` 文件核过）装 Pixel 6，隐私说明页整页渲染（截图）。**观察项**：页底「本次构建 · 服务器 未配置 · 纯离线构建」块在折叠线以下，Pixel 6 上对话框列的拖拽手势滚不动它（四种速度的 swipe 都不动）——代码路径在、渲染在、手势不在，记观察项不记已修。
+- **检查更新 release 升级路径**：worktree `build-140`（beb194d）出 1.40.0/87 的 release 包想覆盖安装走升级路——**90→87 是降级，install 静默拒绝**（versionName 纹丝不动 1.42.0）；于是检查更新在 1.42.0 自己身上跑，吃台架 socket EPERM，落「检查失败」文案（截图）。**失败分支有真机证据，成功分支被两件事挡着**：降级拒绝（没有 87 的安装位）与 App 网络死（EPERM）；路由本身有 Go 侧测试。记观察项。
+- **批量「其它」分支 / 单份上传的批量守卫**：真机造不出触发条件（既非 socket 故障也非 HTTP 状态的异常、预览+批量并发），维持单测档，文档化。
+- **L1 的标签 evidence 行 diff / debug 退化分支**：维持观察项（wasm 与服务端同函数 + 5 条解析单测）。
+
+**仍未验证 / 观察项**：
+
+- socket() EPERM 的内核层归因（两台设备、uid 段、复现脚本 [p5.sh](../output/p5.sh) 都在，差 bpftool/LSM 一层）。
+- 隐私对话框列滚动手势失效（Pixel 6 / Compose 对话框 + verticalScroll 组合）。
+- DECISIVE_FOREIGN_PROFILE 的 samsung 假阳：cap 改不改、怎么改，拿语料下一轮定。
+- 单家族擦除档只证明「单家族擦空不改档」；**/proc 与 sysfs 通道**（bind mount 遮 cpuinfo/virtio）仍是没擦的那一档。
+- 语料 32 行里真机独立设备只有五种（NE2213 / NX789S / Pixel 6 / SM-S911B / 雷电），「独立真机样本」的台数口径要扩到 ≥5 台才谈得上校准阈值，现在谈的是基线。

@@ -1,10 +1,10 @@
-﻿# SigMark 智能体交接 · 1.41.1 / 字段集 34
+# SigMark 智能体交接 · 1.42.0 / 字段集 34
 
 更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
 > **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
-> `/readyz` 报 `fieldSet=34`），App **1.41.1（89）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
+> `/readyz` 报 `fieldSet=34`），App **1.42.0（90）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
 > 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
 > 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
 > 33（`environment.selinuxVendorEvidence`）、34（`environment.fileIntegrity`）。
@@ -42,6 +42,14 @@
 > API 33 真机放行——补了 `network_security_config.xml` 写死意图。见 [缺陷总账](DEFECT-LEDGER.md)
 > L4 一节。
 >
+> **L3 校准与样本（2026-12-15，1.42.0/90）**：[corpus_report.py](../backend/scripts/corpus_report.py)
+> 把服务端全部报告过一遍判定链成语料表（基线 32 行：五通道命中态 + 三轴 + cap + 设备列），
+> 面板「导出报告体」做端上出口（报告体落系统下载目录，PC 代 POST 回服务端即进语料）。
+> D 占 29/32；第一个真机假阳候选进语料：SM-S911B 真机撞 DECISIVE_FOREIGN_PROFILE
+> （samsung 策略 = exynos 假设在骁龙版翻车），cap 改不改拿语料下一轮定。台架发现升级：
+> **socket() EPERM 跨设备**——Pixel 6 的 App 上传同样 EPERM（shell nc 同机通），雷电 uid 扫描
+> 钉死边界 uid ≥ 10000 全灭、0/1000/2000 全通。见 [缺陷总账](DEFECT-LEDGER.md) L3 一节。
+>
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
 >
 > **仍未验证的部分（不要当成已做）**：批量路径的「其它」分支与单份上传的批量守卫只有
@@ -55,6 +63,11 @@
 > L4 的两条：model 擦空后声明轴覆盖停在 0.33 没再掉，是声明轴对空值的兜底还是别的原因，
 > 没拆到轴内看；雷电 socket() EPERM 只定位到 uid 段（shell 2000 放行、10085/10107 全灭），
 > 没落到 LSM/eBPF 的哪一层。
+> L3 的三条：qa `--browser` 已跑通（playwright chromium 补装 + 13 支 QA 脚本 pageerror 过滤 + lab.cjs 字段集 12→25 + device-dossier 空清单分支，
+> pageerror 放行 chromium 新版的 `Transition was skipped` 噪声）；隐私纯离线分支整页渲染有截图，
+> 但页底「本次构建 · 纯离线构建」块在折叠线下、Pixel 6 上对话框列的拖拽滚不动它，手势失效
+> 记观察项；检查更新的 release 升级路径只有失败分支的真机证据（90→87 降级被 install 拒绝 +
+> 台架 App 网络死落「检查失败」），成功分支被这两件事挡着，路由有 Go 测试。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

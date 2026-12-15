@@ -20,6 +20,8 @@ package com.sigmark.app
 // 所以轮询 window.__VERDICT_READY__，最多二十秒。
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -215,6 +217,13 @@ internal fun parseVerdict(raw: String): VerdictResult? {
 private const val VerdictBridgeUrl = "https://appassets.androidplatform.net/verdict/bridge.html"
 private const val VerdictReadyPolls = 80
 
+// L3 语料的端上出口：报告体就是上传体，导出到系统下载目录，语料工具从任何设备收。
+// 文件名带报告 id 和采集时刻——同一台机器采十次也是十份语料，不靠 mtime 猜。
+internal fun exportFileName(reportId: String, capturedAt: Long): String {
+    val id = reportId.ifEmpty { "unknown" }
+    return if (capturedAt > 0) "sigmark-report-$id-$capturedAt.json" else "sigmark-report-$id.json"
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun VerdictPanel(snapshot: DeviceSnapshot?, close: () -> Unit) {
@@ -301,10 +310,24 @@ internal fun VerdictPanel(snapshot: DeviceSnapshot?, close: () -> Unit) {
         confirmButton = {
             // L4 两端对照的配对动作：面板 JSON 进剪贴板，拿去和服务端
             // /device-profile 的 labels+score 段逐字段 diff，不靠肉眼比截图。
+            // 导出报告体是 L3 的端上出口：语料工具从任何设备收，不必 root 拉库。
+            val context = androidx.compose.ui.platform.LocalContext.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = rawJson != null, onClick = {
                     rawJson?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }
                 }) { Text("复制判定 JSON") }
+                TextButton(enabled = reportJson != null, onClick = {
+                    val json = reportJson ?: return@TextButton
+                    val name = exportFileName(result?.reportId.orEmpty(), result?.capturedAt ?: 0L)
+                    val values = android.content.ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    }
+                }) { Text("导出报告体") }
                 TextButton(onClick = close) { Text("关闭") }
             }
         },

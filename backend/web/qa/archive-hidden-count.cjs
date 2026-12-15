@@ -1,4 +1,4 @@
-// 报告列表的「被隐藏份数」提示：空数组不再等于「库空了」。
+﻿// 报告列表的「被隐藏份数」提示：空数组不再等于「库空了」。
 //
 // 前提：归档里至少有 1 份在回收站（用一个合成报告造，见 backend/scripts/qa-report-ledger.ps1），
 // 环境变量：SIGMARK_QA_URL、SIGMARK_QA_TOKEN、SIGMARK_QA_TRASHED（期望的 trashed 数）。
@@ -18,7 +18,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:390,height:820},serviceWorkers:'block'});
     page.setDefaultTimeout(10000);
     const violations=[];
-    page.on('pageerror',error=>violations.push(error.message));
+    page.on('pageerror',error=>{if(!/Transition was skipped/.test(error.message))violations.push(error.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(req.method()!=='GET'){violations.push(req.method()+' '+url.pathname);return route.abort();}

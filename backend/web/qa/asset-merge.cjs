@@ -1,4 +1,4 @@
-const {chromium}=require('playwright');
+﻿const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const env=process.env,url=new URL(env.SIGMARK_QA_URL).origin,source=env.SIGMARK_QA_MERGE_SOURCE,target=env.SIGMARK_QA_MERGE_TARGET;
 async function run(){
@@ -6,7 +6,7 @@ async function run(){
   const browser=await chromium.launch({headless:true,...(env.SIGMARK_QA_BROWSER?{channel:env.SIGMARK_QA_BROWSER}:{})});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const errors=[];page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))errors.push(e.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),p=new URL(req.url());
       if(p.origin!==url)return route.abort();

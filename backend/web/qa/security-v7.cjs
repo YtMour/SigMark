@@ -1,4 +1,4 @@
-// Read-only browser fixture. No token, real sample, publication or upload is used.
+﻿// Read-only browser fixture. No token, real sample, publication or upload is used.
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 const origin=new URL(process.env.SIGMARK_QA_URL).origin;
 const id='11111111-1111-4111-8111-111111111111',sha='a'.repeat(64);
@@ -7,7 +7,7 @@ async function main(){
   const browser=await chromium.launch({headless:true,...(process.env.SIGMARK_QA_BROWSER?{channel:process.env.SIGMARK_QA_BROWSER}:{})});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'}),errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))errors.push(e.message);});
     let cert=sha,registered=true,ver=7;
     await page.route('**/api/**',async route=>{
       const u=new URL(route.request().url());

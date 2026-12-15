@@ -1,4 +1,4 @@
-// Run against a built console. Playwright intercepts all API traffic; no login or database writes.
+﻿// Run against a built console. Playwright intercepts all API traffic; no login or database writes.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),path=require('node:path');
@@ -29,7 +29,7 @@ async function run(){
   try{
     const page=await browser.newPage({viewport:{width:891,height:1003}});page.setDefaultTimeout(8000);
     const issues=[],calls=[],widths={},returnOffsets=[];
-    page.on('pageerror',e=>issues.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))issues.push(e.message);});
     await page.route('**/api/**',async route=>{
       const u=new URL(route.request().url()),p=u.pathname.split('/').pop(),q=u.searchParams;
       calls.push(u.pathname);

@@ -10,7 +10,7 @@
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
-<img alt="App version" src="https://img.shields.io/badge/App-1.37.0-7FE0C4?style=flat-square&labelColor=0B1418">
+<img alt="App version" src="https://img.shields.io/badge/App-1.38.0-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Docs" src="https://img.shields.io/badge/docs-54%20pages-4B5563?style=flat-square">
@@ -141,7 +141,7 @@ flowchart LR
 <img alt="Compose" src="https://img.shields.io/badge/Docker%20Compose-2%20services-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white">
 <img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-204%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
-<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-44%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+<img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-46%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
 <img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-47%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
 </p>
 
@@ -242,10 +242,10 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
 
 | 层 | 当前 | 以什么为准 |
 | --- | --- | --- |
-| App | **1.37.0 (84)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
+| App | **1.38.0 (85)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
 | LAN 协议 | 字段集 **34**，词典 `sigmark-lan-fields/25`，**246** 个固定键，单份上限 **270**（246 加最多 24 条动态分区行） | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go)、[`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | 判定规则 | `sigmark-score/10`、`sigmark-profile/10`、`sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go)、[`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
-| 已发布构建 | `1.37.0`，12 121 663 B，`sha256=d5dafafb…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
+| 已发布构建 | `1.38.0`，12 121 663 B，`sha256=2f1ef106…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
 | 真机样本 | Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29） | [设备验证记录](docs/DEVICE-VALIDATION.md) |
 
 > 逐版变更在 [版本记录](docs/RELEASE-NOTES.md)；当前待办与「已验证 / 未验证」的分界在 [交接页](docs/HANDOFF.md)。**不要**把这里的数字当实时值 —— 以构建配置与 `/readyz` 为准。

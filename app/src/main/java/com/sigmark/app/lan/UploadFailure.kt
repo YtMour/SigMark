@@ -12,6 +12,7 @@ package com.sigmark.app.lan
 // 绝不在文案里写死——写死的话换个端口或换个 origin，文案就开始骗人。
 
 import java.io.IOException
+import org.json.JSONObject
 
 /**
  * 后台明确回了状态码的失败：除了给人看的 message，还必须把**状态码与契约错误码**带走。
@@ -93,3 +94,45 @@ internal fun lanOriginLabel(raw: String): String {
     val endpoint = lanEndpoint(raw) ?: return raw.trim()
     return "${endpoint.host}:${endpoint.port}"
 }
+
+/**
+ * 失败原因 → 可落库的一行 JSON。
+ *
+ * 为什么需要它（2026-12-15 观察 A）：原因表 `failures` 挂在 ViewModel 上，是内存态——
+ * 关掉 App 再打开，失败行退回「上次未送达」，用户又得猜。报告库那一行是「为什么没传上去」
+ * 的入口，入口不能只活在内存里。序列化跟着原因类型走，三类各写各的键，读不回来就退回
+ * 无原因，**不编**一条假原因顶替。
+ */
+internal fun failureToJson(failure: UploadFailure): String {
+    val json = JSONObject().put("kind", when (failure) {
+        is UploadFailure.Unreachable -> "unreachable"
+        is UploadFailure.Rejected -> "rejected"
+        is UploadFailure.Other -> "other"
+    })
+    when (failure) {
+        is UploadFailure.Unreachable -> json.put("origin", failure.origin)
+        is UploadFailure.Rejected -> json.put("status", failure.status).put("error", failure.error).put("detail", failure.detail)
+        is UploadFailure.Other -> json.put("detail", failure.detail)
+    }
+    return json.toString()
+}
+
+/**
+ * 一行 JSON → 失败原因；读不出来（null、空、坏 JSON、未知 kind、rejected 缺 status）
+ * 一律返回 null，调用方退回无原因文案。
+ *
+ * `status <= 0` 也算读不出来：`Rejected` 的存在意义就是「服务器明确回了状态码」，
+ * 一个没有状态码的 rejected 是编出来的形状，不该复活成一句红字。
+ */
+internal fun failureFromJson(raw: String?): UploadFailure? = runCatching {
+    val text = raw?.trim().orEmpty()
+    val json = if (text.isEmpty()) null else JSONObject(text)
+    when (json?.optString("kind")) {
+        "unreachable" -> UploadFailure.Unreachable(json.optString("origin"))
+        "rejected" -> json.optInt("status", 0).takeIf { it > 0 }?.let {
+            UploadFailure.Rejected(it, json.optString("error").ifBlank { null }, json.optString("detail"))
+        }
+        "other" -> UploadFailure.Other(json.optString("detail").ifBlank { UploadFailureGeneric })
+        else -> null
+    }
+}.getOrNull()

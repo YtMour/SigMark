@@ -2577,3 +2577,65 @@ web npm test 215→**282**、app gradle 254→**293**；`e2e_check` 37 不变。
 [KERNEL-PROVENANCE](KERNEL-PROVENANCE.md)「还没做的」；批量删除二次确认其实早已落地
 （`assets-dialogs.tsx` 的 Confirm 对话框：逐行列出 + purge 手打 DELETE），ROADMAP
 那条「未做」是历史文本，不再追改。
+
+### 尾巴轮（2026-12-15 下午，App 1.38.0 / versionCode 85）：原因落库 + 批量守卫 + qa 容器回归
+
+上面探索轮两条观察与一条「没跑过」的收口。
+
+#### A. 失败原因落库（ReportShelf v2）——观察 A 的收口
+
+问题：`failures` 原因表挂在 ViewModel 上，是内存态——关掉 App 再打开，失败行退回
+「上次未送达，仍在待上传」，1.35.0 修掉的缺陷在**重启**这个入口又活了一遍。
+
+- **schema v2**：`failure TEXT` 列。这是这本库**第一条真正的迁移**：`onUpgrade` 从
+  「直接抛 Unknown shelf version」变成 `1 → ALTER TABLE samples ADD COLUMN failure TEXT`，
+  再往上的未知版本仍然抛（装睡的表现是「no such column」，用户看到的是整个报告库打不开）。
+  v1 的行升上来 `failure` 是 NULL——「没记过原因」，不回填、不编。
+- **序列化是纯函数**：`failureToJson` / `failureFromJson`（三类各写各的键；null、空、坏
+  JSON、未知 kind、rejected 缺 status 或 status≤0 一律读回 null，不编一条假原因顶替；
+  `Rejected` 的存在意义就是「服务器明确回了状态码」，没有状态码的 rejected 是编出来的形状）。
+- **写**：单份 catch 与批量逐份各写一次；成功路径 `finish` 顺带清空（回执与原因不该同时
+  活着）。**读**：`list()` → `SavedSample.failure`。
+- **行红字优先级链抽成纯函数** `rowFailureText`：内存 → 库 → 历史批次兜底 → 什么都不说。
+  内存压库的理由：同一份这一批刚失败过，用户要看的是「现在为什么失败」。
+- **尽力而为**：落库用 `runCatching` 包着——存原因失败时内存那句还在，不因为存不上
+  多报一次失败。
+
+#### B. `submitUpload` 批量守卫——观察 B 的收口
+
+`submitBlockedByBatch(running)`：批量在跑时单份提交不冻结、不发送，往预览里写一句
+「批量上传进行中，等它跑完再单独传这一份。」缝在哪：报告库的行在批量期间被 busy 挡得
+点不动，但「预览已经开着、批量才起跑」挡不住——`LanReportDialog` 的确认按钮只门
+`sending`。不挡的后果：批量那侧 `sendOne` 看到这一份 attempted=1 且无回执，记一笔
+「其它」失败，而单份那侧可能还会成功；同一行两份说法，一份是假的。
+
+#### C. `qa_device_profile.py` 整轮容器回归
+
+`docker build -t sigmark-qa:device-profile backend` 后整轮跑（不带 `--browser`）：
+**全 PASS、exit 0**——v8 读回与 v7 拒绝、v22–v25 逐版本拒绝/接受、字段词典、v21 身份
+证据、lab 快照与历史限额、登记基线、PostgreSQL 隔离/回收站/时间边界、dossier、GNSS v14、
+configuration v15、一次性库 dump/restore。探索轮记的「整轮还没跑」收掉。
+
+**10 条新单测**（UploadFailureJsonTest 5 + RowFailureTextTest 5）：三类往返同文案、
+无错误码的 rejected 往返不编、origin 跟着文案走、十种读不回来的形状全 null、空 detail
+退回通用句；优先级链四例 + 守卫两例。app 全量 **303 条 / 0 失败 / 0 跳过**（改前 293）。
+
+发布核对三项：**1.38.0 / 85 / `2f1ef106…`**（本地 APK 与 `/api/downloads/current` 一致，
+artifact `40e4382a…`，`signerSha256=e424900e…` 不变→可覆盖安装）。
+
+#### 真机验证（2026-12-15 13:19，同一台 Pixel 6）
+
+- **迁移是真的旧库**：设备上 48274 分片是 1.37 轮留下的 **v1 库**（3 份草稿，
+  `user_version=1`）。1.38.0 探针构建覆盖安装，首启 `onUpgrade 1→2` 对真旧库跑 ALTER，
+  「待上传（3）」三行一行没丢——迁移不是对空库跑的。
+- **批量失败**：探针 `invalid_report` + `adb reverse`，「全部上传」→「批量上传完成 ·
+  成功 0、失败 3（服务器拒收 3）」，三行红字（截图
+  `output/device-1.38.0-batch-rejected-invalid-report.png`）。
+- **持久化（观察 A 的 money shot）**：`am force-stop` → 重开 → 打开报告库 → **三行原因
+  全在**——新进程、内存表空，读的是 v2 列（截图
+  `output/device-1.38.0-restart-reasons.png`）。
+- 重装已发布构建（85 / 1.38.0 复核），`adb reverse --remove`，探针停掉。48272 分片
+  随后也走 v1→v2（那边是已发送行，`failure` 全 NULL）。
+
+**仍未验证**：守卫的真机现场（「预览已开 + 批量在跑」要同时构造，真机没造）只有单测；
+迁移没有反向用例（v2→v1 不存在，SQLiteOpenHelper 不走回头路）。

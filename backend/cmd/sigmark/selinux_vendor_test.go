@@ -52,6 +52,13 @@ func selinuxItoa(n int) string {
 const realSamsungPolicy = "tier=t1;files=3;bytes=16959" +
 	";exynos=12;slsi=11;gs101=12;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=0;mt6=0;kirin=0;mali=4"
 
+// 同一份真机载荷掺进联发科词：samsung 族自 2026-12-15 语料校准起只确认、不指控
+// （AOSP 模板带进 vendor_hwservice_contexts 的 rild_exynos / libion_exynos /
+// vendor.samsung_slsi.* 每台设备都在场，Pixel 6 与 NE2213 逐 token 相同），
+// 所以「策略指纹判外来」的守卫用例必须让**另一个**家族够数地出现。
+const realMediatekLacedPolicy = "tier=t1;files=3;bytes=16959" +
+	";exynos=12;slsi=11;gs101=12;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=9;mt6=9;kirin=0;mali=4"
+
 func TestSelinuxVendorWireFormatParses(t *testing.T) {
 	value := realSamsungPolicy
 	row := Parameter{Group: "environment", Key: "selinuxVendorEvidence", Label: "SELinux 策略厂商指纹",
@@ -181,7 +188,9 @@ func TestSelinuxVendorGenuinePixelIsNotForeign(t *testing.T) {
 }
 
 // 读不到策略文件时绝不能判通过。
-// 声明高通、策略里全是三星词：这才是真矛盾，而且要给决定性上限。
+// 声明高通、策略里掺了够数的联发科词：这才是真矛盾，而且要给决定性上限。
+// 后半段是校准的反向断言：同一台声明高通、策略里只有 samsung 词（AOSP 模板残留的
+// 形状，语料里 NE2213 三份 FOREIGN_POLICY 的现场）——samsung 只确认不指控，不许压档。
 func TestScoreForeignPolicyIsDecisive(t *testing.T) {
 	values := map[string]string{
 		"system.socModel":                   "SM8450",
@@ -191,7 +200,7 @@ func TestScoreForeignPolicyIsDecisive(t *testing.T) {
 		"environment.overlayDeviceCodename": "lemonadep",
 		"memory.totalRam":                   "12.00 GiB", "memory.physicalRam": "7.44 GiB", "memory.kernelMemTotal": "7.44 GiB",
 		"cpu.cpuCapacity": "256/640/1024", "memory.cmaTotal": "448 MiB",
-		selinuxVendorParameter: realSamsungPolicy,
+		selinuxVendorParameter: realMediatekLacedPolicy,
 	}
 	statuses := map[string]string{}
 	score := scoreDevice(values, statuses)
@@ -202,13 +211,22 @@ func TestScoreForeignPolicyIsDecisive(t *testing.T) {
 			if cap.Band != bandD {
 				t.Fatalf("策略矛盾的压档 = %v，应为 D", cap.Band)
 			}
-			if !strings.Contains(cap.Reason, "samsung") {
+			if !strings.Contains(cap.Reason, "mediatek") {
 				t.Fatalf("压档理由该点名命中的家族：%q", cap.Reason)
 			}
 		}
 	}
 	if !found {
 		t.Fatalf("缺 DECISIVE_FOREIGN_POLICY 上限：caps=%+v", score.Caps)
+	}
+
+	// 反向断言：samsung 词单独在场（AOSP 模板形状）不指控。
+	values[selinuxVendorParameter] = realSamsungPolicy
+	score = scoreDevice(values, statuses)
+	for _, cap := range score.Caps {
+		if cap.Code == "DECISIVE_FOREIGN_POLICY" {
+			t.Fatalf("只有 samsung 词（模板残留）也压了档：%+v", cap)
+		}
 	}
 }
 
@@ -223,27 +241,28 @@ func TestSurvivabilitySelinuxPolicyChannel(t *testing.T) {
 		return surviveChannel{}, false
 	}
 
-	base := func(declared string) map[string]string {
+	base := func(declared string, policy string) map[string]string {
 		return map[string]string{
 			"system.socModel":      declared,
 			"cpu.cpuParts":         surviveTensorParts,
-			selinuxVendorParameter: realSamsungPolicy,
+			selinuxVendorParameter: policy,
 		}
 	}
 
 	// 声明 gs101（三星代工的 Tensor）：策略里的三星词正是本家族，判 agree。
-	genuine := surviveOf(surviveFixture(base("gs101")), "Pixel 6")
+	genuine := surviveOf(surviveFixture(base("gs101", realSamsungPolicy)), "Pixel 6")
 	if channel, ok := channelOf(genuine, "kernel.selinuxPolicy"); !ok || channel.State != surviveAgree {
 		t.Fatalf("诚实 Pixel 6 的策略指纹应判 agree：%+v", genuine.Channels)
 	}
 
-	// 声明高通、策略全是三星词：判 conflict，且明细要说出命中的是哪一家。
-	disguised := surviveOf(surviveFixture(base("SM8450")), "OnePlus 10 Pro")
+	// 声明高通、策略掺了够数的联发科词：判 conflict，且明细要说出命中的是哪一家。
+	// samsung 词单独在场是指控不了任何东西的模板残留（见 realMediatekLacedPolicy）。
+	disguised := surviveOf(surviveFixture(base("SM8450", realMediatekLacedPolicy)), "OnePlus 10 Pro")
 	channel, ok := channelOf(disguised, "kernel.selinuxPolicy")
 	if !ok || channel.State != surviveConflict {
 		t.Fatalf("策略与声明不符时应判 conflict：%+v", disguised.Channels)
 	}
-	if !strings.Contains(channel.Detail, "samsung") || !strings.Contains(channel.Detail, "qualcomm") {
+	if !strings.Contains(channel.Detail, "mediatek") || !strings.Contains(channel.Detail, "qualcomm") {
 		t.Fatalf("明细该同时说出命中哪家、声明哪家：%q", channel.Detail)
 	}
 	if disguised.Status != surviveVerdictDisguised {

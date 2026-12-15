@@ -51,11 +51,12 @@ func TestSelinuxAmbiguousVersusBelowFloor(t *testing.T) {
 	}
 }
 
-// 真机载荷（声明 qualcomm，策略是三星）里 mali=2、tensor=0：
-// exynos=9/slsi=11 命中，所以应该走 foreign_policy，而不是任何 unset 分支。
+// 真机载荷（声明 qualcomm，策略是三星词 + 够数的联发科词）里 mali=2、tensor=0：
+// 该走 foreign_policy，而不是任何 unset 分支。samsung 词自 2026-12-15 起只确认不指控
+// （AOSP 模板残留），所以外来家族由联发科词指认——这条测试钉的是分支形状，不是家族名。
 func TestSelinuxRealDeviceTakesForeignBranch(t *testing.T) {
 	reading := parseSelinuxVendor("tier=t1;files=3;bytes=16959" +
-		";exynos=9;slsi=11;gs101=4;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=0;mt6=0;kirin=0;mali=2")
+		";exynos=9;slsi=11;gs101=4;tensor=0;qti=0;adreno=0;msm=0;kalama=0;mtk=6;mt6=6;kirin=0;mali=2")
 	if reading.onlyAmbiguousPresent() {
 		t.Fatal("有 exynos/slsi 时不该判成「只有歧义」")
 	}
@@ -63,8 +64,11 @@ func TestSelinuxRealDeviceTakesForeignBranch(t *testing.T) {
 	if len(foreign) == 0 {
 		t.Fatalf("应判出外来家族：%+v", reading.Counts)
 	}
-	if family := sortedFamilyNames(foreign)[0]; family != "samsung" {
-		t.Fatalf("外来家族 = %q，应为 samsung", family)
+	if family := sortedFamilyNames(foreign)[0]; family != "mediatek" {
+		t.Fatalf("外来家族 = %q，应为 mediatek（samsung 只确认不指控）", family)
+	}
+	if _, ok := foreign["samsung"]; ok {
+		t.Fatal("samsung 族还在指控：AOSP 模板残留没有分辨力")
 	}
 	// 而且本家族不能「确认」——声明的是 qualcomm，策略里没有 qualcomm 的词。
 	if hits := reading.confirmedFamily("qualcomm"); len(hits) > 0 {

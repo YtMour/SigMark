@@ -1,10 +1,10 @@
-# SigMark 智能体交接 · 1.40.0 / 字段集 34
+﻿# SigMark 智能体交接 · 1.41.1 / 字段集 34
 
 更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
 > **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
-> `/readyz` 报 `fieldSet=34`），App **1.40.0（87）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
+> `/readyz` 报 `fieldSet=34`），App **1.41.1（89）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
 > 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
 > 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
 > 33（`environment.selinuxVendorEvidence`）、34（`environment.fileIntegrity`）。
@@ -32,6 +32,16 @@
 > 一句话。真机对照：同一份报告 `dc9df3e3-4c7c-4feb-b268-3a816571c886`，面板与服务端
 > `/device-profile` 同 **D / 78 / 0.94 / 10 标签**。见 [缺陷总账](DEFECT-LEDGER.md) L1 一节。
 >
+> **L4 对抗验证（2026-12-15，雷电 9 台架，1.41.1/89）**：32 个属性键分四档累计擦除
+> （身份 12 / 构建 8 / 平台与 CPU 声明 7 / 版本与序列号 5，`su 0 setprop` 不重启），
+> 六轮「采集 → 报告库捞 body → PC 代 POST → 两端对照」全程 **D / 71 / 0.73** 同档同分；
+> 定罪的是擦不掉的固件/内核通道：桌面 CPU 信息（AMD Ryzen 9 9950X）、SELinux 宽容、
+> virtio、认证链 ROOT_NOT_GOOGLE。重启回滚档复原同结果。台架附带发现两条：雷电
+> Android 14 内核 **app uid 段 socket() EPERM**（shell/root 放行、应用 uid 全灭，上传在机上
+> 走不通，PC 代 POST 绕过）；manifest 的 `usesCleartextTraffic="false"` 在 API 34 真拦、
+> API 33 真机放行——补了 `network_security_config.xml` 写死意图。见 [缺陷总账](DEFECT-LEDGER.md)
+> L4 一节。
+>
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
 >
 > **仍未验证的部分（不要当成已做）**：批量路径的「其它」分支与单份上传的批量守卫只有
@@ -42,6 +52,9 @@
 > L1 的两条：面板与服务端只核到**头部三字段 + 决定性项 + 首条扣分 + 标签状态**逐条对上，
 > 十个标签的 evidence 行没有逐行 diff（wasm 与服务端同函数，风险在解析层，解析层有 5 条单测）；
 > debug 构建的「引擎没编」退化分支只有代码路径、没拍真机。
+> L4 的两条：model 擦空后声明轴覆盖停在 0.33 没再掉，是声明轴对空值的兜底还是别的原因，
+> 没拆到轴内看；雷电 socket() EPERM 只定位到 uid 段（shell 2000 放行、10085/10107 全灭），
+> 没落到 LSM/eBPF 的哪一层。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

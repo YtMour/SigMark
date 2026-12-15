@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  内网明文放行。manifest 原来写 usesCleartextTraffic="false"，而整条 LAN 链路
+  就是 http://<内网地址>：API 34 的 HttpHandler$CleartextURLFilter 在雷电台架上
+  真的拦（Cleartext HTTP traffic to 127.0.0.1 not permitted），API 33 的真机
+  却放行——两代行为不一致，与其赌哪一代放行，不如把意图写死在这里。
+  base-config 全放行是因为本 App 的对外传输只有内网一个去处；隐私说明页
+  那句「内网传输未加密」就是它的用户面说法。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

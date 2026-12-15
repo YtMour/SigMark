@@ -27,6 +27,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -104,6 +105,8 @@ internal data class VerdictLabel(val code: String, val state: String, val basis:
 internal data class VerdictResult(
     val profileVersion: String,
     val scoreVersion: String,
+    val reportId: String,
+    val capturedAt: Long,
     val error: String?,
     val labels: List<VerdictLabel>,
     val score: VerdictScore?,
@@ -197,6 +200,8 @@ internal fun parseVerdict(raw: String): VerdictResult? {
     return VerdictResult(
         profileVersion = root.optString("profileVersion"),
         scoreVersion = root.optString("scoreVersion"),
+        reportId = root.optString("reportId"),
+        capturedAt = root.optLong("capturedAtEpochMs"),
         error = error,
         labels = labels,
         score = score,
@@ -222,6 +227,8 @@ internal fun VerdictPanel(snapshot: DeviceSnapshot?, close: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<VerdictResult?>(null) }
     var gaveUp by remember { mutableStateOf(false) }
+    var rawJson by remember { mutableStateOf<String?>(null) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     LaunchedEffect(web, reportJson) {
         val view = web ?: return@LaunchedEffect
@@ -239,6 +246,7 @@ internal fun VerdictPanel(snapshot: DeviceSnapshot?, close: () -> Unit) {
                         ready = true
                         view.evaluateJavascript("verdictOf(" + JSONObject.quote(json) + ")") { raw ->
                             result = unquoteJsString(raw)?.let { parseVerdict(it) }
+                            rawJson = unquoteJsString(raw)
                         }
                     } else if (tries < VerdictReadyPolls) {
                         poll(tries + 1)
@@ -290,7 +298,16 @@ internal fun VerdictPanel(snapshot: DeviceSnapshot?, close: () -> Unit) {
                 VerdictBody(ready, gaveUp, result, reportJson, Modifier.weight(1f))
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("关闭") } },
+        confirmButton = {
+            // L4 两端对照的配对动作：面板 JSON 进剪贴板，拿去和服务端
+            // /device-profile 的 labels+score 段逐字段 diff，不靠肉眼比截图。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = rawJson != null, onClick = {
+                    rawJson?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }
+                }) { Text("复制判定 JSON") }
+                TextButton(onClick = close) { Text("关闭") }
+            }
+        },
     )
 }
 
@@ -326,6 +343,17 @@ private fun VerdictBody(ready: Boolean, gaveUp: Boolean, result: VerdictResult?,
                     )
                 }
                 if (score != null) {
+                    item {
+                        VerdictText(
+                            buildString {
+                                append("报告 ")
+                                append(result.reportId.ifEmpty { "—" })
+                                append(" · 采集 ")
+                                append(if (result.capturedAt > 0) java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                                    .format(java.util.Date(result.capturedAt)) else "—")
+                            },
+                        )
+                    }
                     item {
                         VerdictText(
                             buildString {

@@ -18,6 +18,8 @@ class VerdictParseTest {
             {
               "profileVersion": "sigmark-profile/10",
               "scoreVersion": "sigmark-score/10",
+              "reportId": "dc9df3e3-4c7c-4feb-b268-3a816571c886",
+              "capturedAtEpochMs": 1765778219000,
               "labels": [
                 {"code": "virtual_build_markers", "state": "hit",
                  "basis": ["cpu.hardware"],
@@ -55,6 +57,8 @@ class VerdictParseTest {
         """.trimIndent()
         val parsed = parseVerdict(raw)!!
         assertEquals("sigmark-profile/10", parsed.profileVersion)
+        assertEquals("dc9df3e3-4c7c-4feb-b268-3a816571c886", parsed.reportId)
+        assertEquals(1765778219000L, parsed.capturedAt)
         assertNull(parsed.error)
         assertEquals(2, parsed.labels.size)
         assertEquals(listOf("cpu.hardware"), parsed.labels[0].basis)

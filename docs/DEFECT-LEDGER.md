@@ -1,4 +1,4 @@
-# 缺陷总账（Defect Ledger）
+﻿# 缺陷总账（Defect Ledger）
 
 > **这份表存在的唯一理由**：防止「改了一处」被当成「这一类修完了」。
 >
@@ -2730,3 +2730,60 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
 - debug 构建的「引擎没编」退化分支只有代码路径，没拍真机。
 - wasm 8.4 MB 不进仓库：换 Go 工具链版本后第一次 release 会静默换引擎二进制——判定链是纯 Go 标准库 + 本包代码，行为差异风险低，但账记在这里。
 - 桥页 console 接进 logcat（`VerdictBridge` 标签）是调试期加的，留着：wasm 起不来时第一个线索在这。
+## L4 对抗验证：雷电擦除实验（2026-12-15，1.41.1/89）
+
+**要回答的问题**：ROADMAP L4——五条通道里三条能被 setprop/resetprop 擦掉，但**从没真的擦过**。验收：逐条擦掉属性通道，验证固件通道独立定罪；记录每条的擦除成本；擦除后两端结果仍一致（L1 的端上判据做对照面）。
+
+**台架**：雷电 9（`C:\leidian\LDPlayer14`，实例 leidian0，Android 14 / API 34，x86_64，1920x1080 横屏，wlan0 桥到办公网 172.16.1.x）。root 开关不在 AOSP 设置里也不在 manifest 配置里，在 `ldconsole.exe modify --index 0 --root 1`——这是擦除工具链的第一笔成本。机器声明面出厂自带矛盾：`ro.product.model=NX789S / nubia` 撞 `ro.build.fingerprint=Xiaomi/unicorn/...`，`/proc/cpuinfo` 是 **AMD Ryzen 9 9950X**（宿主机直通），cmdline 带 `androidboot.selinux=permissive enforcing=0`。
+
+**擦除档**（累计，`su 0 setprop <key> ""`，不重启）：
+
+| 档 | 家族 | 键数 | 键 |
+| --- | --- | --- | --- |
+| E1 | 声明身份 | 12 | ro.product.{model,name,manufacturer,brand,board,device} 及 .vendor/.odm/.system 三段 |
+| E2 | 构建家族 | 8 | ro.build.{fingerprint,id,tags,description,flavor} + system/vendor/odm 三段 fingerprint |
+| E3 | 平台与 CPU 声明 | 7 | ro.hardware、ro.board.platform、ro.boot.hardware、ro.product.cpu.{abilist,abilist64,abilist32,abi} |
+| E4 | 版本与序列号 | 5 | ro.build.version.{release,sdk,security_patch}、ro.serialno、ro.boot.serialno |
+
+合计 32 键。**擦除成本：每键一行 setprop，四档累计约 20 秒机器时间，零重启**——属性通道在雷电上比设计文档估计的更便宜，因为 LDPlayer 的 init 没锁 ro 前缀（root setprop 能写 ro 属性）。
+
+**六轮对照**（每轮：机上采集 → 端上判定面板 → 报告库 SQLite 捞 body → PC 代 POST → 服务端 `/device-profile`）：
+
+| 轮 | 状态 | 面板 | 服务端 | cap |
+| --- | --- | --- | --- | --- |
+| e0 | 基线 | D / 71 / 0.73 | D / 71 / 0.73（cd7f5923） | DECISIVE_VIRTUAL_BUILD → D |
+| e1 | 身份擦除 | D / 71 / 0.73 | D / 71 / 0.73（7d7fb0a7） | 同 |
+| e2 | +构建擦除 | D / 71 / 0.73 | D / 71 / 0.73（93398739） | 同 |
+| e3 | +平台擦除 | D / 71 / 0.73 | D / 71 / 0.73（dccfd185） | 同 |
+| e4 | +版本擦除 | D / 71 / 0.73 | D / 71 / 0.73（d849fdf4） | 同 |
+| e5 | 重启回滚档 | D / 71 / 0.73 | D / 71 / 0.73（8d925cfc） | 同 |
+
+**结论**：32 个属性键全擦空后，band/value/coverage/cap 一位没动。定罪的是擦不掉的那几条：
+
+- `−35 STRUCTURAL_VIRTUAL_EVIDENCE`：设备自相矛盾 desktop_cpu_info（AMD Ryzen 9 9950X 16-Core 写在手机里）+ generic_board_platform——读的是 `/proc/cpuinfo` 与内核侧，属性擦不碰；
+- `−15 SELINUX_PERMISSIVE`：内核态（`system.selinux=Permissive`，cmdline 写死的）；
+- `DECISIVE_VIRTUAL_BUILD → D`：虚拟构建通道独立成立；
+- `rom_verification = hit` + 认证链 `ROOT_NOT_GOOGLE`（证明 REJECTED）：keystore 软件根，属性擦不碰。
+
+声明轴在 E1 之后覆盖掉到 0.33、轴分「未出版」——声明面擦空后声明轴不再出版分数而不是出版一个假分数，这是想要的行为（没证据不出轴），记为观察项确认过一眼。
+
+**台架附带发现（都不在验收里，但都是真发现）**：
+
+1. **雷电 Android 14 内核：app uid 段 `socket()` EPERM**。`su 2000 < nc` 通、`su 10085/10107 < nc` 全报 `socket failed: EPERM`；进程 context 是 su:s0 不是 untrusted_app，所以不是 app 的 seccomp/SELinux 域；VM 重启、`adb kill-server`、重装都不复原。机上上传因此走不通——报告体就在报告库 SQLite 里（`lan-samples.db` 的 `body` 列），[l4-collect.ps1](../local-tools/l4-collect.ps1) 捞出来在 PC 上代 POST（`X-SigMark-Client: android-lan`，服务端按这个头认 app 身份，`lan_app_required` 403 是它的门）。没落到 LSM/eBPF 哪一层，记观察项。
+2. **cleartext 两代不一致**：manifest 写 `usesCleartextTraffic="false"`，API 33 真机放行整条 http LAN 链路，API 34 雷电真拦（`Cleartext HTTP traffic to 127.0.0.1 not permitted`，`HttpHandler$CleartextURLFilter`）。补 [network_security_config.xml](../app/src/main/res/xml/network_security_config.xml) base-config 放行写死意图——本 App 对外传输只有内网一个去处，隐私页那句「内网传输未加密」就是它的用户面说法。上传失败的真凶从此进 logcat（`SigMarkUpload` 标签）：分类是给人看的三句话，栈只在那里。
+3. **面板配对位**：verdictResult 加 `reportId` / `capturedAtEpochMs`，面板头一行「报告 <id> · 采集 <时间>」+「复制判定 JSON」按钮——L4 的两端对照从此不靠肉眼比截图。
+
+**台架脚本**：[device-l4-stage.ps1](../local-tools/device-l4-stage.ps1)（机上：解锁→采集→面板→dump+截图，`-NoUpload` 走雷电）、[l4-collect.ps1](../local-tools/l4-collect.ps1)（PC：捞库→代 POST→拉 profile→打印标签与 cap）。
+
+**仍未验证 / 观察项**：
+
+- 声明轴覆盖 0.33 的构成没拆到轴内（空值兜底 vs 别的原因）。
+- socket() EPERM 的内核层归因（LSM？eBPF？LDPlayer 自家补丁？）没做。
+- 擦除档只擦了属性通道；**/proc 与 sysfs 通道没擦**（bind mount 遮 `/proc/cpuinfo`、`/sys/bus/virtio` 是下一档成本更高的擦除，设计文档里记的是「记录擦除成本」，这一档留作 L4 续）。
+- 雷电横屏 1080p 的菜单折叠线把「本机判定」藏进滚动区，台架脚本加了菜单内滚动重试；真机竖屏没这问题。
+- e5 回滚档同时验证了 setprop 擦除不持久（重启复原）——对红队是成本，对实验是控制变量。
+
+**版本纪律补一笔**：88 先发布、随后只改了一句注释，重发时 `build_worker` 的门报
+`Publication must advance versionCode with the same signer`——同签名者不许原地重发。
+提到 89 / 1.41.1 重发（sha `9724acbf…`），产物与 88 同形态、仅注释差异。门是对的：
+没有它，「同 versionCode 两个 sha256」的产物会共存于历史里。

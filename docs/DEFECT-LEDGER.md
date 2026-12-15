@@ -2921,3 +2921,77 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
 
   结论：75 份里每一处差异都有归属。基线按老规矩用当前树重生成（`replay-refresh.json` ← 本轮输出）。
 - 真机 NE2213 装 1.43.1/92、发布、三项核对；1.43.1 首采带 PROBE_SKIPPED 行的报告进语料后 corpus 表多一列观察。
+
+## 收口轮（2026-12-15，第 12 轮）：§1738 状态列 + R1③ product_dir
+
+路线图最后两条未闭环项。本轮**没有 App 改动**——两条都在服务端与前端，
+所以不发新包、不动 versionCode，真机验证落在服务端 API 与重放上。
+
+### §1738：adversary_snapshots 补状态列（已修·有守卫）
+
+那一刻盲测集清单读没读到，以前只活在当次响应里：清单没读到的那一天，
+平均 S 把保留样本也算了进去——**数字换一个总体**，趋势图上却和邻居长得一模一样，
+「这一轮比上一轮好还是差」就在这一天悄悄换了题。
+
+- **schema.sql**：`ALTER TABLE adversary_snapshots ADD COLUMN IF NOT EXISTS blindset_status text NOT NULL DEFAULT ''`。
+  落状态词不落布尔：与 /adversary 看板的 `blindSetStatus` 同一套词汇（excluded / unavailable）；
+  空串是这一列存在之前写的行，读取时归一成 excluded（那些行写入时还没有状态词，行为上就是正常路径）。
+- **adversary_history.go**：快照结构体与 INSERT/SELECT 带上状态；趋势点 `blindSetStatus`（omitempty）随行走；
+  **delta 规则**：相邻两行总体不同（norm 后不等）就不给 delta、不给方向——excluded→unavailable 与
+  unavailable→excluded 两个方向都拦，legacy（空串）→excluded 不算换总体。
+- **前端**：`TrendPoint.blindSetStatus`；unavailable 的行挂「清单没读到」小徽标（title 说清后果）；
+  `trendComparison(point, previous)` 把空串拆成两种成因——「没有可比的上一轮」与「盲测集清单没读到，不可比」；
+  `trendSentence` 在方向判断**之前**先答状态（不排的话不可比会掉进「打平」或「不能算变好变差」两支，各说错一个原因）。
+- **守卫**：`TestAdversaryTrendSummaryBlindSetStatus`（换总体不互比、两个方向都拦、legacy 归一、同总体照常比）；
+  web `adversary-trend.test.mjs` 新增一条（按 `<tr` 切行断言：第一行的「没有可比的上一轮」是合法文案，
+  只有换总体那行不该说它——整张面板一把断言会误伤）。
+- **真机/API**：服务端重建后 `GET /api/admin/adversary/survivability` 触发快照重写，
+  2026-12-15 行 `blindset_status=excluded` 落库；history 端点 30 天行全部带 `blindSetStatus`（legacy 行归一成 excluded）。
+
+### R1③：型号 ↔ 代号表顺手核 overlay 的 product_dir（已修·缺口档）
+
+- **语料普查先行**（2026-12-15，75 份）：NE2213 的 14 份真机采集 `product_dir=ym`、
+  Pixel 6 的 2 份 `product_dir=oriole`、NE2213 的 7 份 `product_dir=unknown`、SM-S911B 的 1 份 `product_dir=oriole`、
+  unicorn 系 12 份无 overlay 行。**目录名与代号不同名是真实存在的**（NE2213 目录 ym、代号 ovaltine），
+  所以 `codenameFamily` 分两栏：`codenames` 与 `productDirs`，不能拿代号栏硬套目录——
+  硬套的话 14 份诚实 NE2213 会天天报缺口。NE2213 的 evidence 从 public 升 verified（14 份真机采集）。
+- **判据**（`modelProductDirMismatch`）：型号在表里、product_dir 有回答（unknown/denied/缺行都不算回答）、
+  目录名不在两栏里 → 缺口 `MODEL_PRODUCT_DIR_MISMATCH`。**只有缺口一档**：矛盾档要等第二家 OEM 的目录登记齐、
+  标定零误报之后才谈——与 R1②「确认误报为零再给它分值」是同一条纪律，目录这一栏不单独开例外。
+- **注册表位置**：接批 4 尾部而不是插在 MODEL_CODENAME_MISMATCH 后面——批 4 十二条钉着原内联顺序（⑩），
+  这条既不读 args.Undetermined 也不扣分，顺序对它没有语义；新批次接尾部是注册表自己写好的生长路径。
+  第一版插在中间，⑩ 当场红了一次，红得对。
+- **重放实测**（75 份 12-11 输入、第 12 轮代码）：value/band/coverage/deductions 零变化；
+  缺口 +2，两份都是真阳——`4706f4f3`（NE2213/lemonadep 伪装件，overlay 抄了 Pixel 6 的 oriole 目录）、
+  `7bb1da99`（Pixel 6 Pro/raven 声明 Pixel 6 的目录）。R1 预言的形状：表一扩，最便宜的洗白路径上多一笔账。
+- **守卫**：`model_product_dir_test.go` 三条（九形状表驱动、端到端缺口 0 分不压档、语料真机形状不许出声）；
+  可达性探针进 vocabulary 闭包测试；前端词表一条（跨语言双向守卫自动覆盖）。
+
+### 语料观察（不是未修）
+
+- **库内报告 112 份、未进回收站 36 份**：12-11 基线的 75 份里 73 份后来进了回收站（批量删除对话框那一轮
+  的产品决策落地后清库所致）。重放基线按当前导出约定（`trashed_at is null`）重生成成 36 份；
+  第 12 轮的 75 份对照用 DB 里仍在的 body 重跑（`replay-12-in.json`），与 `replay-11.json` 逐字段对过。
+- **`var/report-bodies.json` 是 75 份钉死回归快照，不跟 DB 的回收站状态走**：换成 36 份当前导出时
+  两条语料守卫当场红（H3 相撞 16→0、去重基准 865f1255 进了回收站），红得都对——它们钉的是
+  **body 形状**，不是 trash 状态。75 份的 body 在 DB 里原样还在（只是 trashed），重建成同一份快照
+  （`replay-12-in.json`），整个守卫家族满强度。下一次语料换代照老规矩：先核对守卫数字、再改常量；
+  但「回收站里还有没有」不在此列。36 份当前语料由重放基线（`replay-refresh.json`）与活后台覆盖。
+- **SM-S911B 的 product_dir=oriole**（e81b58de）：型号不在表里 → 沉默。它是单行伪装件（第 10 轮已记），
+  若 sm-s911b 将来进表，目录栏该登记什么要先有第二行真机采集来证伪——进观察不进判据。
+- **R1 还差的 ①②**：第二台 OEM 台架、评分决策——台架活，不阻塞闭合（与 ③ 同条记录）。
+
+### 验证
+
+- Go `go test ./cmd/sigmark -count=1` 全绿（207 个测试文件：+`model_product_dir_test.go`）。
+- Web **285 PASS / 0 FAIL**（+1 条 §1738 渲染断言）；`tsc --noEmit` 过（unknown-states.d.mts 补第二参数）。
+- 重放 75 份：0 判定变化、+2 缺口（两份真阳，见上）。基线 `replay-refresh.json` ← 36 份当前语料输出。
+- 服务端重建上线：history 端点带 `blindSetStatus`、survivability 触发后当日行落 `excluded`。
+- 无 App 改动 → 不发新包；NE2213 的 1.43.1/92（bf9218d4，product_dir=ym）在新服务端下仍零缺口（ym 已登记）。
+
+### 未验证项
+
+- **unavailable 状态的真机路径**：§1738 的「清单没读到」分支只由单测钉住（要制造一次 blind-set 查询失败）。
+  真机上列写入路径只走过 excluded。
+- **R1③ 的真机出声**：两条真阳都来自 12-11 语料重放，没有一台真机现场报过这条缺口
+  （NE2213 诚实件沉默是预期，伪装件的缺口要等下一次台架伪装）。

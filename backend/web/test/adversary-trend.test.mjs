@@ -143,6 +143,45 @@ test('趋势的「人话总结」与那一格同口径', async () => {
   assert.match(mod.trendSentence(two({direction: '', delta: null})), /不能算变好还是变差/);
 });
 
+// ---------------------------------------------------------------- §1738 盲测集状态
+
+test('盲测集清单没读到的那一天：不可比、带徽标、句子说对原因', async () => {
+  const mod = await panel();
+  if (!mod) {
+    assert.match(source, /blindSetStatus/, '渲染不可用时也要能看出状态字段没被丢掉');
+    return;
+  }
+  const healthy = point({day: '2026-12-13', direction: '', delta: null});
+  const flaky = point({day: '2026-12-14', direction: '', delta: null, blindSetStatus: 'unavailable'});
+  const back = point({day: '2026-12-15', direction: '', delta: null});
+
+  // 当天不可比：那一格的文案说「清单没读到」，不是「没有可比的上一轮」。
+  // 按行切再断言：第一行（healthy）本来就没有上一轮，整张面板里
+  // 「没有可比的上一轮」是它的合法文案，只有 12-14 那一行不该说这句。
+  const cell = mod.renderTrend([healthy, flaky]);
+  const rows = cell.split('<tr');
+  assert.match(rows[3], /盲测集清单没读到，不可比/);
+  assert.doesNotMatch(rows[3], /没有可比的上一轮/, '换总体的那一天不许说成「没有可比的上一轮」');
+  // 徽标跟着行走：unavailable 的行印出来，healthy 的行不印。
+  assert.match(rows[3], /清单没读到/);
+  assert.doesNotMatch(rows[2], /清单没读到/, '总体没换过的行不许挂徽标');
+
+  // 跨过不可比那一天的第一行：上一轮清单没读到 → 句子说上一轮的原因。
+  const sentence = mod.trendSentence([healthy, flaky, back]);
+  assert.match(sentence, /上一轮（2026-12-14）盲测集清单没读到/);
+  assert.doesNotMatch(sentence, /打平/, '换总体的第一天不许说成打平');
+
+  // 最新一行自己不可比：句子先说这一句，不落到方向判断。
+  const own = mod.trendSentence([healthy, flaky]);
+  assert.match(own, /这一轮（2026-12-14）盲测集清单没读到/);
+  assert.doesNotMatch(own, /打平/);
+
+  // 缺字段（这一列存在之前的行）：总体没换过，照旧走「没有可比的上一轮」。
+  const legacy = mod.trendSentence([point({day: '2026-12-12', direction: '', delta: null}),
+    point({day: '2026-12-13', direction: '', delta: null})]);
+  assert.match(legacy, /不能算变好还是变差/);
+});
+
 // ---------------------------------------------------------------- 导出
 
 const asset = (overrides = {}) => ({

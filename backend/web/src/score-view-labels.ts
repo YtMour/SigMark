@@ -241,6 +241,7 @@ const reasonLabels: Record<string, string> = {
   // 这一条重采可能有用，那一条重采一定没用。
   PROBE_FAILED: '探针一个都没成功，没读到文件（重采可能有用）',
   PROBE_SKIPPED: '探针没跑：这个内核版本没有这些伪文件（重采没用，查内核版本）',
+  MODEL_PRODUCT_DIR_MISMATCH: '型号与 overlay 的 product_dir 对不上（目录名不在这个型号的登记两栏里）',
 };
 
 // 同一份报告里同时出现 MODEL_CODENAME_MISMATCH（缺口）与 MODEL_CODENAME_CONFLICT（10 分扣分）

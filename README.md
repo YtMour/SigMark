@@ -140,7 +140,7 @@ flowchart LR
 <img alt="Docker" src="https://img.shields.io/badge/Docker-3--stage%20build-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Compose" src="https://img.shields.io/badge/Docker%20Compose-2%20services-2496ED?style=flat-square&logo=docker&logoColor=white">
 <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square&logo=playwright&logoColor=white">
-<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-206%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
+<img alt="Go tests" src="https://img.shields.io/badge/Go%20tests-207%20files-00ADD8?style=flat-square&logo=go&logoColor=white">
 <img alt="Kotlin tests" src="https://img.shields.io/badge/Kotlin%20unit%20tests-48%20files-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
 <img alt="Web tests" src="https://img.shields.io/badge/Web%20tests-47%20files-3178C6?style=flat-square&logo=typescript&logoColor=white">
 </p>
@@ -176,7 +176,7 @@ curl http://<LAN_BIND>:48272/readyz    # 会报 fieldSet / dictionaryVersion
 ### 3. 跑测试
 
 ```bash
-# Go：206 个测试文件（契约、限长、白名单挂载位置）
+# Go：207 个测试文件（契约、限长、白名单挂载位置）
 (cd backend && go test ./...)
 
 # 控制台单测

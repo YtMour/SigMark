@@ -78,6 +78,18 @@
 > adversary_snapshots status 列、R1③ overlay product_dir。见 [缺陷总账](DEFECT-LEDGER.md)
 > 残余扫描轮一节。
 >
+> **收口轮（2026-12-15，第 12 轮）**：路线图最后两条未闭环项，**没有 App 改动**（不发新包）。
+> **§1738**：`adversary_snapshots` 补 `blindset_status` 列（ALTER 迁移、空串 legacy 行归一成
+> excluded），趋势 delta 在总体换过的相邻两天之间不给——清单没读到的那天平均 S 含保留样本，
+> 「这一轮比上一轮好还是差」不能悄悄换题；前端 unavailable 行挂徽标、空串拆成两种成因、
+> 人话总结先答状态再答方向。**R1③**：型号↔代号表分两栏（codenames / productDirs，NE2213 目录
+> ym 与代号 ovaltine 不同名，14 份真机采集实证），`modelProductDirMismatch` 只出缺口一档
+> （矛盾档跟 R1② 一起等标定），注册表接批 4 尾部（批 4 顺序钉内联序，这条无顺序语义）。
+> 重放 75 份：0 判定变化、+2 缺口且都是真阳（NE2213 伪装件抄 oriole 目录、Pixel 6 Pro 声明
+> Pixel 6 目录）。语料观察：库内 112 份、未回收站 36 份（12-11 基线 75 份里 73 份后来进了
+> 回收站），基线按当前导出约定重生成。服务端重建上线：当日快照行落 `excluded`、history 带
+> `blindSetStatus`。见 [缺陷总账](DEFECT-LEDGER.md) 收口轮一节。
+>
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
 >
 > **仍未验证的部分（不要当成已做）**：批量路径的「其它」分支与单份上传的批量守卫只有
@@ -101,6 +113,9 @@
 > 解析层钉住，真机首条 PROBE_SKIPPED 要等一台缺伪文件的内核；bootQemu 命名缺口只在
 > 活后台核到一份新采集（bf9218d4 的 `behavior:UNAVAILABLE:system.bootQemu`），控制台
 > 缺口列表的渲染没拍屏。
+> 收口轮的两条：§1738 的「清单没读到」分支只有单测——真机要制造一次 blind-set 查询失败，
+> 写入路径只走过 excluded；R1③ 的两条真阳都来自 12-11 语料重放，没有一台真机现场报过
+> 这条缺口（NE2213 诚实件沉默是预期，伪装件的缺口要等下一次台架伪装）。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

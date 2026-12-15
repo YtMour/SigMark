@@ -292,5 +292,22 @@ func declarationProbesBatchFour() []declarationProbe {
 				}}
 			},
 		},
+
+		// R1③（2026-12-15）：同一张表顺手核 overlay 的 product_dir。只有缺口一档，
+		// 矛盾档与 R1② 一起等标定。见 model_codenames.go 的 modelProductDirMismatch。
+		//
+		// 接在批 4 尾部而不是插在中间：批 4 十二条的顺序钉着原内联顺序（⑩），
+		// 而这条既不读 args.Undetermined 也不扣分——顺序对它没有语义，插进去只会
+		// 把那份内联顺序文档改掉。新批次接在尾部是注册表自己写好的生长路径。
+		{
+			Code: scoreReasonModelProductDirMismatch,
+			Run: func(args declarationArgs) ([]scoreDeduction, []scoreUndetermined) {
+				gap := modelProductDirMismatch(args.Parameters)
+				if gap == nil {
+					return nil, nil
+				}
+				return nil, []scoreUndetermined{*gap}
+			},
+		},
 	}
 }

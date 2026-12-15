@@ -27,6 +27,15 @@ const scoreReasonProfileUnset = "PROFILE_UNSET"
 // 的那个代号才停在缺口。缺口不是免罚通知，它只是账本上「核过」那一行。
 const scoreReasonModelCodenameMismatch = "MODEL_CODENAME_MISMATCH"
 
+// scoreReasonModelProductDirMismatch 是 R1③（2026-12-15）：型号在登记表里、
+// overlay 的 product_dir 也有回答，但目录名不在这个型号登记的两栏（代号 / 目录）里。
+//
+// 只有缺口一档：目录名与代号不同名是真实存在的（NE2213 目录 ym、代号 ovaltine），
+// 矛盾档要等第二家 OEM 的目录登记齐、标定零误报之后才谈——与 R1②「确认误报为零
+// 再给它分值」是同一条纪律。product_dir=unknown / denied、行不存在、型号不在表里
+// → 一个字都不说。
+const scoreReasonModelProductDirMismatch = "MODEL_PRODUCT_DIR_MISMATCH"
+
 // scoreCodeModelCodenameConflict：型号与代号各自都在登记表里，却属于不同的型号。
 // 2026-12-08：这条从「只报缺口」升成「矛盾扣分」——因为它不依赖表覆盖够全：
 // 两侧都是我们认识的事实，凑在一份报告里只能说明其中一个是改的。

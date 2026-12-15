@@ -58,6 +58,10 @@ type adversarySnapshot struct {
 	Insufficient   int
 	AverageS       *float64
 	WeakestChannel string
+	// BlindSetStatus 是这一刻盲测集清单读没读到（§1738）：excluded=保留样本已剔除，
+	// unavailable=清单没读到、平均 S 把保留样本也算了进去，空串=这一列存在之前的行。
+	// 它不进分母也不进 S，只回答一件事：**这一行的数字和邻居比，还是同一个总体吗**。
+	BlindSetStatus string
 }
 
 // adversaryTrendPoint 是趋势块的每一行，也是 /history 的 item。
@@ -73,6 +77,9 @@ type adversaryTrendPoint struct {
 	WeakestChannel       string   `json:"weakestChannel,omitempty"`
 	Direction            string   `json:"direction"`
 	Delta                *float64 `json:"delta"`
+	// BlindSetStatus 随行走（omitempty：excluded 之前的行不印）：趋势图上一天
+	// 「清单没读到」的行，平均 S 换一个总体，没有这个字段读者无从分辨。
+	BlindSetStatus string `json:"blindSetStatus,omitempty"`
 }
 
 // roundS 把 S 归一到 3 位小数。
@@ -103,6 +110,7 @@ func adversaryTrendSummary(rows []adversarySnapshot) []adversaryTrendPoint {
 			Reports:        row.Reports,
 			Disguised:      row.Disguised,
 			WeakestChannel: strings.TrimSpace(row.WeakestChannel),
+			BlindSetStatus: blindSetStatusNorm(row.BlindSetStatus),
 		}
 		if row.AverageS != nil {
 			value := roundS(*row.AverageS)
@@ -125,6 +133,12 @@ func adversaryTrendSummary(rows []adversarySnapshot) []adversaryTrendPoint {
 			// 有一边算不出 S 就不下结论。把缺口读成「持平」，等于替这一天编了一个数字。
 			continue
 		}
+		// §1738：总体换过的两天不互比。清单没读到的那一天平均 S 含保留样本，
+		// 和邻居比 delta 等于把总体的变化读成红蓝的推进。空串归一成 excluded
+		// （这一列存在之前的行走的就是正常路径），所以 legacy→excluded 不算换总体。
+		if points[i-1].BlindSetStatus != points[i].BlindSetStatus {
+			continue
+		}
 		delta := roundS(*current - *previous)
 		points[i].Delta = &delta
 		switch {
@@ -137,6 +151,15 @@ func adversaryTrendSummary(rows []adversarySnapshot) []adversaryTrendPoint {
 		}
 	}
 	return points
+}
+
+// blindSetStatusNorm 把空串（这一列存在之前写的行）归一成 excluded：
+// 那些行写入时清单读失败的路径还没有状态词，行为上就是正常路径。
+func blindSetStatusNorm(status string) string {
+	if strings.TrimSpace(status) == "" {
+		return surviveBlindSetExcluded
+	}
+	return status
 }
 
 // adversaryHistoryDays 解析 ?days=。越界一律夹回区间，不报 400：
@@ -170,8 +193,8 @@ func (s server) recordAdversarySnapshot(ctx context.Context, fleet surviveFleet)
 	// 日期在 SQL 里算：应用进程的本地时区各不相同，两个实例会把同一天写成两天。
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO adversary_snapshots (day, reports, assets, disguised, consistent,
-		                                 insufficient, average_s, weakest_channel, captured_at)
-		VALUES ((now() AT TIME ZONE 'utc')::date, $1,$2,$3,$4,$5,$6,nullif($7,''), now())
+		                                 insufficient, average_s, weakest_channel, blindset_status, captured_at)
+		VALUES ((now() AT TIME ZONE 'utc')::date, $1,$2,$3,$4,$5,$6,nullif($7,''), nullif($8,''), now())
 		ON CONFLICT (day) DO UPDATE SET
 			reports         = excluded.reports,
 			assets          = excluded.assets,
@@ -180,9 +203,10 @@ func (s server) recordAdversarySnapshot(ctx context.Context, fleet surviveFleet)
 			insufficient    = excluded.insufficient,
 			average_s       = excluded.average_s,
 			weakest_channel = excluded.weakest_channel,
+			blindset_status = excluded.blindset_status,
 			captured_at     = excluded.captured_at`,
 		fleet.Reports, fleet.Assets, fleet.Disguised, fleet.Consistent,
-		fleet.Insufficient, average, fleet.WeakestChannel)
+		fleet.Insufficient, average, fleet.WeakestChannel, fleet.BlindSetStatus)
 	if err != nil {
 		log.Printf("adversary snapshot upsert failed: %v", err)
 	}
@@ -197,7 +221,7 @@ func (s server) loadAdversarySnapshots(ctx context.Context, days int) ([]adversa
 	// 换一次 pgx 就悄悄改掉回读语义的话，症状会是「趋势某天开始天天变」，没人查得到类型上。
 	rows, err := s.db.Query(ctx, `
 		SELECT day, reports, assets, disguised, consistent, insufficient,
-		       average_s::float8, coalesce(weakest_channel,'')
+		       average_s::float8, coalesce(weakest_channel,''), coalesce(blindset_status,'')
 		  FROM adversary_snapshots
 		 WHERE day > (now() AT TIME ZONE 'utc')::date - ($1::int)
 		 ORDER BY day`, days)
@@ -209,7 +233,8 @@ func (s server) loadAdversarySnapshots(ctx context.Context, days int) ([]adversa
 	for rows.Next() {
 		var item adversarySnapshot
 		if err := rows.Scan(&item.Day, &item.Reports, &item.Assets, &item.Disguised,
-			&item.Consistent, &item.Insufficient, &item.AverageS, &item.WeakestChannel); err != nil {
+			&item.Consistent, &item.Insufficient, &item.AverageS, &item.WeakestChannel,
+			&item.BlindSetStatus); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

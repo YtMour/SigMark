@@ -203,3 +203,52 @@ func TestAdversaryHistoryDaysClampsTheWindow(t *testing.T) {
 		}
 	}
 }
+
+// §1738：盲测集状态随快照行走，换总体的两天不互比。
+//
+// 清单没读到的那一天，平均 S 把保留样本也算了进去——数字换一个总体。没有这一列时
+// 趋势图照常画出 delta，「这一轮比上一轮好还是差」就在这一天悄悄换了题。
+func TestAdversaryTrendSummaryBlindSetStatus(t *testing.T) {
+	row := func(day, status string, s float64) adversarySnapshot {
+		return adversarySnapshot{Day: snapshotDay(t, day), AverageS: snapshotS(s), BlindSetStatus: status}
+	}
+	points := adversaryTrendSummary([]adversarySnapshot{
+		row("2026-12-13", surviveBlindSetExcluded, 0.60),
+		row("2026-12-14", surviveBlindSetUnavailable, 0.75),
+		row("2026-12-15", surviveBlindSetExcluded, 0.62),
+	})
+	if len(points) != 3 {
+		t.Fatalf("应得到 3 行，实得 %d", len(points))
+	}
+	// 状态随行走：excluded 的行印出来（前端要知道总体），unavailable 更要印。
+	if points[0].BlindSetStatus != surviveBlindSetExcluded || points[1].BlindSetStatus != surviveBlindSetUnavailable {
+		t.Fatalf("状态没随行走：%q / %q", points[0].BlindSetStatus, points[1].BlindSetStatus)
+	}
+	// excluded → unavailable：换总体，不给 delta、不给方向。
+	if points[1].Delta != nil || points[1].Direction != "" {
+		t.Fatalf("换总体的那一天拿到了 delta=%v direction=%q", points[1].Delta, points[1].Direction)
+	}
+	// unavailable → excluded：同样不互比（上一天的总体是换过的）。
+	if points[2].Delta != nil || points[2].Direction != "" {
+		t.Fatalf("跨过换总体那一天的第一行拿到了 delta=%v direction=%q", points[2].Delta, points[2].Direction)
+	}
+	// 空串（这一列存在之前的行）归一成 excluded：legacy → excluded 不算换总体。
+	legacy := adversaryTrendSummary([]adversarySnapshot{
+		row("2026-12-13", "", 0.60),
+		row("2026-12-14", surviveBlindSetExcluded, 0.62),
+	})
+	if legacy[1].Delta == nil {
+		t.Fatal("legacy（空串）→ excluded 被当成换总体：空串应归一成 excluded")
+	}
+	if legacy[0].BlindSetStatus != surviveBlindSetExcluded {
+		t.Fatalf("空串没归一：%q", legacy[0].BlindSetStatus)
+	}
+	// 同总体照常比。
+	same := adversaryTrendSummary([]adversarySnapshot{
+		row("2026-12-13", surviveBlindSetExcluded, 0.60),
+		row("2026-12-14", surviveBlindSetExcluded, 0.62),
+	})
+	if same[1].Direction != adversaryTrendUp {
+		t.Fatalf("同总体应比出 up，实得 %q", same[1].Direction)
+	}
+}

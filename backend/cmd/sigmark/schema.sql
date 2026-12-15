@@ -233,6 +233,12 @@ CREATE TABLE IF NOT EXISTS adversary_snapshots (
   weakest_channel text,
   captured_at     timestamptz
 );
+-- §1738（2026-12-15 残余轮）：那一刻盲测集清单读没读到。
+-- 清单没读到的那一天，平均 S 把保留样本也算了进去——数字换一个总体，趋势图上
+-- 却和邻居长得一模一样，「这一轮比上一轮好还是差」就在这一天悄悄换了题。
+-- 落状态而不是落布尔：状态词与 /adversary 看板的 blindSetStatus 同一套词汇
+-- （excluded / unavailable），空串是这一列存在之前写的行，归一成 excluded。
+ALTER TABLE adversary_snapshots ADD COLUMN IF NOT EXISTS blindset_status text NOT NULL DEFAULT '';
 
 -- 服务端下发的证明挑战值（一次性）。
 -- 为什么落库而不是放内存：容器重启会让内存里的挑战值静默失效，

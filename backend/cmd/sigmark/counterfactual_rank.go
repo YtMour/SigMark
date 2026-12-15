@@ -270,17 +270,19 @@ func counterfactualRankNote(rank counterfactualRank, tried, affected, duplicates
 	unaffected := tried - affected - downgraded
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "把报告里 %d 行逐行各试一次「改成读不到」（每次只改一行，不是一次全改）：%d 行有影响，%d 行没影响。",
-		tried, affected, unaffected)
-	b.WriteString("没影响的行与被丢弃的行都不进 Rows——它们改了等于没改，列出来只会把榜首往下压。")
+	// 分母在前（2026-12-15，§2297 第 1 处）：被丢弃的行先说，计数句后说——
+	// 否则读者在第一句就取数，把 downgraded 那几行读进「没影响」的分母里。
 	if downgraded > 0 {
 		// 这一句是这个文件存在的第二个理由。不写它，读者会把 downgraded 那几行读成
 		// 「没有判据在用这个字段」，然后去补一条本来就在的判据；而真相是判据在用它们、
 		// 只是这次的内核读数拿不到可信的值（H11/H12 在 counterfactual / blindspot 上
 		// 修的就是这件事，这里是同一个缺陷的第三个出口）。
-		fmt.Fprintf(&b, "另有 %d 行的值在判定之前就被丢弃了（见 downgraded：%s）：这些行不是没影响，是这次拿不到可信的值——判据在用它们，只是内核投影把答案换掉了，换成什么都不会有反应。",
+		fmt.Fprintf(&b, "先说分母：有 %d 行的值在判定之前就被丢弃了（见 downgraded：%s）——这些行不是没影响，是这次拿不到可信的值：判据在用它们，只是内核投影把答案换掉了，换成什么都不会有反应。它们单列，不算进下面的「没影响」。",
 			downgraded, counterfactualRankDowngradedSample(rank.Downgraded))
 	}
+	fmt.Fprintf(&b, "把报告里 %d 行逐行各试一次「改成读不到」（每次只改一行，不是一次全改）：%d 行有影响，%d 行没影响。",
+		tried, affected, unaffected)
+	b.WriteString("没影响的行与被丢弃的行都不进 Rows——它们改了等于没改，列出来只会把榜首往下压。")
 	if duplicates > 0 {
 		fmt.Fprintf(&b, "另有 %d 行是重复的 group.key，同一个键只试了一次。", duplicates)
 	}

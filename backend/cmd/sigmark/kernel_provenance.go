@@ -74,10 +74,16 @@ type kernelProbe struct {
 // kernelProvenance 是解析结果。Present 与 Parsed 分开：前者回答「报告有没有带这一项」，
 // 后者回答「带的东西能不能读」。旧报告是 Present=false（不问，也不算缺口），
 // 带了垃圾是 Present=true/Parsed=false（要记成 unparseable，不能当成通过）。
+//
+// Skipped 是第三种「没结论」：探针**没跑**，不是跑坏了。采集端对每个探针单独取身份，
+// 取不到就跳过它、不编占位值（占位值会让「文件不存在」和「身份对不上」同形）；
+// 跳过的那条以 `~path` 记在串尾。于是「这个内核版本没有 cpu7 的 cpu_capacity」
+// 与「探针坏了」与「身份对不上」三件事各有自己的形状——B5 要的就是第一件。
 type kernelProvenance struct {
 	Present bool
 	Parsed  bool
 	Probes  []kernelProbe
+	Skipped []string
 }
 
 // parseKernelProvenance 解析线上格式。任何一条探针写坏都让整体 Parsed=false：
@@ -95,6 +101,16 @@ func parseKernelProvenance(raw string) kernelProvenance {
 		}
 		fields := strings.Split(entry, "|")
 		if len(fields) != kernelProvenanceFieldCount {
+			// `~path` 是跳过记录，不是坏行：采集端对取不到身份的探针记一条，
+			// 串尾集中放。坏行与跳过记录必须分开认，否则一条 `~` 打头就废掉整份证据。
+			if skipped, ok := strings.CutPrefix(entry, "~"); ok {
+				skipped = strings.TrimSpace(skipped)
+				if skipped == "" {
+					return kernelProvenance{Present: true}
+				}
+				out.Skipped = append(out.Skipped, skipped)
+				continue
+			}
 			return kernelProvenance{Present: true}
 		}
 		numbers := make([]uint64, 7)

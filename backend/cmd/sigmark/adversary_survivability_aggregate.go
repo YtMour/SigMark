@@ -208,8 +208,11 @@ func surviveUnreadableReports(fleet surviveFleet, unreadable int) surviveFleet {
 		return fleet
 	}
 	fleet.UnreadableReports = unreadable
-	fleet.Note += " 另有 " + strconv.Itoa(unreadable) +
-		" 份报告的 body 读不懂、没进这张表——它们不是「没有采集」，是「我们没读懂」。"
+	// 分母在前（2026-12-15，§2297 第 3 处）：S、平均 S、最弱通道都已经写进 Note，
+	// 读不懂的报告数若是**追加**在末尾，数字先读、前提最后读——形状最像 H16。
+	// 改成打头：先说「N 份没进这张表」，再读后面的公式与计数。
+	fleet.Note = "先说分母：" + strconv.Itoa(unreadable) +
+		" 份报告的 body 读不懂、没进这张表——它们不是「没有采集」，是「我们没读懂」。" + fleet.Note
 	return fleet
 }
 

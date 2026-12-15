@@ -569,6 +569,10 @@ func undeterminedBookkeepingReasons() []string {
 		// 字段带了、但一个探针都没拿到。与 unparseable 分开：重采对这条有用。
 		scoreReasonProbeFailed,
 
+		// 探针没跑（B5）：这个内核版本没有这条伪文件。与 probe_failed 分开：
+		// 重采对这条没用，查内核版本才有用。
+		scoreReasonProbeSkipped,
+
 		// overlay 路径通道的两条「没核成」。它们与上面那些的区别在于：**问题不在设备，
 		// 也不在登记表，而在这一条证据本身不够**——只有一条路径回答，或者证据串被截断。
 		// 2026-12-08 之前这两种形状在账本上完全沉默，读者只能得出「核过了、没问题」，
@@ -732,6 +736,10 @@ func TestUndeterminedReasonVocabularyIsClosedAndDistinct(t *testing.T) {
 		{values: map[string]string{"environment.fileIntegrity": "garbage"}},
 		// IMPLAUSIBLE_RAM_VALUE：单位读懂了、数值不可能是 RAM（0.10 GiB）。
 		{values: map[string]string{"memory.totalRam": "0.10 GiB"}},
+		// PROBE_SKIPPED：一条核对通过的探针 + 串尾一条跳过记录（B5：这个内核版本
+		// 没有 cpu7 的 cpu_capacity）。跳过记录以 `~` 打头，与坏行分开认。
+		{values: map[string]string{"environment.kernelProvenance":
+			"/proc/cpuinfo|d|a|0|0|d|a|d;~/sys/devices/system/cpu/cpu7/cpu_capacity"}},
 		// OVERLAY_EVIDENCE_TRUNCATED：证据串正好撞到长度上限。
 		// 用重复段拼到 200 字符——`conflict:` 行排在最后，最先被截掉的就是它，
 		// 所以「串满了」本身就是「冲突可能已经丢了」的信号。

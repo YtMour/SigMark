@@ -89,12 +89,15 @@ internal object KernelProvenance {
      * 逐个探针取身份。返回 null 表示一个都没取到——那是「探针坏了」，不是「设备干净」。
      *
      * 单个探针失败就跳过它，不编占位值：占位值会让「文件不存在」和「身份对不上」
-     * 在读报告时变成同一个形状。被跳过的探针，对应的读数在别的采集里也会跟着缺，
-     * 所以不会留下「看起来核对过」的假象。
+     * 在读报告时变成同一个形状。跳过的那条以 `~path` 记在串尾：跳过不是沉默，
+     * 服务端据此记 PROBE_SKIPPED 缺口（B5）——「这个内核版本没有这条伪文件」与
+     * 「探针坏了」「身份对不上」三件事各有自己的形状。被跳过的探针，对应的读数在
+     * 别的采集里也会跟着缺，所以不会留下「看起来核对过」的假象。
      */
     internal fun probeAll(): String? {
         val referenceDevs = HashMap<String, Long>()
         val samples = ArrayList<Sample>(probes.size)
+        val skipped = ArrayList<String>(probes.size)
         for (probe in probes) {
             val sample = runCatching {
                 val fsDev = referenceDevs.getOrPut(probe.reference) { Os.stat(probe.reference).st_dev }
@@ -109,9 +112,12 @@ internal object KernelProvenance {
                     descriptor?.let { runCatching { Os.close(it) } }
                 }
             }.getOrNull()
-            if (sample != null) samples.add(sample)
+            if (sample != null) samples.add(sample) else skipped.add(probe.path)
         }
-        return if (samples.isEmpty()) null else format(samples)
+        if (samples.isEmpty()) return null
+        val head = format(samples)
+        return if (skipped.isEmpty()) head
+        else head + skipped.joinToString("") { ";~$it" }
     }
 
     internal enum class State { ABSENT, UNPARSEABLE, VERIFIED, PROJECTED }
@@ -161,6 +167,14 @@ internal object KernelProvenance {
         for (entry in raw.split(';')) {
             val group = entry.trim()
             if (group.isEmpty()) continue
+            // `~path` 是跳过记录（B5），不是坏行：服务端按 entry 认它，
+            // 这里只取探针部分，跳过名单由 probeAll 写进串尾、服务端去读。
+            // 空 `~` 是坏串——与 Go 侧 parseKernelProvenance 同规矩：没有路径的
+            // 跳过记录说不出跳过了什么，废掉整份证据。
+            if (group.startsWith("~")) {
+                if (group.length > 1) continue
+                return null
+            }
             val parts = group.split('|')
             if (parts.size != 8) return null
             val numbers = parts.subList(1, 8).map { cell ->

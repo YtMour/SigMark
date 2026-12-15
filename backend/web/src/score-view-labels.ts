@@ -240,6 +240,7 @@ const reasonLabels: Record<string, string> = {
   // 字段带了，但一个探针都没拿到（客户端读文件失败）。与「读不懂」分开：
   // 这一条重采可能有用，那一条重采一定没用。
   PROBE_FAILED: '探针一个都没成功，没读到文件（重采可能有用）',
+  PROBE_SKIPPED: '探针没跑：这个内核版本没有这些伪文件（重采没用，查内核版本）',
 };
 
 // 同一份报告里同时出现 MODEL_CODENAME_MISMATCH（缺口）与 MODEL_CODENAME_CONFLICT（10 分扣分）

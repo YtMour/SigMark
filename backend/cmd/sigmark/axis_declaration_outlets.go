@@ -581,13 +581,70 @@ func declarationForeignProfileOutlet(hardware profileLabel, parameters []Paramet
 		keys = append(keys, mergedKeys...)
 	}
 	keys = dedupeStrings(keys)
+	// 压档要硅身份背书（2026-12-15 语料校准）。
+	//
+	// 画像通道只有两条半：cpuCapacity 与 cmaTotal 是**原型值**——160/498/1024 与
+	// 652 MiB 这组数在 2022 年后的旗舰上到处撞车，语料里真机 SM-S911B（骁龙 S23）
+	// 的这两项恰好逐字等于 gs101 的登记画像，于是被 FOREIGN_PROFILE 钉到 D/82。
+	// 核集才是硅身份：撞车概率是 part id 级的，不是量级级的。
+	// 所以压档只在硅身份也指认时给：核集撞上另一颗登记芯片（foreign_profile:cpu.cpuParts），
+	// 或核集没有确认声明那颗（冲突 / 没读到 / 子集）。核集确认了声明那颗，
+	// 画像指认就降级成 30 分 deduction——「画像值撞车」与「硅真的是那颗」矛盾时，
+	// 信硅，扣钱不压档。
+	caps := []scoreCap{{Code: "DECISIVE_FOREIGN_PROFILE", Band: bandD, Reason: detail}}
+	if !foreignProfileCapSupported(hardware, parameters) {
+		caps = nil
+	}
 	return declarationPortion{
 		deductions: []scoreDeduction{{
 			Code: "FOREIGN_PROFILE", Label: hardware.Code, Axis: axisDeclaration,
 			Points: declarationHardwarePoints, Keys: keys, Detail: detail,
 		}},
-		caps: []scoreCap{{Code: "DECISIVE_FOREIGN_PROFILE", Band: bandD, Reason: detail}},
+		caps: caps,
 	}
+}
+
+// foreignProfileCapSupported 回答「FOREIGN_PROFILE 的压档有没有硅身份背书」。
+// 核集确认了声明那颗 SoC → 画像指认与硅矛盾 → 不压档；其余（核集撞别的芯片、
+// 核集与声明冲突、核集没读到或只是子集）保守压档。
+func foreignProfileCapSupported(hardware profileLabel, parameters []Parameter) bool {
+	for _, basis := range hardware.Basis {
+		if basis == "foreign_profile:cpu.cpuParts" {
+			return true
+		}
+	}
+	read := func(key string) string {
+		for i := range parameters {
+			if parameters[i].Group+"."+parameters[i].Key != key {
+				continue
+			}
+			if parameters[i].Status != "AVAILABLE" || parameters[i].Value == nil {
+				return ""
+			}
+			return strings.TrimSpace(*parameters[i].Value)
+		}
+		return ""
+	}
+	parts := coreParts(read("cpu.cpuParts"))
+	if len(parts) == 0 {
+		return true
+	}
+	id, profile, _ := declaredSoc(read)
+	if id == "" || len(profile.cores) == 0 {
+		return true
+	}
+	// 核集恰好是另一颗登记芯片的全套 = 硅在说那颗（SM-S911B 的核集逐字是 gs101
+	// 的那套，声明却是 sm8550）——压档保留。
+	if _, ok := foreignCores(id, parts); ok {
+		return true
+	}
+	for part := range parts {
+		if !profile.cores[part] {
+			// 核集里有声明那颗没有的 part：硅在说别的芯片，压档保留。
+			return true
+		}
+	}
+	return len(parts) != len(profile.cores)
 }
 
 // foreignProfileDetail is the one sentence a reader gets for the 30 points.

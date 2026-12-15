@@ -44,7 +44,7 @@ func TestSurviveKernelChannelsNameProjectionInsteadOfSilence(t *testing.T) {
 		"cpu.cpuParts":            surviveTensorParts,
 		"cpu.cpuCapacity":         surviveTensorCaps,
 		"memory.cmaTotal":         surviveTensorCma,
-		kernelProvenanceParameter: realProjectedProvenance,
+		kernelProvenanceParameter: adversarialProjectedProvenance,
 	}), "Pixel 6")
 
 	for _, key := range []string{"hardware.coreSet", "hardware.cpuCapacity", "hardware.cmaTotal"} {

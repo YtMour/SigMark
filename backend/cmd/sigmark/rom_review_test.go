@@ -615,13 +615,15 @@ func TestReviewUnregisteredDeclarationWithUnknownProfileStaysPlausible(t *testin
 // authenticity 判 contradictory，rom-review 旧实现却直接读原始行，三条全报 same-as-baseline、
 // 结论 plausible。判定链已经在打分那边说过「这些值不是内核给的」，rom-review 不能反着说。
 func TestReviewKernelProjectionSuppressesDependentChannels(t *testing.T) {
-	// 与线上样本同形：五条探针，fd 侧与 stat 侧的 dev/ino 全部对不上。
+	// 与线上样本同形：五条探针，fd 与 stat 一致、同属外来文件系统（身份类）。
+	// open 侧缓存类（NE2213 形状，fd 外来而 stat 侧真伪文件）不压档也不降级，
+	// 见 kernel_provenance_test 的缓存类用例。
 	projected := strings.Join([]string{
-		kernelProvenanceSample("/proc/cpuinfo", 1, 914, 768, 8, realProcDev, 4026532001, realProcDev),
-		kernelProvenanceSample("/sys/devices/system/cpu/cpu0/cpu_capacity", 1, 915, 4, 8, realSysDev, 31748, realSysDev),
-		kernelProvenanceSample("/sys/devices/system/cpu/cpu4/cpu_capacity", 1, 916, 4, 8, realSysDev, 31876, realSysDev),
-		kernelProvenanceSample("/sys/devices/system/cpu/cpu7/cpu_capacity", 1, 917, 5, 8, realSysDev, 31900, realSysDev),
-		kernelProvenanceSample("/proc/meminfo", 1, 918, 50, 8, realProcDev, 4026532005, realProcDev),
+		kernelProvenanceSample("/proc/cpuinfo", 1, 914, 768, 8, 1, 994, realProcDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu0/cpu_capacity", 1, 915, 4, 8, 1, 995, realSysDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu4/cpu_capacity", 1, 916, 4, 8, 1, 996, realSysDev),
+		kernelProvenanceSample("/sys/devices/system/cpu/cpu7/cpu_capacity", 1, 917, 5, 8, 1, 997, realSysDev),
+		kernelProvenanceSample("/proc/meminfo", 1, 918, 50, 8, 1, 998, realProcDev),
 	}, ";")
 	report := reviewReport("Pixel 6", 33, 1_700_000_200_000, withOverrides(pixelConstants(), map[string]string{
 		"environment.kernelProvenance": projected,

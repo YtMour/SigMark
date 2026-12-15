@@ -169,6 +169,42 @@ func (k kernelProvenance) projected() []kernelProbe {
 	return out
 }
 
+// fdOnlyDisagreement 回答「这条不一致是不是只在 fd 侧」：fstat(fd) 指向别的文件系统，
+// 而 stat(path) 仍看见真伪文件（StatDev==FSDev 且 StatIno 非零）——open() 被一层
+// open 侧缓存服务着，stat() 没被碰。
+//
+// ## 为什么这一类不算投影（2026-12-15 语料校准）
+//
+// NE2213（stock OxygenOS）17 份采集 13 份翻：五条探针的 fd 全落在 rootfs 上**连续**
+// 的 inode（一次采集 4c4-4c8，下一次 4d9-4dd，再下一次 8b9-8bd——每次五条连续），
+// size 与真实内容长度逐条相符（capacity 4/4/5 字节、meminfo 0x50a、cpuinfo 0x768），
+// stat 侧全是真伪文件，blocks=8。连续 inode 的小文件 + 内容长度与真机相符，是
+// 「把伪文件读出来物化成 rootfs 小文件再服务 open()」的缓存层形状；libc 投影钩子
+// 服务的是攻击者的内容，stat 侧要么一起被钩（fd 与 stat 一致、同属外来），要么
+// 内容被换掉。本文件头那段「realProjectedProvenance 是真投影载荷」的旧注释就是
+// 在这里错的：它把 dev=1 当 tmpfs，把缓存层的形状读成了钩子的形状。
+//
+// 残余洞记在总账：只钩 open 侧、把内容换成声明画像的钩子会留下同样的形状——
+// 但那种钩子的 dependents 值与声明完全自洽，身份类是最后一道能看见它的防线。
+func (p kernelProbe) fdOnlyDisagreement() bool {
+	if p.FDDev == p.StatDev && p.FDIno == p.StatIno {
+		return false
+	}
+	return p.StatDev == p.FSDev && p.StatIno != 0
+}
+
+// projectedAdversarial 从不一致集合里留下身份**不是** open 侧缓存类能解释的探针。
+// 空集 = 翻的全是缓存类（NE2213 的形状）；非空 = 至少一条探针的 fd/stat 身份是外来的。
+func (k kernelProvenance) projectedAdversarial() []kernelProbe {
+	out := []kernelProbe{}
+	for _, probe := range k.projected() {
+		if !probe.fdOnlyDisagreement() {
+			out = append(out, probe)
+		}
+	}
+	return out
+}
+
 // kernelProvenanceOf 从参数里取出这条证据。
 func kernelProvenanceOf(parameters []Parameter) kernelProvenance {
 	for _, p := range parameters {

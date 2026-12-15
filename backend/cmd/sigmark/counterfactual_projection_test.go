@@ -24,7 +24,10 @@ import (
 // 探针只要一看到 cpu.cpuParts 属于被丢弃的那一类，就必须改口。
 func projectedProbeDoc() Report {
 	values := honestPixel6Evidence()
-	values[kernelProvenanceParameter] = realProjectedProvenance
+	// 身份类投影（fd 与 stat 一致、同属外来）：打分入口会压档，这份文档的基线分数
+	// 才带着 DECISIVE_KERNEL_PROJECTION——伴随改动的残差断言依赖这个基线。
+	// open 侧缓存类（NE2213 形状）不压档，见 kernel_provenance_test 的缓存类用例。
+	values[kernelProvenanceParameter] = adversarialProjectedProvenance
 	return Report{
 		SchemaVersion:   4,
 		FieldSetVersion: 34,

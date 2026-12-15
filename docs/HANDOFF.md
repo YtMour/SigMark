@@ -1,10 +1,11 @@
-# SigMark 智能体交接 · 1.42.0 / 字段集 34
+# SigMark 智能体交接 · 1.43.0 / 字段集 34
 
 更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
 > **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
-> `/readyz` 报 `fieldSet=34`），App **1.42.0（90）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
+> `/readyz` 报 `fieldSet=34`），App **1.43.0（91）** 已发布到构建中心（debug keystore 的
+> release 产物），源码侧 `LanFieldSetVersion=34`。
 > 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
 > 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
 > 33（`environment.selinuxVendorEvidence`）、34（`environment.fileIntegrity`）。
@@ -49,6 +50,18 @@
 > （samsung 策略 = exynos 假设在骁龙版翻车），cap 改不改拿语料下一轮定。台架发现升级：
 > **socket() EPERM 跨设备**——Pixel 6 的 App 上传同样 EPERM（shell nc 同机通），雷电 uid 扫描
 > 钉死边界 uid ≥ 10000 全灭、0/1000/2000 全通。见 [缺陷总账](DEFECT-LEDGER.md) L3 一节。
+>
+> **L3 校准 pass（2026-12-15，1.43.0/91）**：三条 cap 规则拿语料改——samsung 族只确认不指控
+> （T1 五文件 ground-truth 扫描：Pixel 6 与 NE2213 逐 token 相同，AOSP 模板残留没有分辨力）；
+> FOREIGN_PROFILE 压档要硅身份背书（核集确认声明那颗时画像撞车只扣 30 分不压档；核集撞上
+> 别的登记芯片或核集不确认则保留）；内核身份不一致分两类——open 侧缓存类（fd 落 rootfs 连续
+> inode、stat 侧真伪文件、内容长度与真机相符 = NE2213 的 13/17 份采集）记 probe_failed 缺口
+> 不压档，身份类（fd/stat 至少一侧外来）才是投影。语料重放 **A=2 / B=14 / D=16**（基线
+> A=2 / B=1 / D=29）；三行身份类 NE2213 重读为真阳（Mali-G78 + exynos 解码器 + android13 内核
+> 声明着 SM8450，gpu_family 定罪改由 PROFILE_UNMATCHED 承担）；SM-S911B 核集逐字是 gs101 那套，
+> 压档保留是对的。真机：NE2213 装 91、整体获取 291 项、上传 39、新报告 12d3b5e8 → B/78 无 cap；
+> 发布三项核对 sha256 `20f1d536…`。台架记录：serial <SERIAL-NE2213> 这台是 NE2213（此前笔记的
+> 「Pixel 6」标签在这台 serial 上记错或中途换过机）。见 [缺陷总账](DEFECT-LEDGER.md) L3 校准一节。
 >
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
 >

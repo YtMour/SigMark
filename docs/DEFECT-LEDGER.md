@@ -1,4 +1,4 @@
-﻿# 缺陷总账（Defect Ledger）
+# 缺陷总账（Defect Ledger）
 
 > **这份表存在的唯一理由**：防止「改了一处」被当成「这一类修完了」。
 >
@@ -2832,3 +2832,38 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
 - DECISIVE_FOREIGN_PROFILE 的 samsung 假阳：cap 改不改、怎么改，拿语料下一轮定。
 - 单家族擦除档只证明「单家族擦空不改档」；**/proc 与 sysfs 通道**（bind mount 遮 cpuinfo/virtio）仍是没擦的那一档。
 - 语料 32 行里真机独立设备只有五种（NE2213 / NX789S / Pixel 6 / SM-S911B / 雷电），「独立真机样本」的台数口径要扩到 ≥5 台才谈得上校准阈值，现在谈的是基线。
+
+## L3 校准 pass：三条 cap 规则拿语料改（2026-12-15，1.43.0/91）
+
+**要回答的问题**：上一节留的「DECISIVE_FOREIGN_PROFILE 的 samsung 假阳拿语料下一轮定」。定之前先把 32 行语料的 cap 直方图打出来：KERNEL_PROJECTION=13（全 NE2213）、FOREIGN_POLICY=3（NE2213）、FOREIGN_PROFILE=1（SM-S911B）、VIRTUAL_BUILD=12（雷电台架）。四条 cap 里三条压在真机行上，逐条拿证据改。
+
+**规则一 · samsung 族只确认、不指控**（[selinux_vendor.go](../backend/cmd/sigmark/selinux_vendor.go) `foreignFamilies`）。T1 五文件 ground-truth 扫描（shell 直读，无 root）：Pixel 6 与 NE2213 逐 token 相同——exynos=12、slsi=22、gs101=12，qti/adreno 都是 0；逐文件看来源是 AOSP 模板带进 `vendor_hwservice_contexts` 的 `rild_exynos` / `libion_exynos` / `vendor.samsung_slsi.*` 条目（Pixel 上单个文件就贡献 exynos=6、slsi=11）。samsung 族作指控方没有分辨力：它指控的是「装了 AOSP 模板」，不是「三星流片的硅」。确认方向不动（声明 gs101/zuma/gs201 的设备照旧确认本家族）。守卫：`TestSamsungTokensConfirmButNeverAccuse` + `TestSelinuxRealDeviceTakesForeignBranch`（外来家族改由联发科词指认）+ `TestScoreForeignPolicyIsDecisive` 的反向断言（samsung 词单独在场不压档）。
+
+**规则二 · FOREIGN_PROFILE 压档要硅身份背书**（[axis_declaration_outlets.go](../backend/cmd/sigmark/axis_declaration_outlets.go) `foreignProfileCapSupported`）。画像通道两条原型值（cpuCapacity 160/498/1024、cmaTotal 652 MiB）在 2022 年后的旗舰上到处撞车；核集才是硅身份。压档保留的三种情形：核集撞上另一颗登记芯片（`foreign_profile:cpu.cpuParts`，或 `foreignCores` 在已知声明下命中）、核集里有声明那颗没有的 part、核集没读到/只是子集。核集**确认**声明那颗时画像指认降级成 30 分 deduction——「画像值撞车」与「硅真的是那颗」矛盾时信硅。守卫：`TestForeignProfileCapNeedsSiliconEndorsement` 三例（确认+撞车=只扣分；SM-S911B 形状=核集逐字是 gs101 那套=压档保留；Pixel 硅伪装 sm8450=压档保留）。
+
+**规则三 · 内核身份不一致分两类，缓存类不压档**（[kernel_provenance.go](../backend/cmd/sigmark/kernel_provenance.go) `fdOnlyDisagreement` / `projectedAdversarial`）。语料重读推翻了旧注释：`realProjectedProvenance` 那条「真投影载荷」逐字是 NE2213 的 **open 侧缓存**形状——13/17 份采集每次五条探针的 fd 全落在 rootfs 上**连续** inode（4c4-4c8 → 4d9-4dd → 8b9-8bd，每次五条连续），size 逐条等于真实内容长度（capacity 4/4/5 字节、meminfo 0x50a、cpuinfo 0x768），stat 侧全是真伪文件，blocks=8。dev=1 不是 tmpfs 是 rootfs；内容没被换过，是缓存层物化了伪文件读。身份类（fd 或 stat 至少一侧外来）才是钩子/投影的形状：冲突 + 压档。缓存类记 `probe_failed:` 缺口（重采可能有用，17 份里 4 份干净就是重采证据）。看台同规则：`surviveChannelKernelProvenance` 缓存类记 agree、明细说出这一类。守卫：`TestKernelProjectionCacheClassIsNotProjection`（1/5 条缓存类不压档、2 条身份类压档、缺口现形）+ 通道/打分/反事实/rom-review/看板五处夹具改身份类形状 + `adversarialProjectedProvenance` 对照常量。残余洞记观察项：只钩 open 侧、把内容换成声明画像的钩子会留下缓存类同样的形状。
+
+**语料重放（服务端重建后全量重判）**：
+
+| 行 | 校准前 | 校准后 | 依据 |
+| --- | --- | --- | --- |
+| NE2213 缓存类 10 行 | D / 78 / KERNEL_PROJECTION | **B / 78 / 无 cap** | 规则三 |
+| NE2213 干净 4 行 | B / 72、78 | 不变 | — |
+| NE2213 身份类 3 行（dc9df3e3 / 373acef9 / aa3562dd） | D / 78 / KERNEL_PROJECTION(+FOREIGN_POLICY) | **D / 78 / PROFILE_UNMATCHED** | 真阳：见下 |
+| SM-S911B | D / 82 / FOREIGN_PROFILE | 不变 | 规则二保留支 |
+| 雷电台架 12 行 | D / 71 / VIRTUAL_BUILD | 不变 | — |
+
+全量档位 **A=2 / B=14 / D=16**（基线 A=2 / B=1 / D=29）。
+
+**三行身份类的重读（真阳，不是假阳）**：dc9df3e3 / 373acef9 / aa3562dd 与 B 行逐字段 diff 出来的是另一台机器——app.version 1.27.1(62) vs 1.25.0(55)、`glesRenderer` **Mali-G78** + vendor ARM vs Adreno (TM) 730、`avcDecoder` **c2.exynos.h264.decoder** vs c2.qti、`cpu.kernel` android13-4-ga2085c97912a vs android12-9-…ab12012031、带 selinuxVendorEvidence（exynos=9/slsi=11/gs101=4，files=3/bytes=16959，与 `realSamsungPolicy` 夹具同形）。**声明 NE2213/SM8450、硅读 Exynos/Mali**：gpu_family 冲突 → DECISIVE_PROFILE_UNMATCHED，规则一放走 samsung 指控后定罪改由身份通道承担，抓的是同一台机器。上一节「SM-S911B 是 samsung 真机、samsung 策略在骁龙版翻车」的读法也在这里收口：SM-S911B 的核集逐字是 gs101 登记的那套（0xd05/0xd0b/0xd44），而登记表 sm8550 是 2026-11-28 校正过的四 part 集（真 8 Gen 2 还报 A710）——**核集不站在「真 S23」那边**，规则二的保留支给它压档是对的。
+
+**台架记录（设备身份更正）**：今天 adb 序列号 <SERIAL-NE2213> 这台，App 主屏与上传体都是 **NE2213**（system.model=NE2213）——此前笔记里「Pixel 6」的标签在这台 serial 上记错或中途换过机。1.43.0/91 的安装、整体获取（291 项）、上传（39 已上传）、新报告 12d3b5e8 → **B / 78 / 无 cap** 都发生在 NE2213 上。上传队列对话框里的「连不上服务器」是**陈旧结果**（重启窗口期的两次失败留在行上），「全部上传」重试 2/2 成功——不是网络问题，读对话框时别把旧失败文案当现况。
+
+**真机验证（1.43.0/91）**：`verdictWasm` + `assembleDebug` + `testDebugUnitTest` 绿；BuildConfig `LAN_ORIGIN = http://127.0.0.1:48272` 核过；install -r 成功（debug 同签名）；dumpsys versionCode=91 / versionName=1.43.0；新采集上传 201；device-profile 重判 B/78 无 cap。发布三项核对：version 1.43.0 / versionCode 91 / sha256 `20f1d5362d1921493f6ba26fce75033c87cf89ac389a5009b2988011c26094df`（与本地 APK 同 hash），signer `e424900e…` 不变。
+
+**仍未验证 / 观察项（本节新增）**：
+
+- 只钩 open 侧、内容换成声明画像的钩子与缓存类同形状——残余洞，靠 dependents 通道与身份类兜最后一道。
+- NE2213 缓存层的内核归因（哪一层把伪文件读物化成 rootfs 小文件：OPlus 特性 / 内核模块 / 其它）——语料形状已钉死（连续 inode + 内容长度相符 + stat 侧真），归因差一层。
+- SM-S911B 单行样本：核集站 gs101、 chassis 站 samsung，真机还是伪装样本没有第二份可对照。
+- 台架 ≥5 台独立真机的口径没动（上一节观察项延续）。

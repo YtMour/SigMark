@@ -186,8 +186,10 @@ func sortedBasisKeys(set map[string]bool) []string {
 // 同名条目进不了那里。
 func TestKernelProjectionBasisIsDualUseByDesign(t *testing.T) {
 	// 构造只有内核通道的两份「参数表」，一份被投影、一份诚实。
+	// 投影那份是身份类（fd 与 stat 一致、同属外来）：open 侧缓存类走 probe_failed，
+	// 见 kernel_provenance_test 的缓存类用例。
 	projected := map[string]string{
-		kernelProvenanceParameter: "/proc/cpuinfo|1|1138|768|8|13|f00000a1|13",
+		kernelProvenanceParameter: "/proc/cpuinfo|1|1138|768|8|1|1138|13;/proc/meminfo|1|1139|2048|4|1|1139|13",
 	}
 	honest := map[string]string{
 		kernelProvenanceParameter: "/proc/cpuinfo|13|1138|0|0|13|1138|13",

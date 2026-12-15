@@ -46,7 +46,7 @@
 | 报告库诚实汇报三项（审计行 / 隐藏计数 / 归档健康位） | **已完成**，见下方专节与 [事故记录](report-library-trash-incident.md#整改2026-11-27-当晚) |
 | L1 证据前移 | **已交付**（2026-12-15，1.40.0/87）：判定链编成 js/wasm 进 App（`verdict_wasm.go` + `bridge.html` + 更多工具「本机判定」面板），端上离线出档位；真机对照同一份报告 `dc9df3e3…`，面板与服务端 `/device-profile` 同 band 同分值（D / 78 / 0.94 / 10 标签）；wasm 由 `verdictWasm` 任务在 release 构建时重编，debug 不编、面板退化成一句话 |
 | L2 隐私说明页 / App 自检 | **已交付**（2026-12-15，1.39.0/86）：隐私说明页 + 采集自检页（更多工具菜单）；release 用 debug keystore 签、build_worker 的门改成包名/单签名者三查；构建中心当前产物即 release 包（验收「release 包能上传」） |
-| L3 样本扩充 | **已交付基线**（2026-12-15，1.42.0/90）：[corpus_report.py](../backend/scripts/corpus_report.py) 把服务端全部报告过一遍判定链成语料表（32 行、五通道命中态 + 三轴 + cap + 设备列），面板「导出报告体」做端上出口；D 占 29/32，第一个真机假阳候选（SM-S911B 撞 DECISIVE_FOREIGN_PROFILE）进语料；阈值改动从此拿语料说话。见 [缺陷总账](DEFECT-LEDGER.md) L3 一节 |
+| L3 样本扩充 | **已交付基线 + 校准 pass**（2026-12-15，1.42.0/90 → 1.43.0/91）：[corpus_report.py](../backend/scripts/corpus_report.py) 把服务端全部报告过一遍判定链成语料表（32 行、五通道命中态 + 三轴 + cap + 设备列），面板「导出报告体」做端上出口；校准 pass 拿语料改三条 cap 规则（samsung 只确认不指控 / FOREIGN_PROFILE 压档要硅身份背书 / 内核身份缓存类不压档），语料重放 A=2 / B=14 / D=16，阈值改动从此拿语料说话。见 [缺陷总账](DEFECT-LEDGER.md) L3 两节 |
 | L4 擦除实验 | **已交付**（2026-12-15，雷电 9 台架，1.41.1/89）：32 个属性键分四档累计擦除（`su 0 setprop`，不重启），六轮采集面板与服务端 `/device-profile` 全程 **D / 71 / 0.73** 同档同分；定罪的是擦不掉的固件/内核通道（桌面 CPU 信息、SELinux 宽容、virtio、认证链）；重启回滚档复原同结果；擦除成本表见 [缺陷总账](DEFECT-LEDGER.md) L4 一节 |
 
 ### 报告库诚实汇报三项（2026-11-27 完成）

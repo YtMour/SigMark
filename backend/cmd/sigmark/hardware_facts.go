@@ -391,10 +391,23 @@ func hardwareFactsCheckKernelProjection(lookup func(string) profileEvidence) []c
 			return []channel{{unset: true, basis: "probe_failed:" + kernelProvenanceParameter}}
 		}
 		return []channel{{unset: true, basis: unparseableBasisPrefix + kernelProvenanceParameter}}
-	case len(provenance.projected()) > 0:
-		return []channel{{conflict: true, basis: "kernel_projection"}}
-	default:
+	}
+	// 2026-12-15 语料校准：不一致分两类，只有「身份类」才算投影。
+	//
+	// open 侧缓存类（fdOnlyDisagreement）：fd 落在 rootfs 的缓存小文件上，stat 侧
+	// 仍是真伪文件，缓存内容长度与真机相符——NE2213 十三份采集的形状（每次五条
+	// 连续 inode、size 逐条等于真实内容长度）。这一类读数内容没被换过，是缓存层
+	// 物化了伪文件读；记 probe_failed 缺口：重采可能有用，NE2213 那 4 份干净采集
+	// 就是重采的证据。
+	// 身份类（fd 或 stat 至少一侧是外来文件系统）才是钩子/投影的形状：冲突 + 压档。
+	projected := provenance.projected()
+	switch {
+	case len(projected) == 0:
 		return []channel{{confirmed: true, basis: "kernel_projection"}}
+	case len(provenance.projectedAdversarial()) == 0:
+		return []channel{{unset: true, basis: "probe_failed:" + kernelProvenanceParameter}}
+	default:
+		return []channel{{conflict: true, basis: "kernel_projection"}}
 	}
 }
 

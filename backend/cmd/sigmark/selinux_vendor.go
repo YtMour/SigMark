@@ -190,10 +190,23 @@ func (r selinuxVendorReading) confirmedFamily(family string) []string {
 
 // foreignFamilies 回答「哪些**别的**家族在这里出现得足够多，可以指控」。
 // 阈值 5：它是压档依据，单个 token 的巧合不能定罪。
+//
+// ## samsung 只确认、不指控（2026-12-15 语料校准）
+//
+// 基线语料 32 份里 samsung 族的 token 在**每一台**设备上都在场：Pixel 6（google/oriole）
+// 与 OnePlus NE2213 的 T1 五文件扫描结果逐 token 相同——exynos=12、slsi=22、gs101=12，
+// 且两台的 qti/adreno 都是 0。来源是 AOSP 模板带进 vendor_hwservice_contexts 的
+// rild_exynos / libion_exynos / vendor.samsung_slsi.* 条目（Pixel 上逐文件核过：
+// hwservice 一个文件就贡献 exynos=6、slsi=11），不是任何一家的平台特征。
+//
+// 于是 samsung 族作为指控方没有分辨力：它指控的不是「镜像来自三星流片的硅」，
+// 而是「这台机器不是三星流片之外还装了 AOSP 模板」。非 samsung 声明的设备全体报红——
+// 语料里 NE2213 的三份 DECISIVE_FOREIGN_POLICY 就是这么来的。
+// 确认方向不动：声明 samsung 家族（gs101/zuma/gs201）的设备照旧在策略里确认本家族。
 func (r selinuxVendorReading) foreignFamilies(declared string) map[string][]string {
 	out := map[string][]string{}
 	for family := range selinuxVendorFamilies {
-		if family == declared {
+		if family == declared || family == "samsung" {
 			continue
 		}
 		if tokens := r.familyTokens(family, selinuxVendorAttributionFloor); len(tokens) > 0 {

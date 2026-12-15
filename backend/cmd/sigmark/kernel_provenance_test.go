@@ -119,16 +119,18 @@ func TestKernelProvenanceSysfsSizeIsNotProcSize(t *testing.T) {
 	}
 }
 
-// 真机抓到的一条**被投影**的载荷（OnePlus NE2213，2026-12-03，装了 libc 投影的 ROM）。
+// 真机抓到的一条不一致载荷（OnePlus NE2213，2026-12-03 起 13/17 份采集同形状）。
 //
-// 这是这条通道第一次抓到真的东西，所以把它钉成固定样本。它的形状本身就是一个结论：
+// 当年它被读成「装了 libc 投影的 ROM」钉成固定样本：
 //
 //	procfs 探针   fd(dev=1, size=0x768, blocks=8)  vs  stat(path)(dev=0xd, size=0)
 //	sysfs 探针    fd(dev=1, ino=0x8ba)             vs  stat(path)(dev=0xe, ino=0x7c85)
 //
-// 内容可以编得和真机一模一样（那份报告里 cpuParts 报 0xd46、cpuCapacity 报 256/640/1024，
-// 与它声明的 SoC 完全自洽），但 fd 落在 tmpfs 上、size 是内容长度、blocks 非零、
-// 而 stat(path) 仍然返回 procfs 的真实 inode。四组数字没有一组编圆。
+// 2026-12-15 语料校准重读：dev=1 不是 tmpfs 而是 rootfs；13 份采集每次五条探针的
+// fd 落在**连续** inode（4c4-4c8 → 4d9-4dd → 8b9-8bd），size 逐条等于真实内容长度
+// （capacity 4/4/5 字节、meminfo 0x50a），stat 侧全是真伪文件——这是把伪文件读物化成
+// rootfs 小文件的 **open 侧缓存层**，不是钩子：内容没被换过，只是 open 被缓存服务着。
+// 分类见 kernelProbe.fdOnlyDisagreement；身份类对照样本见 adversarialProjectedProvenance。
 //
 // 它同时也是协议层的回归样本：这条值必须能过 kernelProvenanceWire，
 // 否则整份报告会在上传时被 400 拒掉，而现场看起来只是「采集失败」。
@@ -137,6 +139,15 @@ const realProjectedProvenance = `/proc/cpuinfo|1|8b9|768|8|13|f00000a1|13;` +
 	`/sys/devices/system/cpu/cpu4/cpu_capacity|1|8bb|4|8|14|7c89|14;` +
 	`/sys/devices/system/cpu/cpu7/cpu_capacity|1|8bc|5|8|14|7c8c|14;` +
 	`/proc/meminfo|1|8bd|50a|8|13|f00000a5|13`
+
+// 身份类投影（2026-12-15 语料校准后的对照形状）：fd 与 stat 一致、同属外来文件系统。
+// realProjectedProvenance 逐字是 NE2213 的 open 侧缓存类形状（stat 侧真伪文件），
+// 两者以前长得一样，是这条分类把「缓存层物化读」与「钩子服务假内容」分开的。
+const adversarialProjectedProvenance = `/proc/cpuinfo|1|8b9|768|8|1|8e9|13;` +
+	`/sys/devices/system/cpu/cpu0/cpu_capacity|1|8ba|4|8|1|8ea|14;` +
+	`/sys/devices/system/cpu/cpu4/cpu_capacity|1|8bb|4|8|1|8eb|14;` +
+	`/sys/devices/system/cpu/cpu7/cpu_capacity|1|8bc|5|8|1|8ec|14;` +
+	`/proc/meminfo|1|8bd|50a|8|1|8ed|13`
 
 func TestKernelProvenanceRealProjectedPayloadIsValidOnTheWire(t *testing.T) {
 	value := realProjectedProvenance
@@ -279,12 +290,25 @@ func TestHardwareFactsKernelProjectionChannel(t *testing.T) {
 	}
 
 	// 投影：整体必须落到 hit，而且 basis 要能指名是它。
+	// 2026-12-15 语料校准后不一致分两类：身份类（fd/stat 至少一侧外来）才算投影；
+	// open 侧缓存类（NE2213 形状）走 probe_failed，见下面 flake 用例。
 	projected := factsFrom(base(strings.Join([]string{
-		kernelProvenanceSample("/proc/cpuinfo", realProcDev, 111, 2048, 4, realProcDev, 4026532001, realProcDev),
-		honestCapacity("0"), honestCapacity("4"), honestMeminfo(),
+		kernelProvenanceSample("/proc/cpuinfo", 1, 111, 2048, 4, 1, 111, 13),
+		honestCapacity("0"), honestCapacity("4"),
+		kernelProvenanceSample("/proc/meminfo", 1, 222, 4096, 8, 1, 222, 13),
 	}, ";")))
 	if projected.State != "hit" || !containsString(projected.Basis, "kernel_projection") {
 		t.Fatalf("投影样本 = %+v", projected)
+	}
+
+	// 缓存类（NE2213 真实形状：fd 落 rootfs 连续 inode、stat 侧真伪文件）：
+	// 不判 hit，落 probe_failed 缺口（重采可能有用）。
+	flake := factsFrom(base(strings.Join([]string{
+		kernelProvenanceSample("/proc/cpuinfo", 1, 0x4c4, 768, 8, 13, 0xf00000a1, 13),
+		honestCapacity("0"), honestCapacity("4"), honestMeminfo(),
+	}, ";")))
+	if flake.State != "not_observed" || !containsString(flake.Basis, "probe_failed:"+kernelProvenanceParameter) {
+		t.Fatalf("缓存类样本 = %+v", flake)
 	}
 
 	// 没带：与加这条通道之前逐字一致——旧报告不该因为新增一条检测而变。
@@ -327,8 +351,9 @@ func TestScoreKernelProjectionIsDecisive(t *testing.T) {
 	// 红方把内容编得和登记画像一模一样，所以内容比对全绿，只有身份露出。
 	values, statuses := honestPixel6()
 	values[kernelProvenanceParameter] = strings.Join([]string{
-		kernelProvenanceSample("/proc/cpuinfo", realProcDev, 111, 2048, 4, realProcDev, 4026532001, realProcDev),
-		honestCapacity("0"), honestCapacity("4"), honestMeminfo(),
+		kernelProvenanceSample("/proc/cpuinfo", 1, 111, 2048, 4, 1, 111, 13),
+		honestCapacity("0"), honestCapacity("4"),
+		kernelProvenanceSample("/proc/meminfo", 1, 222, 4096, 8, 1, 222, 13),
 	}, ";")
 	// 不要再往 statuses 里塞同一个键：scoreFixture 会因此多造一条没有 value 的同名参数，
 	// 覆盖掉真正那条，于是「解析失败」会伪装成「根本没带」——测试就测不到想测的东西。
@@ -390,13 +415,13 @@ func TestSurvivabilityKernelProvenanceChannel(t *testing.T) {
 		t.Fatalf("诚实采集的核集仍应 agree：%+v", honestReport.Channels)
 	}
 
-	// 2) 被投影：核集读数根本不成立，不许记 agree；身份通道是冲突。
+	// 2) 被投影（身份类）：核集读数根本不成立，不许记 agree；身份通道是冲突。
 	projected := surviveFixture(map[string]string{
 		"system.socModel":         "gs101",
 		"cpu.cpuParts":            surviveTensorParts,
 		"memory.cmaTotal":         "652 MiB",
 		"cpu.cpuCapacity":         "160/498/1024",
-		kernelProvenanceParameter: realProjectedProvenance,
+		kernelProvenanceParameter: adversarialProjectedProvenance,
 	})
 	projectedReport := surviveOf(projected, "Pixel 6")
 	coreSet, ok := channelOf(projectedReport, "hardware.coreSet")
@@ -412,6 +437,19 @@ func TestSurvivabilityKernelProvenanceChannel(t *testing.T) {
 	if projectedReport.Conflicts == 0 || projectedReport.Status != surviveVerdictDisguised {
 		t.Fatalf("投影必须让这台机器判 disguised：status=%s conflicts=%d",
 			projectedReport.Status, projectedReport.Conflicts)
+	}
+
+	// 2b) open 侧缓存类（NE2213 真实形状）：fd 是缓存小文件、stat 侧真伪文件，
+	// 读数没被换过——看板记 agree，不许记冲突（2026-12-15 语料校准）。
+	cache := surviveOf(surviveFixture(map[string]string{
+		"system.socModel":         "gs101",
+		"cpu.cpuParts":            surviveTensorParts,
+		"memory.cmaTotal":         "652 MiB",
+		"cpu.cpuCapacity":         "160/498/1024",
+		kernelProvenanceParameter: realProjectedProvenance,
+	}), "Pixel 6")
+	if channel, ok := channelOf(cache, "kernel.provenance"); !ok || channel.State != surviveAgree {
+		t.Fatalf("缓存类不该判冲突：%+v", cache.Channels)
 	}
 
 	// 3) 旧报告：没有这一项，记 missing（不是 agree，也不是 conflict），其它通道照旧参与。

@@ -423,6 +423,14 @@ func surviveChannelKernelProvenance(decl surviveDecl) surviveChannel {
 		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveUnread,
 			"带了这一项但解析不了（形状不合法或没有可用探针）"}
 	case len(provenance.projected()) > 0:
+		// open 侧缓存类不算投影（2026-12-15 语料校准）：fd 是 rootfs 缓存小文件、
+		// stat 侧真伪文件、缓存内容长度与真机相符——读数没被换过，只是 open 被
+		// 缓存层服务着。看板记 agree，明细说出这一类。
+		if len(provenance.projectedAdversarial()) == 0 {
+			return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveAgree,
+				"fd 侧是 open 层缓存小文件（stat 侧仍是真伪文件），读数内容未被替换；" +
+					"身份缺口见报告的 probe_failed 项"}
+		}
 		bad := provenance.projected()
 		return surviveChannel{"kernel.provenance", "内核伪文件身份", layerKernel, surviveConflict,
 			"内核伪文件的身份与它声称的不一致：" + bad[0].Path + "（" + bad[0].Basis() + "），" +

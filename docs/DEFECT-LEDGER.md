@@ -2690,3 +2690,43 @@ L2→L1→L4→L3）的第一轮。L2 的验收三件：release 包能上传、�
 **仍未验证**：隐私页的「纯离线构建」分支（没传 LAN_URL 的 release 构建没在真机开过这页）；
 release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构建中心当前已是 release，
 下次检查更新即覆盖安装 release——没在真机点过）。
+## L1 证据前移：判定链 wasm 进 App（2026-12-15，1.40.0/87）
+
+**要回答的问题**：ROADMAP L1——判据全在服务端，App 离线时无法回答「这台机器干净吗」。验收是「App 内离线跑同一套判据，结果与 `/device-profile` 逐字段一致（同一份报告，两边 band 相同）」。
+
+**两条路线与取舍**：
+
+- **手抄 Kotlin**：判定链约六千行 Go（signals / hardware facts / 三条轴 / authenticity / 证据档位 / 登记表）。抄过来当天就一致；可 `scoreVersion` 已经走过十代——**每一代都是两侧同改**，抄的那份从抄完那天开始漂移，parity 测试只能钉住夹具覆盖到的那几条路。
+- **js/wasm**：两端跑同一段代码，「逐字段一致」是构造保证而不是测试保证；判定链改版时端上重新编一次就行。代价：wasm 8 415 058 B（`-s -w` 后）进资产、release apk 8 300 105 → 10 703 032 B、一个 WebView 桥。
+
+选 wasm。理由就是验收口径里那四个字：**逐字段一致**。它从验收里来，不是从偏好里来。
+
+**落地件**：
+
+- `backend/cmd/sigmark/verdict_wasm.go`（`//go:build js`）：桥入口。收报告体 JSON → `deviceProfileOf` → 回 labels + score。历史段不进——`historyHits` / `identityHistory` 来自资产时间轴，端上没有那个库，对齐面是目标段。
+- `backend/cmd/sigmark/main.go` / `server_main.go`：起 server 的 `main()` 搬进 `server_main.go` 挂 `!js` 标签。一个包只能有一个 main，构建标签是唯一不碰任何函数体的分法；`server` 类型、路由、判定链两边都编得过，都不带标签。Go 204 测试全绿。
+- `app/src/main/assets/verdict/bridge.html` + `wasm_exec.js`（Go 工具链固定文件，进仓库）；`verdict.wasm` 是构建产物（`.gitignore`），`verdictWasm` 任务在 `preReleaseBuild` 重编，debug 不编。
+- `VerdictPanel.kt`：解析层（`parseVerdict` / `unquoteJsString`，纯函数）+ 面板层。WebView 住在对话框里 1dp 高——它是计算器不是布局；`WebViewAssetLoader` 挂 `/` 前缀给真 origin。
+- 更多工具菜单第三项「本机判定」。
+
+**桥上调通过的四个坑**（都记在代码注释里，这里记现场）：
+
+1. `WebViewAssetLoader` 前缀挂 `/verdict/` 会把目录名一起剥掉，AssetsPathHandler 去 assets 根上找 `bridge.html` → `FileNotFoundException`。前缀只能是 `/`。
+2. `LanReport.json()` 是**上传体 ByteArray**。面板直接 `.toString()` 把 `[B@1d9426` 当报告体喂进判定链，Go 侧报 `invalid character 'B'`。折成 `String(bytes, UTF_8)` 后通。
+3. `suspendCancellableCoroutine` 的 `resume` 在 Kotlin 侧解析到 kotlinx 内部的 `DispatchedTask.resume`（internal）编译不过。轮询改回 `view.postDelayed` + WebView 回调链——桥两端本来就是回调，套协程只会添乱。
+4. 就绪位必须轮询 `window.__VERDICT_READY__`：instantiate 是异步的，`onPageFinished` 到时 wasm 可能还没跑起来。二十秒轮询耗尽后面板说「引擎没就绪」，不再永远转圈。
+
+**真机对照（Pixel 6 / `<SERIAL-NE2213>`，1.40.0/87 release）**：
+
+- 面板：规则 `sigmark-profile/10 · sigmark-score/10`；**档位 D（高度可疑）· 分值 78 · 覆盖 0.94（充分可判）**；证据层级 仅设备自述；真伪轴 contradictory；决定性项 `DECISIVE_FOREIGN_POLICY → D`（SELinux 策略厂商指纹命中 samsung，与声明 SoC 家族不符）；声明轴 −30 `HARDWARE_CHANNEL_CONFLICT`（ram_dispersion、foreign_policy:samsung）。截图 `output/device-1.40.0-verdict7.png`。
+- 同一份报告上传后服务端 `/device-profile`（rid `dc9df3e3-4c7c-4feb-b268-3a816571c886`）：**band D / value 78 / coverage 0.94 / 10 标签**，`hardware_declaration_conflict=hit`，其余九标签状态与面板列表逐条同名同状态。存档 `output/device-1.40.0-server-profile.json`。
+- 这台机器就是那台伪装 NE2213 的 Pixel 6：D 档与 samsung 策略指纹是它应有的结论，不是新缺陷——结论与 [设备验证记录](DEVICE-VALIDATION.md) 的画像一致。
+
+**单测**：Android 314/0/0（48 个测试文件，+`VerdictParseTest` 5 条：全字段解析、withheld 的 null value、引擎报错、缺 score 块、回调外壳拆引号）；Go `go test ./...` 全绿（main 拆分后）。
+
+**仍未验证 / 观察项**：
+
+- 十个标签的 **evidence 行**没有逐行 diff 面板 vs 服务端（头部三字段 + cap + 首条扣分 + 标签状态已逐条对上；wasm 与服务端同函数，剩余风险在 Kotlin 解析层，解析层有单测钉）。
+- debug 构建的「引擎没编」退化分支只有代码路径，没拍真机。
+- wasm 8.4 MB 不进仓库：换 Go 工具链版本后第一次 release 会静默换引擎二进制——判定链是纯 Go 标准库 + 本包代码，行为差异风险低，但账记在这里。
+- 桥页 console 接进 logcat（`VerdictBridge` 标签）是调试期加的，留着：wasm 起不来时第一个线索在这。

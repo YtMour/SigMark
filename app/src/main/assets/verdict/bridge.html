@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- 端上判定的桥页（ROADMAP L1）。
+     只做三件事：起 wasm_exec 的 Go runtime、把 verdict.wasm 跑起来、
+     在 window 上留一个就绪位给 Kotlin 轮询。判定调用由 Kotlin 经
+     evaluateJavascript 发起（verdictOf 是 wasm 导出的全局函数），
+     结果字符串原样回到 Kotlin 的回调里——桥页不碰 JSON。
+     就绪位而不是 page load 事件：instantiate 是异步的，onPageFinished
+     到时 wasm 可能还没跑起来。
+     失败要出声：instantiate 或 fetch 断在哪一步都 console.error 一行，
+     Kotlin 那边把 console 接进 logcat（VerdictBridge 标签）。 -->
+<meta charset="utf-8">
+<script src="wasm_exec.js"></script>
+<script>
+  window.addEventListener("error", (event) => console.error("bridge error: " + event.message));
+  window.addEventListener("unhandledrejection", (event) => console.error("bridge reject: " + event.reason));
+  const go = new Go();
+  fetch("verdict.wasm")
+    .then((response) => {
+      if (!response.ok) throw new Error("verdict.wasm HTTP " + response.status);
+      return response.arrayBuffer();
+    })
+    .then((bytes) => WebAssembly.instantiate(bytes, go.importObject))
+    .then((result) => { go.run(result.instance); window.__VERDICT_READY__ = true; })
+    .catch((error) => console.error("bridge boot: " + error));
+</script>

@@ -41,6 +41,7 @@ import com.sigmark.app.RecheckPanel
 import com.sigmark.app.RouteExperimentPanel
 import com.sigmark.app.SecurityPanel
 import com.sigmark.app.SelfCheckPanel
+import com.sigmark.app.VerdictPanel
 import com.sigmark.app.SensorMonitor
 import com.sigmark.app.UploadBatchProgress
 import com.sigmark.app.UsbExperimentPanel
@@ -96,6 +97,7 @@ internal fun SigMarkScreen(
     var showRecheck by rememberSaveable { mutableStateOf(false) }
     var showSelfCheck by rememberSaveable { mutableStateOf(false) }
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    var showVerdict by rememberSaveable { mutableStateOf(false) }
     var showPhoneExplanation by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var showUpload by rememberSaveable { mutableStateOf(false) }
@@ -154,6 +156,7 @@ internal fun SigMarkScreen(
                     onGnssCheck = { showGnssCheck = true },
                     onConfigurationEvidence = { showConfigurationEvidence = true },
                     onSelfCheck = { showSelfCheck = true }, onPrivacy = { showPrivacy = true },
+                    onVerdict = { showVerdict = true },
                     onQuery = { query = it }, onSelect = { selected = it },
                     onIssuesOnly = { issuesOnly = it }, onHardwareOnly = { hardwareOnly = it },
                 )
@@ -251,6 +254,7 @@ internal fun SigMarkScreen(
     if (showConfigurationEvidence) ConfigurationEvidencePanel(snapshot,busy,state.error,lanEnabled,onRefresh) { showConfigurationEvidence=false }
     if (showSelfCheck) SelfCheckPanel(snapshot) { showSelfCheck = false }
     if (showPrivacy) PrivacyPanel { showPrivacy = false }
+    if (showVerdict) VerdictPanel(snapshot) { showVerdict = false }
     if (showPlans) AlertDialog(
         onDismissRequest = { showPlans = false },
         title = { Text("选择验收方案") },

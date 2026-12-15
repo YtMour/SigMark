@@ -29,8 +29,8 @@ android {
         applicationId = "com.sigmark.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 86
-        versionName = "1.39.0"
+        versionCode = 87
+        versionName = "1.40.0"
         testInstrumentationRunner = "com.sigmark.app.CapabilitySmoke"
     }
 
@@ -97,6 +97,24 @@ androidComponents {
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
+// L1 证据前移：端上判定引擎是判定链的 js/wasm 构建（backend/cmd/sigmark 的 verdict_wasm.go）。
+// release 包必须带着它，所以挂进 preReleaseBuild；debug 不挂——面板在缺资产时退化成
+// 「引擎没编」一句话，采集回归与单测就不必每次多等一次 Go 编译。
+// wasm 是构建产物不进仓库（.gitignore），wasm_exec.js 是 Go 工具链的固定文件，进仓库。
+val verdictGo = providers.gradleProperty("SIGMARK_GO").orElse("go").get()
+tasks.register("verdictWasm") {
+    doLast {
+        exec {
+            workingDir = rootProject.file("backend")
+            commandLine(verdictGo, "build", "-ldflags", "-s -w", "-o",
+                file("src/main/assets/verdict/verdict.wasm").absolutePath, "./cmd/sigmark")
+            environment("GOOS", "js")
+            environment("GOARCH", "wasm")
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn("verdictWasm") }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
@@ -107,6 +125,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // L1 本机判定：WebViewAssetLoader 给 bridge.html 一个真 origin，
+    // 让 fetch("verdict.wasm") 走 https 同源而不是 file:// 的特例。
+    implementation("androidx.webkit:webkit:1.12.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     // android.jar 里的 org.json 是**空壳**：JVM 单元测试一调用就抛 "not mocked"。

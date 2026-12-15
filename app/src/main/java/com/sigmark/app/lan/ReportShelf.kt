@@ -6,7 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 
-internal data class SavedSample(val id: String, val time: Long, val network: String, val sent: Boolean)
+internal data class SavedSample(val id: String, val time: Long, val network: String, val sent: Boolean,
+    /** 这一份上次失败的原因（v2 起持久化）；null = 没记过或已成功。内存原因表优先于它。 */
+    val failure: UploadFailure? = null)
 
 internal fun networkLabel(value: String) = when (value) {
     "wifi" -> "Wi-Fi"
@@ -18,23 +20,39 @@ internal fun networkLabel(value: String) = when (value) {
 }
 
 // Keep only the projected LAN payload. Each destination owns a separate set of drafts.
+//
+// ## 版本
+//
+// v1：初版，十个列。`onUpgrade` 直接抛——因为当时没有任何东西需要迁移。
+// v2：加 `failure` 列（上传失败原因，JSON）。2026-12-15 观察 A：原因表挂在 ViewModel 上
+// 是内存态，重启就忘；这一行是「为什么没传上去」的入口，入口要落库。v1 的行升上来
+// `failure` 是 NULL——「没记过原因」，不回填、不编。
 internal class ReportShelf(context: Context, private val origin: String, databaseName: String = "lan-samples.db") :
-    SQLiteOpenHelper(context, databaseName, null, 1) {
+    SQLiteOpenHelper(context, databaseName, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples (
             id TEXT PRIMARY KEY, origin TEXT NOT NULL, captured INTEGER NOT NULL, network TEXT NOT NULL,
             body TEXT NOT NULL, associated INTEGER NOT NULL, attempted INTEGER NOT NULL DEFAULT 0,
-            receipt TEXT, linked INTEGER, draft_note TEXT)""")
+            receipt TEXT, linked INTEGER, draft_note TEXT, failure TEXT)""")
         db.execSQL("CREATE INDEX by_destination ON samples(origin,captured DESC)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unknown shelf version")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        when (oldVersion) {
+            // v1 → v2：加失败原因列。ALTER 对已有行填 NULL，正是「没记过」的意思。
+            1 -> db.execSQL("ALTER TABLE samples ADD COLUMN failure TEXT")
+            // 再往上的版本没有迁移脚本时宁可抛也不能装睡：装睡的表现是「查询报
+            // no such column」，而用户看到的是整个报告库打不开。
+            else -> error("Unknown shelf version $oldVersion")
+        }
+    }
 
     fun list(): List<SavedSample> = readableDatabase.rawQuery(
-        "SELECT id,captured,network,receipt FROM samples WHERE origin=? ORDER BY captured DESC,rowid DESC",
+        "SELECT id,captured,network,receipt,failure FROM samples WHERE origin=? ORDER BY captured DESC,rowid DESC",
         arrayOf(origin)
     ).use { rows -> buildList {
-        while (rows.moveToNext()) add(SavedSample(rows.getString(0),rows.getLong(1),rows.getString(2),!rows.isNull(3)))
+        while (rows.moveToNext()) add(SavedSample(rows.getString(0),rows.getLong(1),rows.getString(2),!rows.isNull(3),
+            if (rows.isNull(4)) null else failureFromJson(rows.getString(4))))
     } }
 
     fun add(draft: SampleUpload) {
@@ -87,7 +105,17 @@ internal class ReportShelf(context: Context, private val origin: String, databas
 
     fun finish(id: String, receipt: UploadReceipt) {
         check(writableDatabase.update("samples",ContentValues().apply {
-            put("receipt",receipt.id); put("linked",receipt.assetLinked)
+            put("receipt",receipt.id); put("linked",receipt.assetLinked); putNull("failure")
+        },"id=? AND origin=?",arrayOf(id,origin))==1)
+    }
+
+    /**
+     * 写/清这一份的失败原因。成功路径走 [finish] 顺带清空（回执与原因不该同时活着）；
+     * 这里是失败路径用的显式入口：内存原因表重启就忘，库里的这份不会。
+     */
+    fun setFailure(id: String, failure: UploadFailure?) {
+        check(writableDatabase.update("samples",ContentValues().apply {
+            if (failure == null) putNull("failure") else put("failure", failureToJson(failure))
         },"id=? AND origin=?",arrayOf(id,origin))==1)
     }
 

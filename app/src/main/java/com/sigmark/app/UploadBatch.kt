@@ -15,6 +15,7 @@ package com.sigmark.app
 // 完成文案按类别给计数，列表行显示该份的完整原因。
 
 import com.sigmark.app.lan.UploadFailure
+import com.sigmark.app.lan.uploadFailureText
 
 internal data class UploadBatchProgress(
     /** 这一批的总份数；队列在开始时冻结，成功后列表会变短，但分母不变。 */
@@ -76,6 +77,34 @@ private fun UploadFailure.categoryLabel(): String = when (this) {
     is UploadFailure.Rejected -> "服务器拒收"
     is UploadFailure.Other -> "其它"
 }
+
+/**
+ * 报告库一行该说的红字：内存原因 → 库里的原因 → 历史批次兜底 → 什么都不说。
+ *
+ * 内存优先于库：同一份这一批刚失败过，用户要看的是「现在为什么失败」；
+ * 库里那份是上一次（可能重启前）的。两者都没有、但 [inFailedIds] 说它失败过
+ * （历史批次，原因表还没建起来的那几版），才退回原文案。
+ *
+ * 抽成纯函数的理由与 [batchProgressText] 相同：优先级链写在 Composable 里，
+ * 单测就得跑 UI；写在这里，「内存压库、库压兜底」这条链每次提交都被钉一遍。
+ */
+internal fun rowFailureText(inMemory: UploadFailure?, persisted: UploadFailure?, inFailedIds: Boolean): String? {
+    val reason = inMemory ?: persisted
+    if (reason != null) return uploadFailureText(reason)
+    return if (inFailedIds) "上次未送达，仍在待上传" else null
+}
+
+/**
+ * 单份上传撞上在跑的批量的守卫文案；批量没在跑返回 null。
+ *
+ * 缝在哪：报告库的行在批量期间被 busy 挡住点不动，但「预览已经开着、批量才起跑」
+ * 这条缝挡不住——`LanReportDialog` 的确认按钮只门 sending。不挡的后果：批量那侧
+ * `sendOne` 看到这一份 attempted=1 且无回执，记一笔「其它」失败，而单份那侧可能
+ * 还会成功；同一行两份说法，一份是假的。
+ */
+internal const val BatchGuardText = "批量上传进行中，等它跑完再单独传这一份。"
+
+internal fun submitBlockedByBatch(running: Boolean): String? = if (running) BatchGuardText else null
 
 /**
  * 批量上传的进度文案。

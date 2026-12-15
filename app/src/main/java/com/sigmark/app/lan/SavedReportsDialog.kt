@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sigmark.app.UploadBatchProgress
 import com.sigmark.app.batchProgressText
+import com.sigmark.app.rowFailureText
 import java.text.DateFormat
 import java.util.Date
 
@@ -52,16 +53,9 @@ internal fun SavedReportsDialog(rows: List<SavedSample>, canUseCurrent: Boolean,
             if (pending.isEmpty() && !canUseCurrent) item { Text("没有待上传的报告") }
             items(pending,key={it.id}) { row ->
                 SavedRow(title(row), false, busy, { select(row.id) }, { removing = row },
-                    status = when {
-                        batch.running && batch.current == row.id -> "上传中…"
-                        // 有原因就说原因：这一行是用户修「为什么没传上去」的入口，
-                        // 只写「上次未送达」等于把 1.35.0 修掉的缺陷在批量路径里又养了一遍。
-                        // 原因表里没有（历史批次）才退回原文案。
-                        row.id in batch.failedIds -> batch.failures[row.id]?.let { uploadFailureText(it) }
-                            ?: "上次未送达，仍在待上传"
-                        else -> null
-                    },
-                    statusError = !batch.running && row.id in batch.failedIds)
+                    status = if (batch.running && batch.current == row.id) "上传中…"
+                        else rowFailureText(batch.failures[row.id], row.failure, row.id in batch.failedIds),
+                    statusError = !batch.running && (row.id in batch.failedIds || row.failure != null))
             }
             if (canUseCurrent) item { OutlinedButton(onClick={ select(null) },enabled=!busy) { Text("使用首页这次结果") } }
             if (sent.isNotEmpty()) item { TextButton(onClick={ history = !history }) { Text((if(history) "收起已上传" else "查看已上传")+"（"+sent.size+"）") } }

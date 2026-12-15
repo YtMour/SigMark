@@ -51,7 +51,14 @@ internal class UploadCoordinator(
     internal fun submitUpload() {
         val target = endpoint ?: return
         val store = shelf ?: return
-        val attempt = upload.current?.begin() ?: return
+        val current = upload.current ?: return
+        // 守卫：批量在跑时它正逐份发同一批行。不挡的话批量那侧 sendOne 看到这一份
+        // attempted=1 且无回执会记一笔失败，而单份这侧可能还会成功——同一行两份说法。
+        submitBlockedByBatch(batch.current.running)?.let { blocked ->
+            upload.set(current.copy(error = blocked))
+            return
+        }
+        val attempt = current.begin() ?: return
         upload.set(attempt)
         host.scope.launch {
             try {
@@ -62,11 +69,17 @@ internal class UploadCoordinator(
                     received
                 }
                 upload.set(attempt.copy(sending = false, receipt = receipt))
-                saved.update { rows -> rows.map { if (it.id == attempt.report.requestId) it.copy(sent = true) else it } }
+                saved.update { rows -> rows.map { if (it.id == attempt.report.requestId) it.copy(sent = true, failure = null) else it } }
             } catch (e: CancellationException) { throw e }
             // 三类失败给三句不同的话：连不上（去看服务器）、服务器拒收（去看日志与错误码）、其它（原文案）。
             // 分类与措辞各是一个纯函数，所以「这两类会不会又合并回一句话」由单测守着，不靠人眼。
-            catch (e: Exception) { upload.set(attempt.copy(sending = false, error = uploadFailureText(uploadFailureOf(e, origin)))) }
+            catch (e: Exception) {
+                val failure = uploadFailureOf(e, origin)
+                upload.set(attempt.copy(sending = false, error = uploadFailureText(failure)))
+                // 原因再落一次库：内存态重启就忘，而这一行是「为什么没传上去」的入口。
+                // 尽力而为——落库失败时内存那句还在，不因为存原因失败多报一次失败。
+                runCatching { withContext(shelfIO) { store.setFailure(attempt.report.requestId, failure) } }
+            }
         }
     }
 
@@ -100,8 +113,12 @@ internal class UploadCoordinator(
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { uploadFailureOf(e, origin) }
                     if (failure == null) {
-                        saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true) else it } }
+                        saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true, failure = null) else it } }
+                    } else {
+                        saved.update { rows -> rows.map { if (it.id == row.id) it.copy(failure = failure) else it } }
                     }
+                    // 原因落库（成功传 null 顺带清掉上一次失败留下的那句）：内存表重启就忘。
+                    runCatching { withContext(shelfIO) { store.setFailure(row.id, failure) } }
                     // 记账只走纯函数：一份失败只记一次，循环继续，下一份照发。
                     batch.update { recordBatchOutcome(it, row.id, failure) }
                 }

@@ -240,7 +240,7 @@ $h=@{Authorization="Bearer $env:TOKEN"}
 | --- | --- | --- | --- | --- |
 | C-1 | APK 文件存在且哈希一致 | `Get-FileHash <REPO>\app\build\outputs\apk\debug\SigMark-1.19.0-LAN-debug.apk -Algorithm SHA256` | `d5152b1ce60398b9824d498afbc646c98762f3a3c06207f6ddbc9a381ee650ec`（**实测已通过**） | 不要发布；重新从归档位置取回同一份 APK，禁止重编（重编会得到字段集 24） |
 | C-2 | APK 大小 | `(Get-Item <apk>).Length` | `12267961` 字节（**实测**） | 同上，视为文件被替换 |
-| C-3 | 包名/版本/debuggable | `aapt dump badging <apk>`（`build-tools\36.0.0\aapt.exe`） | `package: name='com.sigmark.app' versionCode='46' versionName='1.19.0'`，且含 `application-debuggable` | worker 会直接 `ValueError: Expected a SigMark Android debug APK.`，不要强行导入 |
+| C-3 | 包名/版本/签名者 | `aapt dump badging <apk>`（`build-tools\36.0.0\aapt.exe`） | `package: name='com.sigmark.app' versionCode='46' versionName='1.19.0'`，且单签名者（1.39.0 起 release 包也收：门里不再要求 `application-debuggable`，包名/版本/单签名者三查保留） | worker 会直接 `ValueError`，不要强行导入 |
 | C-4 | 签名一致性（单签名 + 与线上同证书） | `apksigner.bat verify --print-certs --verbose <apk>` | 只有一个 Signer，`Signer #1 certificate SHA-256 digest: e424900e635efe79ab05f904d6436394e980e26246085ac39f5ec9cc50463904`（**实测**，与 1.16.0 线上 `signerSha256` 完全相同） | 若不同：`publishBuild` 会 409 `publish_signer_changed`，`import-apk --publish` 会 `ValueError`。此时**必须停下**，说明签名密钥变了，需先决策是否接受签名轮换 |
 | C-5 | 签名方案 | 同上，看 `Verified using v2 scheme` | v2 = true（**实测**；v1/v3 为 false，属 AGP 默认行为） | v2 缺失会导致 Android 7+ 装不上，重打 |
 | C-6 | LAN 地址已注入 | 在 APK 的 dex 里搜 `127.0.0.1:48272`（可用 PowerShell 读 zip 条目 `classes*.dex` 后做字节匹配） | `classes4.dex`、`classes6.dex` 命中（**实测**） | 未命中说明构建时没传 `-PSIGMARK_LAN_URL`，App 会连不上后台，重打 |

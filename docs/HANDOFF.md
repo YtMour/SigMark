@@ -1,10 +1,10 @@
-# SigMark 智能体交接 · 1.38.0 / 字段集 34
+# SigMark 智能体交接 · 1.39.0 / 字段集 34
 
 更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
 > **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
-> `/readyz` 报 `fieldSet=34`），App **1.38.0（85）** 已发布到构建中心，源码侧 `LanFieldSetVersion=34`。
+> `/readyz` 报 `fieldSet=34`），App **1.39.0（86）** 已发布到构建中心（release 产物），源码侧 `LanFieldSetVersion=34`。
 > 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
 > 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
 > 33（`environment.selinuxVendorEvidence`）、34（`environment.fileIntegrity`）。
@@ -20,7 +20,9 @@
 > 失败行逐行原因、`failedIds` 从原因表派生）；1.37.0 把 400 家族按错误码拆成**四码**
 > （`field_set_ahead` / `attestation_challenge_invalid` / `invalid_asset_key` / `invalid_report`），
 > 每码一句处置建议，四条文案两两不相等由单测钉死；1.38.0 把原因落进 ReportShelf v2 的
-> `failure` 列（重启不丢，库的第一条真迁移）并给单份上传加批量守卫。见
+> `failure` 列（重启不丢，库的第一条真迁移）并给单份上传加批量守卫；L2 上线工程化
+> （2026-12-15）加隐私说明页与采集自检页（更多工具菜单）、release 用 debug keystore 签
+> 并成为构建中心第一个 release 产物（`build_worker` 的门改包名/单签名者三查）。见
 > [缺陷总账](DEFECT-LEDGER.md)「已修（App 侧 1.35.0 / 1.36.0 / 1.37.0 / 1.38.0）」各节。
 >
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。

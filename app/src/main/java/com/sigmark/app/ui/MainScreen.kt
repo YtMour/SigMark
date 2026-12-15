@@ -36,9 +36,11 @@ import com.sigmark.app.GnssCheckPanel
 import com.sigmark.app.MainUiState
 import com.sigmark.app.MediaProbePanel
 import com.sigmark.app.NetworkTimeline
+import com.sigmark.app.PrivacyPanel
 import com.sigmark.app.RecheckPanel
 import com.sigmark.app.RouteExperimentPanel
 import com.sigmark.app.SecurityPanel
+import com.sigmark.app.SelfCheckPanel
 import com.sigmark.app.SensorMonitor
 import com.sigmark.app.UploadBatchProgress
 import com.sigmark.app.UsbExperimentPanel
@@ -92,6 +94,8 @@ internal fun SigMarkScreen(
     var showConfigurationEvidence by rememberSaveable { mutableStateOf(false) }
     var showSecurity by rememberSaveable { mutableStateOf(false) }
     var showRecheck by rememberSaveable { mutableStateOf(false) }
+    var showSelfCheck by rememberSaveable { mutableStateOf(false) }
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
     var showPhoneExplanation by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var showUpload by rememberSaveable { mutableStateOf(false) }
@@ -149,6 +153,7 @@ internal fun SigMarkScreen(
                     onMediaProbe = { showMediaProbe = true }, onUsbExperiment = { showUsbExperiment = true },
                     onGnssCheck = { showGnssCheck = true },
                     onConfigurationEvidence = { showConfigurationEvidence = true },
+                    onSelfCheck = { showSelfCheck = true }, onPrivacy = { showPrivacy = true },
                     onQuery = { query = it }, onSelect = { selected = it },
                     onIssuesOnly = { issuesOnly = it }, onHardwareOnly = { hardwareOnly = it },
                 )
@@ -244,6 +249,8 @@ internal fun SigMarkScreen(
         access, busy, lanEnabled, onCellPermission, onLocationSettings,
         onSave={showGnssCheck=false;onGnss(it)},onClose={showGnssCheck=false})
     if (showConfigurationEvidence) ConfigurationEvidencePanel(snapshot,busy,state.error,lanEnabled,onRefresh) { showConfigurationEvidence=false }
+    if (showSelfCheck) SelfCheckPanel(snapshot) { showSelfCheck = false }
+    if (showPrivacy) PrivacyPanel { showPrivacy = false }
     if (showPlans) AlertDialog(
         onDismissRequest = { showPlans = false },
         title = { Text("选择验收方案") },

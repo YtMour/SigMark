@@ -2639,3 +2639,54 @@ artifact `40e4382a…`，`signerSha256=e424900e…` 不变→可覆盖安装）�
 
 **仍未验证**：守卫的真机现场（「预览已开 + 批量在跑」要同时构造，真机没造）只有单测；
 迁移没有反向用例（v2→v1 不存在，SQLiteOpenHelper 不走回头路）。
+
+### L2 上线工程化（2026-12-15 晚，App 1.39.0 / versionCode 86）：隐私说明页 + 采集自检 + release 一等公民
+
+ROADMAP 四条主线（L1 证据前移 / L2 上线工程化 / L3 校准与样本 / L4 对抗验证，推荐节奏
+L2→L1→L4→L3）的第一轮。L2 的验收三件：release 包能上传、有隐私说明页、App 内自检能列出
+「哪些字段读不到、为什么」。
+
+#### 隐私说明页（PrivacyPanel）
+
+更多工具菜单新增入口。只写这条链真正做的事，不写「不采集任何隐私」式的大而空：采什么
+（12 类参数、应用视角、读不到记受限不用特权值冒充）、标识符（唯一接近标识符的是安装键 =
+随机 v4 UUID，一次安装一台服务器一个，勾「关联」才随报告发出；设备盐 = ANDROID_ID 摘要
+**从不上传**）、发到哪留多久（lan-samples.db 按服务器分库 + 手动上传 + 服务器软删回收站 +
+本机副本逐行删除）、控制开关（上传/关联/删除/检查更新只读）。底部活值块：应用版本、
+字段集、服务器地址——没传 `SIGMARK_LAN_URL` 的构建老实说「未配置 · 纯离线构建」。
+
+#### 采集自检页（SelfCheckPanel）
+
+数据全部来自当前快照（status/reason/note/errno 报告里本来就有，只是散在 12 张分类卡里）。
+计数头「共 N 项 · 已获取 a · 受限 b · 无数据 c · 错误 d」+ 只列没读到的项：分类、条目、
+原因、来源。口径纪律与 BL1 同源：这一页是**缺口清单不是判决书**——读不到不进清白名单，
+已获取的项只进计数头。RESTRICTED 无 reason 的默认说法是「系统拒绝读取」、ERROR 无 reason
+是「读取出错」，都不落进 `unavailableLabel` 的「暂无数据」else 分支；note 与 errno 有就拼、
+没有就空着。汇总函数 `selfCheckSummary` 纯函数，6 条单测钉排序/过滤/原因拼接/空快照。
+
+#### release 一等公民
+
+- `build.gradle.kts` release 段加 `signingConfig = debug`：构建中心只有一个发布通道、真机
+  覆盖安装要求签名一致——release 换独立密钥的话 1.39.0 的 release 包就装不回 1.38.0 的
+  debug 包上（只能卸载重装，卸载清掉本机报告库）。注释钉死「换对外发布密钥那天改这一行」。
+- `build_worker.py` 的导入门原来要求 `application-debuggable`——把「debug 构建」当产物资格。
+  它真正要挡的三样（错包名、错版本、多签名者）分别由包名正则、profile 三元组、apksigner
+  单签名者检查把着；debuggable 额外挡的只是「不是 debug」。改成只留包名一道门，
+  `RELEASE-COMPAT.md` C-3 行同步。
+- 真机：release 包覆盖装回 debug 85 的库**成功**（同签名者 e424900e…）——这本身就是
+  「release 包能上传/能装回」的验收。
+
+#### 真机验证（2026-12-15，Pixel 6，release 构建）
+
+- 采集自检：「共 275 项 · 已获取 252 · 受限 4 · 无数据 19 · 错误 0」，行带原因
+  （厂商补丁「系统未上报」、qemu 标记、`/sys/module` 带 errno=13）——截图
+  `output/device-1.39.0-selfcheck.png`。
+- 隐私说明：四节 + 活值块整页渲染——截图 `output/device-1.39.0-privacy.png`。
+- 发布核对三项：**1.39.0 / 86 / `4ea61a57…`**（8 300 105 B，release 产物，artifact
+  `a9abad06…`，signer `e424900e…` 不变）。构建中心的当前产物第一次是 release 包。
+
+**单测**：+6（SelfCheckSummaryTest），app 全量 **309 / 0 / 0**（改前 303）。
+
+**仍未验证**：隐私页的「纯离线构建」分支（没传 LAN_URL 的 release 构建没在真机开过这页）；
+release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构建中心当前已是 release，
+下次检查更新即覆盖安装 release——没在真机点过）。

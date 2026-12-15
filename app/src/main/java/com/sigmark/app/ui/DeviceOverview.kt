@@ -123,6 +123,8 @@ internal fun DeviceOverview(
     onUsbExperiment: () -> Unit,
     onGnssCheck: () -> Unit,
     onConfigurationEvidence: () -> Unit,
+    onSelfCheck: () -> Unit,
+    onPrivacy: () -> Unit,
     onQuery: (String) -> Unit,
     onSelect: (String) -> Unit,
     onIssuesOnly: (Boolean) -> Unit,
@@ -192,6 +194,9 @@ internal fun DeviceOverview(
                         DropdownMenuItem(text = { Text("USB 插拔实验") }, onClick = { showTools = false; onUsbExperiment() })
                         DropdownMenuItem(text = { Text("GNSS 读数核对") }, onClick = { showTools = false; onGnssCheck() })
                         DropdownMenuItem(text = { Text("机器码与节点证据") }, onClick = { showTools = false; onConfigurationEvidence() })
+                        // L2 的两件硬门槛：自检列「哪些没读到、为什么」，隐私说明列「采了什么、发到哪」。
+                        DropdownMenuItem(text = { Text("采集自检") }, onClick = { showTools = false; onSelfCheck() })
+                        DropdownMenuItem(text = { Text("隐私说明") }, onClick = { showTools = false; onPrivacy() })
                     }
                 }
             }

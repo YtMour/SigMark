@@ -51,3 +51,6 @@ docs/DEVICE-DISGUISE-SURFACE.md
 backend/scripts/redteam_check.ps1
 # imagegen 画廊原图输出：成品已裁切压缩进 assets/，中间产物不进仓库
 dsh-image-gen/
+
+# L1 端上判定：wasm 是 Go 判定链的构建产物（verdictWasm 任务每次 release 重建），不进仓库
+app/src/main/assets/verdict/verdict.wasm

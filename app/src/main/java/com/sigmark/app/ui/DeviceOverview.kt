@@ -125,6 +125,7 @@ internal fun DeviceOverview(
     onConfigurationEvidence: () -> Unit,
     onSelfCheck: () -> Unit,
     onPrivacy: () -> Unit,
+    onVerdict: () -> Unit,
     onQuery: (String) -> Unit,
     onSelect: (String) -> Unit,
     onIssuesOnly: (Boolean) -> Unit,
@@ -197,6 +198,8 @@ internal fun DeviceOverview(
                         // L2 的两件硬门槛：自检列「哪些没读到、为什么」，隐私说明列「采了什么、发到哪」。
                         DropdownMenuItem(text = { Text("采集自检") }, onClick = { showTools = false; onSelfCheck() })
                         DropdownMenuItem(text = { Text("隐私说明") }, onClick = { showTools = false; onPrivacy() })
+                        // L1：端上判定——同一条判定链的 wasm 构建在 App 里跑，离线出档位。
+                        DropdownMenuItem(text = { Text("本机判定") }, onClick = { showTools = false; onVerdict() })
                     }
                 }
             }

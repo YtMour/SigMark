@@ -142,8 +142,13 @@ def register_artifact(folder, job, apk, origin):
     aapt, signer = android_tools()
     result = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True, encoding="utf-8", errors="replace", timeout=20)
     version = re.search(r"(?m)^package: name='com\.sigmark\.app' versionCode='([0-9]+)' versionName='([0-9.]+)'", result)
-    if not version or "application-debuggable" not in result:
-        raise ValueError("Expected a SigMark Android debug APK.")
+    # L2（2026-12-15）：这道门原来要求 application-debuggable，等于把「debug 构建」当产物
+    # 资格。它真正要挡的三样东西——错包名、错版本、多签名者——分别由包名正则、profile
+    # 三元组核对和下面的 apksigner 单签名者检查各自把着；debuggable 额外挡的只是「不是
+    # debug」。release 用 debug keystore 签之后成了构建中心的一等公民（release 包能上传
+    # 就是 L2 的验收），这条就不再拿构建类型当资格，只留包名这一道。
+    if not version:
+        raise ValueError("Expected a SigMark Android APK.")
     profile = job.get("profile") or {}
     if profile.get("version") and (version.group(2) != profile["version"]
             or int(version.group(1)) != profile["versionCode"]):

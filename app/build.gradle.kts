@@ -29,8 +29,8 @@ android {
         applicationId = "com.sigmark.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 85
-        versionName = "1.38.0"
+        versionCode = 86
+        versionName = "1.39.0"
         testInstrumentationRunner = "com.sigmark.app.CapabilitySmoke"
     }
 
@@ -56,6 +56,12 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // L2 上线工程化：release 包用 debug keystore 签。理由不是省事——
+            // 构建中心只有一个发布通道、真机覆盖安装要求签名一致，release 若换独立密钥，
+            // 1.39.0 的 release 包就装不回 1.38.0 的 debug 包上（签名不同只能卸载重装，
+            // 卸载会清掉本机报告库）。等真有「对外发布密钥」那天再换，换的时候这里是要改的
+            // 唯一一行。
+            signingConfig = signingConfigs.getByName("debug")
             // A release build still ships no upload origin unless one is passed explicitly, so a
             // plain assembleRelease cannot phone home by accident. Passing SIGMARK_LAN_URL is the
             // opt-in, and it is the only difference from the debug branch.

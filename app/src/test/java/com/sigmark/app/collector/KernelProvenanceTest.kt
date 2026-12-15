@@ -161,4 +161,25 @@ class KernelProvenanceTest {
         // 每组都落在 tmpfs 上，所以原因按规则顺序取第一条：fd 与路径侧不是同一对象。
         assertEquals("fd_stat_disagree", KernelProvenance.firstProblem(real))
     }
+
+    @Test
+    fun `skip records survive the parse and do not poison the samples`() {
+        // B5：串尾的 `~path` 是跳过记录，不是坏行。parse 只取探针部分，
+        // evaluate 照旧给 VERIFIED / PROJECTED；坏行与跳过记录不互相污染。
+        val head = "/proc/cpuinfo|d|1|0|0|d|1|d"
+        val withSkip = head + ";~/sys/devices/system/cpu/cpu7/cpu_capacity"
+        assertEquals(KernelProvenance.State.VERIFIED, KernelProvenance.evaluate(withSkip))
+        assertEquals(1, KernelProvenance.parse(withSkip)!!.size)
+        // 跳过记录后面还有正常探针：串中间也认（服务端按 entry 认，两端同形）。
+        val mixed = head + ";~/sys/devices/system/cpu/cpu7/cpu_capacity;/proc/meminfo|d|2|0|0|d|2|d"
+        assertEquals(KernelProvenance.State.VERIFIED, KernelProvenance.evaluate(mixed))
+        assertEquals(2, KernelProvenance.parse(mixed)!!.size)
+        // 空 `~` 是坏串：整份判 UNPARSEABLE，与 Go 侧 parseKernelProvenance 同规矩。
+        assertEquals(KernelProvenance.State.UNPARSEABLE, KernelProvenance.evaluate(head + ";~"))
+        // 坏行不是跳过记录。
+        assertEquals(KernelProvenance.State.UNPARSEABLE, KernelProvenance.evaluate("/proc/cpuinfo|d|a"))
+        // 全跳过 = probeAll 的 null 路径：一个探针都没取到时 probeAll 返回 null，
+        // 不编占位值；format 对空表只该给空串。
+        assertEquals("", KernelProvenance.format(emptyList()))
+    }
 }

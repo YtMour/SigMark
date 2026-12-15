@@ -239,3 +239,16 @@ const scoreReasonUnclassifiedBasis = "UNCLASSIFIED_BASIS"
 // 以前两者共用一个 unparseable: 前缀，运维看到同一个词、做同一件事，
 // 而其中一半情况下那件事是白做的。
 const scoreReasonProbeFailed = "PROBE_FAILED"
+
+// scoreReasonProbeSkipped：探针**没跑**——第三种「没结论」（B5，2026-12-15）。
+//
+// 采集端对每个探针单独取身份，取不到就跳过它、不编占位值，跳过记录以 `~path`
+// 记在串尾。于是三种「没结论」各有形状，修法各不相同：
+//   - probe_skipped：这个内核版本没有这条伪文件（或该 uid 看不见它）。**重采没用**，
+//     查内核版本与 SELinux 策略才有用；核对过的探针照旧给结论。
+//   - probe_failed：字段带了但一个探针都没拿到（或全落在缓存类）。重采可能有用。
+//   - unparseable：串形状读不懂（客户端拼串代码错了）。重采一定没用。
+//
+// 与 probe_failed 分开的理由和当年把它从 unparseable 里分出来一样：运维看到同一个词
+// 会做同一件事，而其中一类（文件不在这个内核上）做那件事是白做的。
+const scoreReasonProbeSkipped = "PROBE_SKIPPED"

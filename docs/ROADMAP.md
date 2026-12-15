@@ -58,7 +58,7 @@
 | 管理写操作审计行 | `report_mutations` 表 + `GET /api/admin/report-mutations`；`applied` 与改动同事务，`selection_changed` 回滚后独立补写 | 合成报告删/重复删/恢复/清空全程留痕：`applied affected=1` 与 `selection_changed affected=0` 各一行，`actorDigest` 是 64 位摘要而不是 token |
 | 列表报出隐藏数量 | `GET /api/admin/reports` 增 `active`/`trashed`（绕开 `view` 过滤）+ 前端提示 | `view=archive` 与 `view=trash` 下两个数一致；软删一份后 `41/1`；全被隐藏时提示写明「这不是没有数据」 |
 | 归档健康位 | `GET /readyz` 增 `archive{active,trashed,total,state}` + `deploycheck` 读它 | `state=all_trashed` 时 `deploycheck` 退出码 1 并给出查账本与恢复命令；老镜像缺块只记缺口 |
-| 批量删除二次确认 | **未做** | 阈值需要产品判断，不从代码推断；已写明未做，避免被当成已关闭 |
+| 批量删除二次确认 | **已做**（2026-12-15 残余轮核销）：`assets-dialogs.tsx` 的 Confirm 对话框对 trash/restore/purge 三个动作都拦一道，勾中的行重新列一遍；purge 还要手打 DELETE；服务端 `report_management.go` 同验 `confirmation`（`report_management_test.go` 钉「缺 confirmation 的 purge 被接受」）。这一行写「未做」是 2026-11-27 表格的原话，对话框与服务器守卫在其后落地，行没跟上 | 阈值的产品判断：**所有批量动作都过对话框**（不按条数分级），purge 加手打；单行操作在表格里也走同一入口，所以不存在「单行直达」的旁路 |
 
 测试：Go **394 PASS / 4 SKIP / 0 FAIL**（含真库集成）、Web **138 PASS**。端到端脚本 `backend/scripts/qa-report-ledger.ps1` 只碰自己造的合成报告。顺手修掉 `backend/scripts/qa_android_upload.py` 里写死 `fieldSetVersion==20` 的过时断言——它会让一次正确上传判成失败并怪到手机上，现在改成对 `/readyz` 报出的字段集比较。
 ### 关键设计约束（不可违反，来自已踩过的坑）
@@ -81,7 +81,7 @@
 | 覆盖盲区（本地专题文档，不进版本库） | 三层结构、五通道擦除成本、DMI 双向 vs virtio 单向 |
 | 后续路线（本地专题文档，不进版本库） | 传感器指纹、isolated process、时间线自洽、登记表扩充 |
 
-**其中一条已经验证完可以直接实现**：`system.patch > system.buildTime` 判「时间线矛盾」。三台设备实测，两台非伪装设备零误报，三星伪装机精确命中（patch 比 build 晚 23 个月）。零新采集成本。
+**其中一条已经验证完可以直接实现**：`system.patch > system.buildTime` 判「时间线矛盾」。三台设备实测，两台非伪装设备零误报，三星伪装机精确命中（patch 比 build 晚 23 个月）。零新采集成本。**（2026-12-15 残余轮核销：已实现——`axis_declaration_timeline.go` 的 DECLARATION_TIMELINE_INVERSION（5 分），行没跟上。）**
 
 ## 当前优先级 · 1.21.2 / 字段集 25（2026-11-25）
 
@@ -243,7 +243,7 @@
 | 来源 | origin=real 与 origin=forge 永不合表；无 real 画像的机型禁止当伪装目标 | 样本层已分（real/forge/unknown）；画像层待做 |
 | 闸门 | fieldSetVersion<24 不出结论；<26 不判环境；覆盖率低于下限不给数值分数 | 已上线（2026-11-28，score/9）。实测下限是代码里既有的 **0.5**，不是本文档原先写的 0.30——0.30 只是草稿，从未实现；线上 50 份报告最低覆盖率 0.67，两个值都不构成约束。文档改记 0.5，不留第二个未实现的门槛 |
 | 分数 | 不落库，展示时按当前规则复算，不可复算显示「无法复算」 | 已是每请求复算 |
-| 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 证据层级（evidenceTier）已存在；authenticity 轴待做 |
+| 双轴 | authenticity（consistent/contradictory/unknown）× evidence，band 保留兼容 | 证据层级（evidenceTier）已存在；authenticity 轴**已做**（2026-12-15 残余轮核销：`score.go` 的 Authenticity 双轴早已在判，H5 authenticityTail 修复后尾巴也接上了；行没跟上） |
 | 版本 | score → /9；fieldSet 不动 | score 已升 /9（2026-11-28）；**releaseContractVersion 保持 1**——它只管 `/readyz` 的 release 块形状，这次形状没变。原先「→ 2」的计划是基于误解，撤销 |
 | 分页 | 每页 30/50/100（默认 50，上限 200）+ cursor + 「第 X–Y / 共 N」 | 已上线（2026-11-28） |
 | 批次 | A 判定层 → B 数据层 → C 数据处置 | A 段：闸门 + 可判定性 + 按机型参考指纹已上线，剩双轴 authenticity。B 段：设备库页面 + 派生数据自动跟上（上传后重算 + 2 分钟兜底）已上线，缺口双向验证已过。C 段：**已核实那 7 份不在本库**（属离线语料），本库无需处置，见 DEVICE-LIBRARY §九 |

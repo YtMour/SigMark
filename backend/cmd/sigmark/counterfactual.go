@@ -305,7 +305,9 @@ func counterfactualChangeNote(result counterfactualResult) string {
 	case removed > 0:
 		return "改这一处会撤掉已有扣分：说明现有结论依赖这个字段，单独看它不足以支撑指控。"
 	default:
-		return "改这一处不影响任何扣分与缺口：这条字段没有判据在用它，或两侧都判不出来。"
+		return "改这一处不影响任何扣分与缺口。两种可能，读法不同：① 没有判据在用它——补一条判据才有用；" +
+			"② 两侧都给不出结论——值读到了，判据没判出东西，先补证据再补判据。" +
+			"分清的办法看同屏的 downgraded：那里点名的行是第三种（值被丢弃），这一句只覆盖剩下的行。"
 	}
 }
 

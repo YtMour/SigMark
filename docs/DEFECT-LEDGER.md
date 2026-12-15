@@ -2867,3 +2867,57 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
 - NE2213 缓存层的内核归因（哪一层把伪文件读物化成 rootfs 小文件：OPlus 特性 / 内核模块 / 其它）——语料形状已钉死（连续 inode + 内容长度相符 + stat 侧真），归因差一层。
 - SM-S911B 单行样本：核集站 gs101、 chassis 站 samsung，真机还是伪装样本没有第二份可对照。
 - 台架 ≥5 台独立真机的口径没动（上一节观察项延续）。
+
+---
+
+## 残余扫描轮（2026-12-15，1.43.1/92）：账本与路线图的未闭环项逐条收口
+
+上一轮（L3 校准，1.43.0/91）之后把 DEFECT-LEDGER 与 ROADMAP 从头到尾扫了一遍，把每一条「未修 / 半修 / 观察项 / 未做」列成清单，逐条给处置：**本轮关闭 / 按决策关闭 / 文档核销（早已实现，行没跟上）/ 台架观察 / 第 12 轮**。这一节的意义不在代码量——代码只有 B5 与 bootQemu 两处——而在**清单本身**：以后每轮结束照这张表扫一遍，残留必须落进五个桶之一，不许有第六种状态。
+
+### 本轮修掉的两条
+
+**B5 · 内核身份通道的第三种「没结论」（§245 未修三条之一）。** 采集端对五个探针逐个取身份，取不到就跳过、不编占位值——但跳过是**沉默**的：服务端只知道「五条探针里少了 cpu7 那条」，说不出它是被跳过的、还是探针坏了、还是身份对不上。三种形状混成一种，读者把「这个内核版本没有 cpu_capacity 伪文件」读成投影或翻车。修法：
+
+- App 侧 `KernelProvenance.probeAll()` 记 skipped 名单，串尾集中追加 `~path` entry；`parse` 按 entry 认 `~` 打头为跳过记录，空 `~` 仍是坏串（整份 UNPARSEABLE）。
+- Go 侧 `parseKernelProvenance` 出 `Skipped []string`；`hardwareFactsCheckKernelProjection` 在三种分类之外**另加一条 unset 通道** `probe_skipped:environment.kernelProvenance`——跳过不压档、不指控，核对过的探针照旧给 confirmed/conflict。
+- 新理由码 `PROBE_SKIPPED`：与 `PROBE_FAILED`（重采可能有用）、`UNPARSEABLE`（重采一定没用）三分，建议动作各不相同。缺口 builder、`undecidedBasisPrefixes`、前端词表（`score-view-labels.ts`）、跨语言守卫（`reason_labels_crosslang_test.go` 两向）、可达性探针（`score_unparseable_ram_test.go` 加一条「干净串+跳过记录」的探针）五处登记，一处不缺。
+- 守卫：`residual_scan_test.go` 三条（缺口现形 + 不压档 + 串中间也认；缓存类/身份类与跳过共存；解析层 `~`/坏行/空 `~` 三分）+ Kotlin 侧 `skip records survive the parse` 一条。
+
+**bootQemu 命名缺口（§1938 观察项，产品决策=推广 H1 形状）。** 64 行 `system.bootQemu=UNAVAILABLE` 此前一个字都不出现：「问了、被拒」与「这台机器不是模拟器」在屏幕上同形。`virtualModulesGap` 推广成 `namedRefusalGap(parameters, key)`，`system.virtualModules` 与 `system.bootQemu` 共用「带了才命名」——字段集 25 及以前的报告没有这一行，天然沉默。bootQemu 自字段集 26 起才有行，since 闸就是「行在不在」。守卫：`TestBootQemuNamedRefusalGap` 四形状（UNAVAILABLE/RESTRICTED 记缺口、缺席沉默、AVAILABLE+值交给 boot flag 通道不重复记）。
+
+### 四条「结论在前、前提在后」的 note 排序（§2297 第 1-4 处）
+
+同一形状：分母说明（被丢弃的行 / 读不懂的报告 / 跳过的字段）排在计数**后面**，读者在第一句就取数，把前提读成结论。全部改成前提打头：
+
+1. `counterfactualRankNote`：「先说分母：有 N 行被丢弃」移到「N 行有影响、M 行没影响」之前。
+2. `blindspotNote`：降级块与跳过块都移到计数之前；「本次探了 N 个」后面先接「其中 K 个被丢弃」再接「S 个跳过」，最后才是发现/沉默计数。
+3. `surviveUnreadableReports`：S、平均 S、最弱通道都已写进 Note 之后**追加**读不懂的份数——形状最像 H16。改成打头。
+4. `counterfactual.go` 的 fallback 句：「这条字段没有判据在用它，**或**两侧都判不出来」一个「或」字连两种读法——拆成 ①② 两句并给分法（看同屏 downgraded）。原有三处「不许出现这句」的守卫只钉降级路径，不受影响。
+
+### 文档核销（早已实现，行没跟上）
+
+- **§245 A5（冲突 basis 白名单）**：`conflictBasisOf` 的白名单实现（精确 7 名 + `foreign_profile:`/`foreign_policy:` 前缀 + overlay_codename 跳过 + 5 个未判定前缀 + unclassified 兜底）与语料 0 条未分类早已在——§245 那三条写的是白名单**之前**的现场。文档核销。
+- **§245 I5（跨语言代码表同步）**：方案写的是「Go 导出 JSON、前端构建期读」，但仓库后来选的是**更强**的形状：`reason_labels_crosslang_test.go` 双向守卫（后端发的码前端必须有文案、前端不许留后端不发的死文案，Go 测试直接读 web 源文件，零构建步骤）+ `limit_pairs_test.go`/`LanFieldLimitTest.kt` 钉长度表两侧。JSON 导出方案被源文件守卫取代，核销。
+- **ROADMAP:84 时间线规则**：`axis_declaration_timeline.go` 的 DECLARATION_TIMELINE_INVERSION（5 分）早已在判。核销。
+- **ROADMAP:246 authenticity 轴**：`score.go` 的 Authenticity 双轴早已在判，H5 authenticityTail 修复后尾巴也接上。核销。
+- **ROADMAP:61 批量删除二次确认**：`assets-dialogs.tsx` 的 Confirm 对话框对三个动作都拦一道、purge 手打 DELETE、服务端 `report_management.go` 同验 confirmation。**产品决策**：所有批量动作都过对话框（不按条数分级），单行操作在表格里走同一入口，不存在旁路。核销。
+
+### H15 上屏 + 产品决策补记
+
+- **§2259 H15**：`blindspot-panel.tsx` 不渲染 `scan.downgraded`——后端 note 明写「见 downgraded」而屏幕上没有 downgraded 可看。面板拆出 `BlindspotView` 视图组件（与 CounterfactualRankView 同形），降级块渲染 + 兜底 reason 句；测试三条：首帧基线不变、缺失/[]/null 三形状与基线逐字节同形、有行时基线是前缀且点名字段。Web 284 PASS / 0 FAIL / 0 SKIP。
+- **L3 ≥5 台口径**：语料已到 5 类真机（Pixel 6 / NE2213 / SM-S911B / MI 8 / 三星伪装机）+ 1 模拟器。口径**关闭**：≥5 台独立真机的校准判据已满足，后续新增机型进观察不进判据。
+- **BL2/BL3（半修·有守卫）**：brand/type 需要基线、board 刻意排除——两条都是**设计边界**不是半修，守卫（`foreignProfileCapSupported` 的硅背书门）就是边界本身。改记「已关闭·设计边界」。
+
+### 第 12 轮与台架观察（不阻塞闭合）
+
+- **§1738 adversary_snapshots 无 status 列**（历史平均 S 偏差）：DB 迁移 + Go + web 三处，第 12 轮。
+- **R1 还差的一半**：① 第二台 OEM 台架 ② 评分决策 ③ overlay product_dir（代码小改）——③ 进第 12 轮，①② 是台架活。
+- **台架观察**（分类，不是未修）：open 侧-only 钩子残余洞；NE2213 缓存层内核归因；SM-S911B 单行；socket EPERM 归因；check-update 成功分支；L1 标签 diff 与 debug 降级；隐私页滚动手势；批量操作单上传守卫（单元层已文档化）。
+
+**验证**：Go `go test ./... -count=1` 全绿；Web **284 PASS / 0 FAIL / 0 SKIP**；replay 对照 `replay-refresh.json`（75 份，12-11 导出）：
+
+- **+64 `behavior:UNAVAILABLE:system.bootQemu`**——本轮 bootQemu 命名缺口，逐份对上「行在 + UNAVAILABLE」的报告；value/band/coverage/deductions 在这些行上零变化。
+- **+12 `declaration:PROBE_FAILED:environment.kernelProvenance`、+11 `declaration:BELOW_ATTRIBUTION_FLOOR:environment.selinuxVendorEvidence`、8 份 D→B（7×NE2213 + 1×SM-S911B）**——**不是本轮的**：`replay-refresh.json` 是 12-11 重生成的，而 L3 校准（12-15）在它之后。这三组正是校准轮的预期差：缓存类 10 行里的 8 行 D→B/78、samsung 家族排除后的归因地板缺口。SM-S911B 那份（d3edce2e）是声明 sm8550 核集 + SM8450 容量梯的混声明行：核集站声明侧 → 硅身份不背书外来 → 门 v2 去掉 DECISIVE_FOREIGN_PROFILE 压档，FOREIGN_PROFILE:30 扣分照旧——门的设计形状，不是回归（e81b58de 那种核集站 gs101 的行仍压档，语料已钉）。
+
+  结论：75 份里每一处差异都有归属。基线按老规矩用当前树重生成（`replay-refresh.json` ← 本轮输出）。
+- 真机 NE2213 装 1.43.1/92、发布、三项核对；1.43.1 首采带 PROBE_SKIPPED 行的报告进语料后 corpus 表多一列观察。

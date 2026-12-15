@@ -401,14 +401,24 @@ func hardwareFactsCheckKernelProjection(lookup func(string) profileEvidence) []c
 	// 就是重采的证据。
 	// 身份类（fd 或 stat 至少一侧是外来文件系统）才是钩子/投影的形状：冲突 + 压档。
 	projected := provenance.projected()
+	var channels []channel
 	switch {
 	case len(projected) == 0:
-		return []channel{{confirmed: true, basis: "kernel_projection"}}
+		channels = append(channels, channel{confirmed: true, basis: "kernel_projection"})
 	case len(provenance.projectedAdversarial()) == 0:
-		return []channel{{unset: true, basis: "probe_failed:" + kernelProvenanceParameter}}
+		channels = append(channels, channel{unset: true, basis: "probe_failed:" + kernelProvenanceParameter})
 	default:
-		return []channel{{conflict: true, basis: "kernel_projection"}}
+		channels = append(channels, channel{conflict: true, basis: "kernel_projection"})
 	}
+	// B5：探针没跑是第三种「没结论」。采集端对取不到身份的探针跳过它、不编占位值，
+	// 跳过记录以 `~path` 记在串尾。于是「这个内核版本没有这条伪文件」与「探针坏了」
+	// 与「身份对不上」三件事各有自己的形状：核对过的探针照旧给 confirmed/conflict，
+	// 没跑的那几条另记一条 probe_skipped 缺口——重采对它没用（文件不在这个内核上），
+	// 查内核版本才有用。
+	if len(provenance.Skipped) > 0 {
+		channels = append(channels, channel{unset: true, basis: "probe_skipped:" + kernelProvenanceParameter})
+	}
+	return channels
 }
 
 // hardwareFactsCheckFileIdentity 判「读到的字节是不是 stat 描述的那个对象」。

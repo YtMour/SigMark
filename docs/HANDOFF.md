@@ -1,10 +1,10 @@
-# SigMark 智能体交接 · 1.43.0 / 字段集 34
+# SigMark 智能体交接 · 1.43.1 / 字段集 34
 
 更新于 **2026-12-15（Asia/Shanghai）**（正文仍停在 1.21.2 / 字段集 25，覆盖块已更新）。接手先读 [仓库约定](../AGENTS.md) 和本页，再从 [路线图](ROADMAP.md) 选任务。本文区分已实现、已验证和待办；历史记录里的旧规则不代表现行行为。
 
 > **本页正文仍停在 1.21.2 / 字段集 25，下面这段是覆盖它的事实。** 后台已经走到
 > **字段集 34**（`latestFieldSet=34`、词典 `sigmark-lan-fields/25`、**246 个静态键**、
-> `/readyz` 报 `fieldSet=34`），App **1.43.0（91）** 已发布到构建中心（debug keystore 的
+> `/readyz` 报 `fieldSet=34`），App **1.43.1（92）** 已发布到构建中心（debug keystore 的
 > release 产物），源码侧 `LanFieldSetVersion=34`。
 > 第 26–34 轮：26（`bootQemu`）、27（两条固件行）、28（OPP 阶梯）、29（`environment.capBnd`）、
 > 30（`system.romArtifactSha256`）、31（证明链 + 服务端挑战值）、32（`environment.kernelProvenance`）、
@@ -63,6 +63,21 @@
 > 发布三项核对 sha256 `20f1d536…`。台架记录：serial <SERIAL-NE2213> 这台是 NE2213（此前笔记的
 > 「Pixel 6」标签在这台 serial 上记错或中途换过机）。见 [缺陷总账](DEFECT-LEDGER.md) L3 校准一节。
 >
+> **残余扫描轮（2026-12-15，1.43.1/92）**：账本与路线图从头扫一遍，「未修/半修/观察/未做」
+> 逐条落进五个桶之一。修两条：**B5** 内核身份第三种「没结论」——探针没跑（这个内核版本没有
+> 这条伪文件）以 `~path` 记在串尾，App 记名单、Go 出 `Skipped`、新码 `PROBE_SKIPPED` 缺口
+> （重采没用，查内核版本），与 probe_failed / unparseable 三分；**bootQemu 命名缺口**——
+> `virtualModulesGap` 推广成 `namedRefusalGap`，64 行 UNAVAILABLE 不再沉默（replay 逐份对上，
+> 0 判定变化）。四条 note 分母前置（counterfactual_rank / blindspot / survivability /
+> counterfactual fallback 拆 ①②）；盲区面板拆出 `BlindspotView` 渲染 `downgraded`（H15，
+> Web 284 PASS）；文档核销五条（A5 白名单早已在、I5 被双向跨语言守卫取代、时间线规则、
+> authenticity 轴、批量删除二次确认——对话框 + 服务器 confirmation 守卫早已在，产品决策：
+> 所有批量动作都过对话框）。replay 75 份差异全有归属：+64 bootQemu（本轮）+ 12 probe_failed
+> + 11 floor + 8 份 D→B（12-11 基线早于 L3 校准），基线按老规矩重生成。真机：NE2213 装 92、
+> 新报告 bf9218d4 → B/78 带 bootQemu 缺口；发布三项核对 sha256 `5f85975b…`。第 12 轮尾巴：
+> adversary_snapshots status 列、R1③ overlay product_dir。见 [缺陷总账](DEFECT-LEDGER.md)
+> 残余扫描轮一节。
+>
 > v2.0 五条路线与红蓝攻坚基础设施（S 存活率、`adversary_moves`、盲测集）不变，见下段。
 >
 > **仍未验证的部分（不要当成已做）**：批量路径的「其它」分支与单份上传的批量守卫只有
@@ -81,6 +96,11 @@
 > 但页底「本次构建 · 纯离线构建」块在折叠线下、Pixel 6 上对话框列的拖拽滚不动它，手势失效
 > 记观察项；检查更新的 release 升级路径只有失败分支的真机证据（90→87 降级被 install 拒绝 +
 > 台架 App 网络死落「检查失败」），成功分支被这两件事挡着，路由有 Go 测试。
+> 残余轮的两条：B5 的跳过路径**真机没走过**——NE2213 五条探针全跑通，1.43.1 首采
+> bf9218d4 没有 `~path` 行；跳过形状由两端单测（Go 解析三分 + Kotlin parse）与语料重放的
+> 解析层钉住，真机首条 PROBE_SKIPPED 要等一台缺伪文件的内核；bootQemu 命名缺口只在
+> 活后台核到一份新采集（bf9218d4 的 `behavior:UNAVAILABLE:system.bootQemu`），控制台
+> 缺口列表的渲染没拍屏。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

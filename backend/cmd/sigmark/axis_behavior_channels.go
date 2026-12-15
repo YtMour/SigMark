@@ -101,11 +101,17 @@ func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
 				Keys: []string{key}, Reason: status})
 		}
 	}
-	return append(gaps, virtualModulesGap(parameters)...)
+	// bootQemu 自字段集 26 起才有这条行，「带了才命名」天然就是它的 since 闸：
+	// 25 及以前的报告没有这一行，保持沉默。B5 那轮（2026-12-15）把它并进同一个
+	// 形状：64 份 UNAVAILABLE 的 bootQemu 在此之前一个字都不出现，而「问了、被拒」
+	// 与「这台机器不是模拟器」在屏幕上同形。
+	// 两次 append 而不是 append(gaps, a..., b...)：一次 append 只许一个展开在末尾。
+	gaps = append(gaps, namedRefusalGap(parameters, "system.virtualModules")...)
+	return append(gaps, namedRefusalGap(parameters, "system.bootQemu")...)
 }
 
-// virtualModulesGap names `system.virtualModules` when the report carried the row but it
-// did not answer readably.
+// namedRefusalGap names a raw channel key when the report carried the row but it did not
+// answer readably.
 //
 // The VIRTIO channel reads this key through availableParameter, which accepts an AVAILABLE
 // row and nothing else. Every other shape — RESTRICTED, UNAVAILABLE, ERROR — fell through
@@ -128,8 +134,7 @@ func structuralChannelGaps(parameters []Parameter) []scoreUndetermined {
 // VIRTIO channel, so the old judgement is unchanged. An AVAILABLE row with an empty value is
 // the third shape: the device answered, and the answer is unreadable, which is neither
 // "none" nor a refusal.
-func virtualModulesGap(parameters []Parameter) []scoreUndetermined {
-	const key = "system.virtualModules"
+func namedRefusalGap(parameters []Parameter, key string) []scoreUndetermined {
 	present := false
 	for _, p := range parameters {
 		if p.Group+"."+p.Key == key {

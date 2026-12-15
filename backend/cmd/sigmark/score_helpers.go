@@ -304,6 +304,12 @@ func policyUndecidedGaps(axis string, label profileLabel) []scoreUndetermined {
 		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
 			Reason: scoreReasonProbeFailed})
 	}
+	if keys := basisKeys(label, "probe_skipped:"); len(keys) > 0 {
+		out = append(out, scoreUndetermined{Axis: axis, Keys: keys,
+			Reason: scoreReasonProbeSkipped,
+			Detail: "探针没跑：这个内核版本没有这些伪文件（采集端对跳过的探针各记一条 ~path 在串尾）。" +
+				"核对过的探针照旧给结论；这几条重采没用，查内核版本与 SELinux 策略才有用。"})
+	}
 	return out
 }
 
@@ -539,6 +545,7 @@ func undecidedBasisPrefixes() []string {
 		"below_attribution_floor:",
 		"ambiguous_tokens:",
 		"probe_failed:",
+		"probe_skipped:",
 	}
 }
 

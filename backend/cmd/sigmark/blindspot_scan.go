@@ -206,19 +206,24 @@ func blindspotDetected(result counterfactualResult) bool {
 }
 
 // blindspotNote 把「这份清单能说明什么」写进响应，而不是留给读者猜。
+//
+// 顺序是**分母在前、计数在后**（2026-12-15，§2297 第 2 处）：先说「探了 N 个」，
+// 后面才补「另有 S 跳过」「还有 D 被丢弃」，读者会在第二句之前就把 N 当分母用——
+// 而 N 里混着既不算探过也不算沉默的行。前提先读，计数才有口径。
 func blindspotNote(scan blindspotScan, skipped int) string {
-	note := "本次探了 " + strconv.Itoa(scan.Probes) + " 个字段，" +
-		strconv.Itoa(scan.Detected) + " 个被发现，" +
-		strconv.Itoa(len(scan.Silent)) + " 个沉默"
-	if skipped > 0 {
-		note += "（另有 " + strconv.Itoa(skipped) + " 个字段没有可读值或找不到同族兄弟值，已跳过）"
-	}
+	note := "本次探了 " + strconv.Itoa(scan.Probes) + " 个字段"
 	if len(scan.Downgraded) > 0 {
 		// 这一句不能省：不写它，读者会把「没列进 silent」读成「这条已经验过了」，
 		// 而真相是这几条读数的来源被判为投影，值压根没进判定。
-		note += "；还有 " + strconv.Itoa(len(scan.Downgraded)) + " 个字段的值在判定之前就被丢弃了" +
-			"（见 downgraded），既不算探过也不算沉默：判据在用它们，只是这次拿不到可信的值"
+		note += "——先说分母：其中 " + strconv.Itoa(len(scan.Downgraded)) +
+			" 个字段的值在判定之前就被丢弃了（见 downgraded），既不算探过也不算沉默：" +
+			"判据在用它们，只是这次拿不到可信的值"
 	}
+	if skipped > 0 {
+		note += "；另有 " + strconv.Itoa(skipped) + " 个字段没有可读值或找不到同族兄弟值，已跳过"
+	}
+	note += "：" + strconv.Itoa(scan.Detected) + " 个被发现，" +
+		strconv.Itoa(len(scan.Silent)) + " 个沉默"
 	return note + "。沉默 ≠ 无害：它只说明现在没有判据在看这个字段（或两侧都判不出来），" +
 		"改了没人发现不等于改了是安全的——这份清单要的是「去补一条判据」，不是「这个字段可以随便改」。"
 }

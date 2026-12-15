@@ -60,6 +60,7 @@ internal class UploadCoordinator(
         }
         val attempt = current.begin() ?: return
         upload.set(attempt)
+        android.util.Log.i("SigMarkUpload", "submit single start origin=" + origin)
         host.scope.launch {
             try {
                 val bytes = withContext(shelfIO) { store.freeze(attempt) }
@@ -74,6 +75,10 @@ internal class UploadCoordinator(
             // 三类失败给三句不同的话：连不上（去看服务器）、服务器拒收（去看日志与错误码）、其它（原文案）。
             // 分类与措辞各是一个纯函数，所以「这两类会不会又合并回一句话」由单测守着，不靠人眼。
             catch (e: Exception) {
+                // 原文进 logcat：分类是给人看的三句话，真凶（栈）只在这里。L4 雷电台架
+                // 上两次「连不上」真凶完全不同——cleartext 过滤器与内核 socket() EPERM——
+                // 界面那三句话一模一样，只有栈分得开。
+                android.util.Log.w("SigMarkUpload", "submit failed: " + e.javaClass.name, e)
                 val failure = uploadFailureOf(e, origin)
                 upload.set(attempt.copy(sending = false, error = uploadFailureText(failure)))
                 // 原因再落一次库：内存态重启就忘，而这一行是「为什么没传上去」的入口。
@@ -111,7 +116,10 @@ internal class UploadCoordinator(
                         if (sendOne(target, store, row.id)) null else UploadFailure.Other()
                     }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { uploadFailureOf(e, origin) }
+                    catch (e: Exception) {
+                        android.util.Log.w("SigMarkUpload", "batch failed: " + e.javaClass.name, e)
+                        uploadFailureOf(e, origin)
+                    }
                     if (failure == null) {
                         saved.update { rows -> rows.map { if (it.id == row.id) it.copy(sent = true, failure = null) else it } }
                     } else {

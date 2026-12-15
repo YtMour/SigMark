@@ -30,9 +30,13 @@ import (
 
 // verdictResult 是面板的 wire 形状：两个规则版本 + 目标段标签 + 判定。
 // Error 只在解析失败时出现——桥上的失败要看得见，不能回空串让面板画一片空白。
+// ReportID / CapturedAt 是 L4 擦除实验的配对位：面板与服务端各说一份结论，
+// 没有报告 id 就配不成对，「两端一致」只能靠肉眼比截图。
 type verdictResult struct {
 	ProfileVersion string         `json:"profileVersion"`
 	ScoreVersion   string         `json:"scoreVersion"`
+	ReportID       string         `json:"reportId,omitempty"`
+	CapturedAt     int64          `json:"capturedAtEpochMs,omitempty"`
 	Error          string         `json:"error,omitempty"`
 	Labels         []profileLabel `json:"labels"`
 	Score          deviceScore    `json:"score"`
@@ -62,7 +66,7 @@ func main() {
 		}
 		labels, score := deviceProfileOf(doc)
 		return encode(verdictResult{ProfileVersion: profileVersion, ScoreVersion: scoreVersion,
-			Labels: labels, Score: score})
+			ReportID: doc.RequestID, CapturedAt: doc.CapturedAt, Labels: labels, Score: score})
 	}))
 	select {}
 }

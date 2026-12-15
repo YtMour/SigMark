@@ -70,6 +70,8 @@ type BlindEntry = {label:string;kind:string;note?:string;createdAt?:string};
 type TrendPoint = {
   day:string;reports:number;disguised:number;averageSurvivability:number|null;
   weakestChannel?:string;direction:string;delta:number|null;
+  // §1738：这一刻盲测集清单读没读到。缺字段=这一列存在之前的行（总体没换过）。
+  blindSetStatus?:string;
 };
 
 const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE'};
@@ -167,8 +169,8 @@ function trendTone(direction:string){
 //   unknown  —— 方向读不懂 / 缺字段 / 有方向没幅度。以前这一格是一张箭头表加一个
 //               回退到「→」的默认值：任何读不懂的方向都被画成「打平」，
 //               同一行还报一个具体 delta，读起来就是「红蓝都没推进」。
-function trendCell(point:TrendPoint){
-  const comparison=trendComparison(point);
+function trendCell(point:TrendPoint, previous?:TrendPoint){
+  const comparison=trendComparison(point,previous);
   if(comparison.state==='compared')
     return <span className={'tag '+trendTone(point.direction)} data-trend-state="compared">{comparison.text}</span>;
   if(comparison.state==='none')
@@ -187,11 +189,18 @@ export function trendSentence(points:TrendPoint[]){
   if(latest.averageSurvivability==null)
     return '这一轮（'+latest.day+'）没有可判定的通道，算不出平均 S，既不算进步也不算退步。';
   const to=percent(latest.averageSurvivability);
+  // §1738：盲测集清单没读到的那一天，平均 S 把保留样本也算了进去——数字换一个总体。
+  // 这句必须排在方向判断之前：不排的话「不可比」会掉进「打平」或「不能算变好变差」
+  // 两支里，各自说着错的原因。
+  if(latest.blindSetStatus==='unavailable')
+    return '这一轮（'+latest.day+'）盲测集清单没读到：平均 S 把保留样本也算了进去，数字本身带偏——既不算进步也不算退步，跟上一轮也不可比。';
   if(points.length===1)
     return '这是第一个快照（'+latest.day+'），还没有「上一轮」可比：再攒一天，这句话才有内容。';
   const previous=points[points.length-2];
   const from=percent(previous.averageSurvivability);
-  const comparison=trendComparison(latest);
+  if(previous.blindSetStatus==='unavailable')
+    return '上一轮（'+previous.day+'）盲测集清单没读到（那天的平均 S 含保留样本），所以这一轮的 '+to+' 不能算变好还是变差。';
+  const comparison=trendComparison(latest,previous);
   if(comparison.state==='none')
     return '上一轮（'+previous.day+'）算不出平均 S，所以这一轮的 '+to+' 不能算变好还是变差。';
   if(comparison.state==='unknown')
@@ -439,8 +448,12 @@ export function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean
     {summary&&<p className="muted">{summary}</p>}
     {points.length?<div className="table-wrap"><table>
       <thead><tr><th>日期</th><th>平均 S</th><th>比上一轮</th><th>报告</th><th>最弱通道</th></tr></thead>
-      <tbody>{points.map(point=><tr key={point.day}>
-        <td>{point.day}</td>
+      <tbody>{points.map((point,index)=><tr key={point.day}>
+        <td>{point.day}
+          {point.blindSetStatus==='unavailable'
+            ? <small className="muted" title="这一天盲测集清单没读到：平均 S 含保留样本，数字带偏，与邻居不可比"> 清单没读到</small>
+            : null}
+        </td>
         {/* 横条用原生 meter：长度由 value/max 交给浏览器画，纯 CSS，不引图表库、不画 SVG。
             不写成内联 style={{width:...}} 有两层理由：宽度规则会散进 JSX，跟全站 .coverage-meter
             变成两套样式；而本站 CSP 是 default-src 'self'，样式一收紧到不允许内联，那些条会静默
@@ -451,7 +464,7 @@ export function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean
             <meter min={0} max={1} value={point.averageSurvivability} aria-label={point.day+' 平均 S'}/>
             <span>{percent(point.averageSurvivability)}</span>
           </div>}</td>
-        <td>{trendCell(point)}</td>
+        <td>{trendCell(point,points[index-1])}</td>
         <td>{point.reports}{point.disguised?<small className="muted">（伪装未守住 {point.disguised}）</small>:null}</td>
         <td>{point.weakestChannel?<code>{point.weakestChannel}</code>:<span className="muted">—</span>}</td>
       </tr>)}</tbody>

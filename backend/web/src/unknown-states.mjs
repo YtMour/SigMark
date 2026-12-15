@@ -197,10 +197,18 @@ function trendArrow(direction) {
   return '';
 }
 
-export function trendComparison(point) {
+export function trendComparison(point, previous) {
   const direction = point ? point.direction : undefined;
   const delta = point ? point.delta : undefined;
-  if (direction === '') return {state: 'none', arrow: '', reason: '', text: TREND_NO_PREVIOUS};
+  if (direction === '') {
+    // 空串的两种成因要分得开：没有可比的上一轮，与「两侧有一侧盲测集清单没读到、
+    // 平均 S 换了总体」（§1738）。后端对后者也不给 delta，但原因不同，读者该知道。
+    if (point && point.blindSetStatus === 'unavailable')
+      return {state: 'none', arrow: '', reason: '', text: '盲测集清单没读到，不可比'};
+    if (previous && previous.blindSetStatus === 'unavailable')
+      return {state: 'none', arrow: '', reason: '', text: '盲测集清单没读到，不可比'};
+    return {state: 'none', arrow: '', reason: '', text: TREND_NO_PREVIOUS};
+  }
   if (direction === undefined || direction === null) {
     return {state: 'unknown', arrow: '', reason: '这一版接口没有给方向', text: ''};
   }

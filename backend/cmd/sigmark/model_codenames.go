@@ -34,6 +34,11 @@ import "strings"
 type codenameFamily struct {
 	// 允许的代号（小写）。一个型号对应多个代号是真实存在的（地区版/运营商版）。
 	codenames []string
+	// productDirs 是这个型号 /product 分区 overlay 目录的**登记值**（R1③，2026-12-15）。
+	// 语料实测：NE2213 的 14 份真机采集全部 product_dir=ym，Pixel 6 的两份真机采集
+	// product_dir=oriole——目录名与代号同名（oriole）或不同名（ym）都真实存在，
+	// 所以这张表必须分两栏记，不能拿代号栏硬套目录。
+	productDirs []string
 	// "verified" 或 "public"
 	evidence string
 }
@@ -41,13 +46,16 @@ type codenameFamily struct {
 // modelCodenameExpectations 是「型号 → 代号」的登记表。
 var modelCodenameExpectations = map[string]codenameFamily{
 	// 我们自己那台原版 Pixel 6 实测：model=Pixel 6、device=oriole、零扣分。
-	"pixel 6": {codenames: []string{"oriole"}, evidence: "verified"},
+	// product_dir=oriole 来自语料两份真机采集（22a7e8f6 / 5a03dfbc）。
+	"pixel 6": {codenames: []string{"oriole"}, productDirs: []string{"oriole"}, evidence: "verified"},
 	// 公开信息：Pixel 6 Pro = raven。
-	"pixel 6 pro": {codenames: []string{"raven"}, evidence: "public"},
+	"pixel 6 pro": {codenames: []string{"raven"}, productDirs: nil, evidence: "public"},
 	// 公开信息：一加 10 Pro（NE2213）= ovaltine；一加 9 Pro（LE2123）= lemonadep。
 	// 这一条正是自定义 ROM 样本踩中的那对：它报 NE2213 却抄了 lemonadep。
-	"ne2213": {codenames: []string{"ovaltine"}, evidence: "public"},
-	"le2123": {codenames: []string{"lemonadep"}, evidence: "public"},
+	// product_dir=ym 来自语料 14 份 NE2213 真机采集（bf9218d4 等）：目录名不同名，
+	// 代号栏硬套目录的话这台诚实机器会天天报缺口。
+	"ne2213": {codenames: []string{"ovaltine"}, productDirs: []string{"ym"}, evidence: "verified"},
+	"le2123": {codenames: []string{"lemonadep"}, productDirs: nil, evidence: "public"},
 }
 
 // modelCodenameReading 是这条通道对一份报告的全部判断，只算一次。
@@ -146,5 +154,64 @@ func modelCodenameConflict(parameters []Parameter) *scoreDeduction {
 			"两个声明各自都真实存在，凑在同一份报告里只能说明其中一个是改的。" +
 			"这可能由二手机、工程机、运营商定制版或第三方 ROM 造成，不必然是伪造——" +
 			"人工复核时先看这台机器的来源，再决定是否采信",
+	}
+}
+
+// overlayProductDir 从 overlayEvidence 里取 product_dir 的值。
+//
+// `unknown`（目录可读但没有 AOSP 命名的文件）与 `denied`（列举被拒）都不是回答，
+// 与 overlayEvidenceReadingOf 的可读路径口径同一条线。行不存在、值读不到、
+// product_dir 不在串里 → 空串，整条通道沉默。
+func overlayProductDir(parameters []Parameter) string {
+	for _, parameter := range parameters {
+		if parameter.Group+"."+parameter.Key != overlayEvidenceParameter {
+			continue
+		}
+		if parameter.Status != "AVAILABLE" || parameter.Value == nil {
+			return ""
+		}
+		for _, row := range strings.Split(*parameter.Value, " / ") {
+			value, ok := strings.CutPrefix(strings.TrimSpace(row), "product_dir:")
+			if !ok {
+				continue
+			}
+			value = strings.TrimSpace(value)
+			if value == "" || value == "unknown" || value == "denied" {
+				return ""
+			}
+			return strings.ToLower(value)
+		}
+		return ""
+	}
+	return ""
+}
+
+// modelProductDirMismatch 是 R1③（2026-12-15）：同一张表顺手核 overlay 的 product_dir。
+//
+// 型号在表里、product_dir 有回答、且它**不在**这个型号登记的两栏（代号 / 目录）里 →
+// 缺口。只有缺口一档，没有矛盾档：目录名与代号不同名是真实存在的（NE2213 的目录是 ym、
+// 代号是 ovaltine），矛盾档要等第二家 OEM 的目录登记齐、标定零误报之后才谈——
+// 与 R1②「确认误报为零再给它分值」是同一条纪律，目录这一栏不单独开例外。
+//
+// product_dir=unknown / denied、行不存在、型号不在表里 → 一个字都不说：
+// 「没登记」与「读不到」都不是设备的错。
+func modelProductDirMismatch(parameters []Parameter) *scoreUndetermined {
+	reading := modelCodenameReadingOf(parameters)
+	if !reading.modelKnown {
+		return nil
+	}
+	dir := overlayProductDir(parameters)
+	if dir == "" {
+		return nil
+	}
+	for _, expected := range append(append([]string{}, reading.family.codenames...), reading.family.productDirs...) {
+		if identityComparableForm(expected) == identityComparableForm(dir) {
+			return nil
+		}
+	}
+	return &scoreUndetermined{
+		Axis:   axisDeclaration,
+		Keys:   []string{"system.model", overlayEvidenceParameter},
+		Reason: scoreReasonModelProductDirMismatch,
 	}
 }

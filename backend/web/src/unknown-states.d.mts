@@ -17,6 +17,8 @@ export type TrendState = 'none' | 'compared' | 'unknown';
 export interface TrendPointLike {
   direction?: string | null;
   delta?: number | null;
+  /** §1738：这一刻盲测集清单读没读到（excluded / unavailable）。 */
+  blindSetStatus?: string | null;
 }
 
 export interface TrendComparison {
@@ -55,7 +57,7 @@ export function driftUnrecognizedHeadline(verdict: string): string;
 export function driftMissingVerdictHeadline(): string;
 
 export const TREND_NO_PREVIOUS: string;
-export function trendComparison(point?: TrendPointLike | null): TrendComparison;
+export function trendComparison(point?: TrendPointLike | null, previous?: TrendPointLike | null): TrendComparison;
 export function trendDeltaText(delta?: number | null): string;
 export function trendUnknownText(comparison?: TrendComparison | null): string;
 

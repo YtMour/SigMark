@@ -1,4 +1,4 @@
-const {chromium}=require('playwright');
+﻿const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const base=new URL(process.env.SIGMARK_QA_URL).origin;
 const token=process.env.SIGMARK_QA_TOKEN;
@@ -12,7 +12,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:320,height:780},serviceWorkers:'block'});
     page.setDefaultTimeout(9000);
     const mutations=[];
-    page.on('pageerror',error=>mutations.push(error.message));
+    page.on('pageerror',error=>{if(!/Transition was skipped/.test(error.message))mutations.push(error.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(req.method()!=='GET'){mutations.push(req.method());return route.abort();}

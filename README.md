@@ -10,7 +10,7 @@
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
-<img alt="App version" src="https://img.shields.io/badge/App-1.41.1-7FE0C4?style=flat-square&labelColor=0B1418">
+<img alt="App version" src="https://img.shields.io/badge/App-1.42.0-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Docs" src="https://img.shields.io/badge/docs-54%20pages-4B5563?style=flat-square">
@@ -242,10 +242,10 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
 
 | 层 | 当前 | 以什么为准 |
 | --- | --- | --- |
-| App | **1.41.1 (89)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
+| App | **1.42.0 (90)**，Android 8.0 / API 26 起 | [`app/build.gradle.kts`](app/build.gradle.kts) |
 | LAN 协议 | 字段集 **34**，词典 `sigmark-lan-fields/25`，**246** 个固定键，单份上限 **270**（246 加最多 24 条动态分区行） | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go)、[`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | 判定规则 | `sigmark-score/10`、`sigmark-profile/10`、`sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go)、[`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
-| 已发布构建 | `1.41.1`（release 签名），10 703 480 B，`sha256=9724acbf…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
+| 已发布构建 | `1.42.0`（release 签名），10 703 476 B，`sha256=d3963a5b…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
 | 真机样本 | Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29） | [设备验证记录](docs/DEVICE-VALIDATION.md) |
 
 > 逐版变更在 [版本记录](docs/RELEASE-NOTES.md)；当前待办与「已验证 / 未验证」的分界在 [交接页](docs/HANDOFF.md)。**不要**把这里的数字当实时值 —— 以构建配置与 `/readyz` 为准。

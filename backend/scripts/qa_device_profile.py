@@ -359,10 +359,12 @@ def main(browser, image, mobile_payloads):
             req = Request(base+'/api/v1/reports',data=payload,headers={
                 'X-SigMark-Client':'android-lan','Content-Type':'application/json','X-SigMark-Asset-Key':uid()})
             with urlopen(req,timeout=5) as response: saved_id=json.load(response)['reportId']
+            # 字段集版本以归档后的报告为准：服务端落库时会按自己的 latestFieldSet 重 stamp，
+            # 注入 payload 里的 12 只是注入时的身份，硬件采集页渲染的是归档值。
+            archived = get('/api/admin/reports/'+saved_id)['report']
             if is_route: route_reports.append((saved_id,source.get(('network','checkEndValidated'))=='yes'))
             elif is_usb: usb_reports.append((saved_id,source[('runtime','usbOutcome')]))
-            else: ids.append((saved_id,original['fieldSetVersion']))
-            archived = get('/api/admin/reports/'+saved_id)['report']
+            else: ids.append((saved_id,archived['fieldSetVersion']))
             assert {(p['group'],p['key']):p for p in archived['parameters']} == {
                 (p['group'],p['key']):{k:v for k,v in p.items() if k not in {'reason','errno','note'} or v is not None}
                 for p in original['parameters']}

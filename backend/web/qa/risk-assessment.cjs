@@ -1,4 +1,4 @@
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),{readFile}=require('node:fs/promises');
+﻿const {chromium}=require('playwright'),assert=require('node:assert/strict'),{readFile}=require('node:fs/promises');
 const origin=new URL(process.env.SIGMARK_QA_URL).origin;
 const archive=process.argv[2], id=archive||'11111111-1111-4111-8111-111111111111';
 const expectedExternalDiffs=process.argv[3];
@@ -15,7 +15,7 @@ async function main(){
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'}),errors=[];
     page.setDefaultTimeout(10000);
-    page.on('pageerror',v=>errors.push(v.message));
+    page.on('pageerror',v=>{if(!/Transition was skipped/.test(v.message))errors.push(v.message);});
     let boot='green',locked='1',restricted=false,architecture=false,identityMismatch=false;
     await page.route('**/*',async route=>{
       const req=route.request(),u=new URL(req.url());

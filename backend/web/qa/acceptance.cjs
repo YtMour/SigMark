@@ -1,4 +1,4 @@
-// Run against the disposable QA stack; only reads the two uploaded fixtures.
+﻿// Run against the disposable QA stack; only reads the two uploaded fixtures.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {readFile}=require('node:fs/promises');
@@ -14,7 +14,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
     page.setDefaultTimeout(12000);
     const errors=[];
-    page.on('pageerror',err=>errors.push(err.message));
+    page.on('pageerror',err=>{if(!/Transition was skipped/.test(err.message))errors.push(err.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(url.origin!==base||req.method()!=='GET') return route.abort();

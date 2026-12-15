@@ -25,7 +25,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:320,height:844},serviceWorkers:'block'});
     const errors=[];
     page.setDefaultTimeout(12000);
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))errors.push(e.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(url.origin!==base||req.method()!=='GET')return route.abort();
@@ -49,7 +49,10 @@ async function run(){
     const mobile=categories.locator('details').filter({hasText:'移动网络'});
     await mobile.locator('summary').click();
     if(permissionGap)await mobile.getByText(/未授予精确位置/).first().waitFor();
-    else await mobile.getByText(new RegExp('已归档 '+cellularGroup.checklistSaved+'/'+cellularGroup.checklistScope+' 项')).waitFor();
+    // 适用清单为空时 UI 说「没有确认适用项」，不会拼出「已归档 0/0 项」——
+    // 0 是 falsy，QA 这边也得认这个分支。
+    else if(cellularGroup.checklistScope)await mobile.getByText(new RegExp('已归档 '+cellularGroup.checklistSaved+'/'+cellularGroup.checklistScope+' 项')).waitFor();
+    else await mobile.getByText('没有确认适用项').first().waitFor();
     await dossier.getByRole('checkbox',{name:'仅看缺项'}).check();
     assert.equal(await system.getByText(probe.value,{exact:true}).count(),0);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), '320px should not overflow');

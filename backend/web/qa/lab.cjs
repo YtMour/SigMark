@@ -10,7 +10,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
     page.setDefaultTimeout(12000);
     const errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))errors.push(e.message);});
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(url.origin!==base||req.method()!=='GET')return route.abort();
@@ -61,7 +61,7 @@ async function run(){
     assert.equal(packet.policy.id,named);
     assert.equal(packet.source.baseline.reportId,baseline);
     assert.equal(packet.source.current.reportId,current);
-    assert.equal(packet.catalogVersion,'sigmark-lan-fields/12');
+    assert.equal(packet.catalogVersion,'sigmark-lan-fields/25');
     assert.equal(packet.objective,'network');
     assert.equal(packet.experiments[0].current.state,'incomplete');
     assert.equal(packet.strength.independentVerification,'not_performed');

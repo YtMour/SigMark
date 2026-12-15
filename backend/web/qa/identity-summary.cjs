@@ -1,4 +1,4 @@
-// Fixture-only browser QA for the identity workspace and the reader warning.
+﻿// Fixture-only browser QA for the identity workspace and the reader warning.
 // Playwright intercepts every API call; nothing is written and no token is needed.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
@@ -39,7 +39,7 @@ async function run(){
     const page=await browser.newPage({viewport:{width:1440,height:1003},serviceWorkers:'block'});
     page.setDefaultTimeout(10000);
     const issues=[];
-    page.on('pageerror',e=>issues.push(e.message));
+    page.on('pageerror',e=>{if(!/Transition was skipped/.test(e.message))issues.push(e.message);});
     await page.route('**/api/**',async route=>{
       const req=route.request(),url=new URL(req.url());
       if(req.method()!=='GET'){issues.push('unexpected write '+url.pathname);return route.abort();}

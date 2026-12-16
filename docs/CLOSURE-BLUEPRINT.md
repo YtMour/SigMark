@@ -55,17 +55,17 @@
 | 通道 | 载体 | 真相层 | 红方伪造代价 | S 板 | 打分/画像 |
 | --- | --- | --- | --- | --- | --- |
 | `tee.attestation` | KeyMint 签名链 + 挑战值 | TEE | 要安全世界配合，最硬 | ✅ | ✅ 证据档 |
-| `hardware.coreSet` | `/proc/cpuinfo` CPU part | 内核 | R-001 之后退化成「内核文本」 | ✅ | ✅ |
-| `hardware.cpuCapacity` | 逐核 `cpu_capacity` | 内核 | 同上（红方内核按自己的表写） | ✅ | ✅ |
-| `hardware.cmaTotal` | `/proc/meminfo` CmaTotal | 内核 | 启动参数即可改 | ✅ | ✅ |
+| `hardware.coreSet` | `/proc/cpuinfo` CPU part（内核文本 · observer=KERNEL_TEXT） | 内核文本 | R-001 之后退化成「内核文本」；无链时 G2 降级 | ✅ | ✅ |
+| `hardware.cpuCapacity` | 逐核 `cpu_capacity`（内核文本） | 内核文本 | 同上（红方内核按自己的表写） | ✅ | ✅ |
+| `hardware.cmaTotal` | `/proc/meminfo` CmaTotal（内核文本） | 内核文本 | 启动参数即可改 | ✅ | ✅ |
 | `build.overlaySoc` | overlay 构建产物代号 | 构建产物 | 要重建产物 | ✅ | ✅ |
 | `gpu.family` | GL 渲染器家族 | 驱动层 | 要换 vendor blob | ✅ | ✅ |
 | `kernel.provenance` | 内核伪文件身份 | 内核 | 与上三条会分裂，单列才有意义 | ✅ | ✅ |
 | `kernel.selinuxPolicy` | SELinux 策略厂商指纹 | 构建产物 | 要重建策略 | ✅ | ✅ |
-| DMI / virtio / hypervisor | `/sys/class/dmi`、`/sys/module`、cpuinfo flags | 固件/驱动 | DMI 双向、virtio 单向（只能定罪） | ❌ **G5** | ✅ |
-| 传感器 vendor 多重集 | `SensorManager.getSensorList` | ROM/器件 | 改机层只改声明层，**器件名抹不掉**（实测 37 项与 shell 逐项一致） | ❌ **G1** | ❌ |
+| DMI / virtio / hypervisor | `/sys/class/dmi`、`/sys/module`、cpuinfo flags | 固件/驱动 | DMI 双向、virtio 单向（只能定罪） | ✅（迭代三 G5） | ✅ |
+| 传感器 vendor 多重集 | `SensorManager.getSensorList` | ROM/器件 | 改机层只改声明层，**器件名抹不掉**（实测 37 项与 shell 逐项一致） | ✅（迭代一 G1） | ✅ |
 | ROM 产物哈希 | `system.romArtifactSha256` | 构建产物 | 客户端已装配（`RomArtifact.kt`） | ❌ 声明数 0（G6） | ✅ 台账侧 |
-| 时序旁证 | uptime × buildTime × patch × 分区日期 | 多源交叉 | 要同时改四个自洽 | ❌ **G9** | ❌ |
+| 时序旁证 | uptime × buildTime × patch × 分区日期 | 多源交叉 | 要同时改四个自洽 | ✅（迭代二 G9） | ❌ |
 
 读法：S 板缺的三条（固件、传感器、时序）正是「红方做完 R-001 之后还站得住」的剩余硬证据——
 ADVERSARY-LOOP §8 说内核三条会一起失守、只剩 MIDR 与 TEE；这份地图在它后面又加了三层
@@ -83,9 +83,9 @@ ADVERSARY-LOOP §8 说内核三条会一起失守、只剩 MIDR 与 TEE；这份
 | 洗白身份 | one-sided identity（score/3） | 闭合 |
 | 声明表外芯片关核集通道 | 正面命中登记芯片照判冲突 | 闭合 |
 | 同资产多身份演出 | S 板按资产列「身份数」列 | 半开：看得见、**没告警**（G10） |
-| 时间轴回溯（旧补丁配新构建日期） | 无 | **开着**（G9） |
-| 器件层声明改写 | 无消费方（数据在快照里） | **开着**（G1） |
-| 固件层伪装（DMI 清空冒充真机） | DMI 是双向通道，能背清白也能定罪 | 半开：只进打分（G5） |
+| 时间轴回溯（旧补丁配新构建日期） | 通道十补丁窗 180 天向量（双窗 ±45/180 天） | 闭合（迭代二） |
+| 器件层声明改写 | 通道九 digest+alias 双轴 | 闭合（迭代一） |
+| 固件层伪装（DMI 清空冒充真机） | DMI 双向 + virtio 单向 + hypervisor 护栏，进 S 板分母 | 闭合（迭代三 G5） |
 
 ---
 
@@ -202,7 +202,7 @@ ADVERSARY-LOOP §8 说内核三条会一起失守、只剩 MIDR 与 TEE；这份
 | 档 | 条目 | 理由 |
 | --- | --- | --- |
 | **P0** | G1 传感器通道 · G4 容量表补空 · G11 漂移档 | G1 数据已在报告里、只缺消费方与一次字段集升级，是「最便宜的一条新硬通道」；G4/G11 是纯表与文档 |
-| **P1** | G2 可信度降级 · G3 observer 诚实化 · G5 固件上 S 板 · G9 时序通道 | 四条都是 R-001 之后的纵深：降级与诚实化保住现有通道可信度，固件与时序补两条新证据 |
+| **P1** | G2 可信度降级 · G3 observer 诚实化 · G5 固件上 S 板 · G9 时序通道 | **迭代二/三清完**：降级与诚实化保住现有通道可信度，固件与时序补两条新证据；S 板十二通道齐 |
 | **P2** | G6 产物声明率 · G7 rro 双样本 · G8 真机门禁 · G10 分裂告警 | 纪律与告警层，依赖 P0/P1 的口径先稳定 |
 
 发布顺序不变：动判定层的条目一律服务端先升、App 后发；G1 带字段集升级，走 G8 定下的双机 diff 纪律。
@@ -284,6 +284,32 @@ vendor 签名单独**永远不定罪**。lemonadep 行的 digest 来自 f650cd7f
 - **web 层名补齐**：`layerNames` 加 `device-hal`=器件层、`time`=时序层（迭代一漏的）。
 - **活体证明**：四份合成报告打补丁窗双方向 + 启动窗 + agree，证明完进回收站；
   真机资产 `6bbfb1ed` 上 S 板十条通道齐全：sensor.fingerprint agree + time.consistency agree，S=1 5/5。
+
+### 迭代三（2026-12-16 夜）：G2 降级 · G3 诚实化 · G5 固件上板
+
+P1 剩下的三条一次清完，全是服务端，零字段集抬升、零 App 改动。
+
+- **G2 可信度降级**（`kernelTrustDemotion`）：链 Absent 且核集与声明同族 → 内核三条
+  （coreSet/capacity/cmaTotal）agree 降 no-reference；链 Unbound 且核集≠声明 → 降
+  capacity/cmaTotal，核集 conflict 保留（它是对声明的指控，不是自洽性主张，降掉它等于
+  红方用搬链缴械蓝方）。打分侧同源口径 `kernelTrustMirrorNote` 把同一句话挂进档位注记。
+  **第一版打到自己人**：诚实采集不带链是真机的常态，于是 Pixel 6 实验台（无链）核集被降、
+  测试三处翻红——这正是 G2 要的意思（无链的内核读数不再当独立证据），测试改判据不判回退。
+  看板上立刻可见分裂：带链的 NE2213 两条资产内核三条照旧 agree，无链的 Pixel 6 实验台
+  核集 no-reference，SM-S911B 实验台 conflict 不受降级影响。
+- **G3 observer 诚实化**：词典 `cpu.cpuParts` observer = `KERNEL_TEXT`（两档词表
+  kernel-register/kernel-text，无 MIDR 读取路径时一律文本档）；核集通道三条用到读数的
+  分支 detail 带同一句；词表锁测试保证升档是看得见的改动。蓝图原文说「observer 仍写
+  内核读数」——实际词典里那条 observer 是**空**，比写错更安静，这次一并命名。
+- **G5 固件通道**（`firmware.identity`，第十二条）：DMI 双向（none=真机正面回答、命中=
+  模拟器）、virtio 单向（只能定罪）、hypervisor flag 带护栏只进冲突侧（pKVM 宿主不出
+  这个 flag）。口径照 `firmwareVirtualDeductions` 搬。真机 NE2213：DMI=none + virtio
+  RESTRICTED → agree 带注；SM-S911B 实验台报告没带这两个字段 → unread 进缺口清单。
+- **活体证明**：合成雷电报告（DMI guest + virtio + hypervisor）判 conflict、真机形状判
+  agree，证明完进回收站（途中两个合成报告坑：DMI/virtio 的 source 必须写登记节点路径，
+  sysfs 通道闸会拒 `fixture`；coverage 行数要按分组对）。
+- **测试**：Go 全量绿（G2 八形状 + 落通道 + 镜像注记、G3 词表锁、G5 六状态）；
+  web 287/287 + 层名加固件层；golden 只动 mi8 一行（档位注记多了 G2 那句，逐字解释）。
 - G11：ADVERSARY-LOOP §6 的 Unbound 条目划掉（代码走读推翻，注明与第一条教训方向相反）；
   §6 第 4 条标注传感器半闭合；`qa_device_profile.py` 加 fs35 正例 + fs34 反例探针。
 - 投影上限：`sensors.fingerprint` 双侧 4096（`LanFieldLimitTest` + `limit_pairs_test.go` 成对钉住）。

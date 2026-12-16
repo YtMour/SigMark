@@ -59,6 +59,8 @@ const (
 	layerDevice = "device-hal"
 	// 通道十：构建日期、分区日期、补丁月、启动时刻——跨层的时间轴交叉，不属于任何单层。
 	layerTime = "time"
+	// 通道十二：DMI / virtio / hypervisor——固件注册出来的身份，内核之下、声明层之上。
+	layerFirmware = "firmware"
 )
 
 // 通道状态。agree/conflict 进分母；unread/no-reference 不进；missing 是我们还没有这条通道。

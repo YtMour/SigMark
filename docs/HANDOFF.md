@@ -363,3 +363,18 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   写文件跑；`powershell.exe -ExecutionPolicy Bypass -File` 执行）。
 - **资产键默认不关联是设计不是 bug**：勾选框在 LanReportDialog，后果文案在勾选框下面。
   翻默认值 = 隐私决定，要动先过 AGENTS 6。
+
+## 迭代三（2026-12-16 夜）
+
+- **G2 降级在结算之前**：`surviveOf` 先收 channels 切片、算 coreState + attestation 状态，
+  过 `kernelTrustDemotion` 把 agree 改成 no-reference（带「可信度降级：」前缀），再进 addChannel。
+  加第十三条通道时若它也是内核生成读数，把它加进降级表的键里。
+- **no-reference 不进缺口清单**：只有 missing/unread 进。降级走 no-reference 是故意的——
+  「没有参照」和「不可信」都不该抬 S，但只有 unread 才配在缺口里喊「这次没带」。
+- **固件通道的 source 闸**：`system.dmiIdentity`/`system.virtualModules` 在 `sysfsFields`，
+  合成报告 source 写错直接被 `channelAllowed` 拒（400 invalid_report，firstInvalid 只回键名）。
+  节点路径见 configuration_evidence.go。
+- **词表锁**：`TestKernelObserverVocabulary` 锁 KERNEL_ 前缀词表；将来加 MIDR 读取路径时
+  把 cpuParts 升 KERNEL_REGISTER，这条锁会翻红提醒你改它——那是设计好的翻红。
+- **golden 漂移流程**：`-update-score-golden` 后必须 `git diff` 看 golden，一行一行解释；
+  迭代三只解释 mi8 一行（EvidenceTierNote 多了 G2 镜像句）。

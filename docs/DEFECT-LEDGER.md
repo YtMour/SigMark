@@ -3363,3 +3363,29 @@ web 287/287；app 单测绿随 1.43.8。
 
 **未验证残余**：启动窗的 1h 偏移没有实测分布（时钟同步误差假设）；分区窗 30 天仍是拍的；
 oriole digest 轴还空着；MI 8 盲测集没有登记；G2/G3/G5 仍开着。
+
+## G2/G3/G5 与十二通道齐（2026-12-16 夜，迭代三，服务端零抬升）
+
+**G2 可信度降级**（[adversary_survivability_channels.go](../backend/cmd/sigmark/adversary_survivability_channels.go)
+`kernelTrustDemotion`）：链 Absent + 核集同族 → 内核三条 agree 降 no-reference；链 Unbound +
+核集≠声明 → 降 capacity/cmaTotal、核集 conflict 保留（对声明的指控不降）。打分侧同源口径
+`kernelTrustMirrorNote` 挂进 `EvidenceTierNote`。**第一版打到自己人**：诚实真机常态不带链，
+Pixel 6 实验台核集被降、三处测试翻红——那是 G2 的本意不是回退，测试改判据。看板上分裂可见：
+带链 NE2213 内核三条照旧 agree，无链实验台 no-reference，SM-S911B conflict 不受影响。
+golden 只动 mi8 一行（档位注记多了 G2 那句）。
+
+**G3 observer 诚实化**：`cpu.cpuParts` observer = `KERNEL_TEXT`；蓝图原文说「observer 仍写
+内核读数」，实际词典里是**空**——比写错更安静，这次一并命名。词表锁：KERNEL_ 前缀只许落在
+{KERNEL_REGISTER, KERNEL_TEXT}，当前只用到文本档；升档要 MIDR 读取路径先存在。
+
+**G5 固件通道**（`firmware.identity` 第十二条）：DMI 双向 / virtio 单向 / hypervisor 护栏，
+口径照 `firmwareVirtualDeductions` 搬。真机 NE2213：DMI=none + virtio RESTRICTED → agree 带注；
+SM-S911B 实验台没带字段 → unread 进缺口清单。合成雷电 conflict / 真机形状 agree 各一份活体证明。
+
+**合成报告两个新坑**：DMI/virtio 在 `sysfsFields` 里，`channelAllowed` 的通道闸会拒 source=`fixture`
+——source 必须写登记节点路径（`/sys/class/dmi/id/{...}`、`/sys/module`）；coverage 行数按分组对，
+跨组参数要各给一行。两个坑都写进 [post-fw-verify.ps1](../output/post-fw-verify.ps1)。
+
+**未验证残余**：G2 的 Unbound 分支没有端到端 fixture（链要 Google 锚验过才 Unbound，
+测试包里没有 verified-chain fixture，只钉了规则形状与镜像注记）；hypervisor 护栏没有真机
+反例（pKVM 宿主不出 flag 是推理不是实测）；G6/G7/G8/G10 仍开着；oriole digest 轴仍空。

@@ -401,18 +401,18 @@ func TestSurvivabilityKernelProvenanceChannel(t *testing.T) {
 
 	// 1) 诚实：身份核对通过，同期其它通道照旧。
 	honest := surviveFixture(map[string]string{
-		"system.socModel": "gs101",
-		"cpu.cpuParts":    surviveTensorParts,
-		"memory.cmaTotal": "652 MiB",
-		"cpu.cpuCapacity": "160/498/1024",
+		"system.socModel":         "gs101",
+		"cpu.cpuParts":            surviveTensorParts,
+		"memory.cmaTotal":         "652 MiB",
+		"cpu.cpuCapacity":         "160/498/1024",
 		kernelProvenanceParameter: honestProvenance(),
 	})
 	honestReport := surviveOf(honest, "Pixel 6")
 	if channel, ok := channelOf(honestReport, "kernel.provenance"); !ok || channel.State != surviveAgree {
 		t.Fatalf("诚实采集的内核身份应判 agree：%+v", honestReport.Channels)
 	}
-	if channel, ok := channelOf(honestReport, "hardware.coreSet"); !ok || channel.State != surviveAgree {
-		t.Fatalf("诚实采集的核集仍应 agree：%+v", honestReport.Channels)
+	if channel, ok := channelOf(honestReport, "hardware.coreSet"); !ok || channel.State != surviveNoReference {
+		t.Fatalf("诚实采集没带链：核集应被 G2 降成 no-reference（Absent + 同族）：%+v", honestReport.Channels)
 	}
 
 	// 2) 被投影（身份类）：核集读数根本不成立，不许记 agree；身份通道是冲突。
@@ -462,8 +462,13 @@ func TestSurvivabilityKernelProvenanceChannel(t *testing.T) {
 	if !ok || channel.State != surviveMissing {
 		t.Fatalf("旧报告应记 missing：%+v", channel)
 	}
-	if coreSet, ok := channelOf(legacyReport, "hardware.coreSet"); !ok || coreSet.State != surviveAgree {
-		t.Fatalf("旧报告的核集判定被新通道带偏：%+v", coreSet)
+	// 旧报告不带链：核集被 G2 降成 no-reference（Absent + 同族），但带偏它的是
+	// 「没有链」，不是 missing 的身份通道——降级原因必须点名链，detail 里不许出现
+	// 「字段集 32」那句身份通道的文案。
+	if coreSet, ok := channelOf(legacyReport, "hardware.coreSet"); !ok || coreSet.State != surviveNoReference {
+		t.Fatalf("旧报告的核集应被 G2 降成 no-reference：%+v", coreSet)
+	} else if !strings.Contains(coreSet.Detail, "可信度降级") || strings.Contains(coreSet.Detail, "字段集 32") {
+		t.Fatalf("带偏核集的像是身份通道而不是链：%+v", coreSet)
 	}
 }
 

@@ -44,6 +44,9 @@ private val diagnosticFields = mapOf(
         "kernelProvenance", "selinuxVendorEvidence",
         // 字段集 34：stat 长度 vs 实际读出字节数。
         "fileIntegrity"),
+    // 字段集 35：传感器器件指纹。聚合一行一条器件，见 SensorsCollector 的格式注释；
+    // 上限按 key 单独放宽（lanSensorFingerprintLimit），与 Go 侧 sensorFingerprintMaxLen 对齐。
+    "sensors" to setOf("fingerprint"),
     "app" to setOf("version", "appDebuggable", "debuggerConnected","package","certSha256","channel"),
 )
 
@@ -176,10 +179,20 @@ internal const val lanKernelProvenanceLimit = 1024
  */
 internal const val lanFileIntegrityLimit = 4096
 
+/**
+ * 与 Go 侧 sensorFingerprintMaxLen 对齐。
+ *
+ * 实测 37 行 × 约 55 字符 ≈ 2 KB，通用 512 会把它截在第五、六行之间——而截断后的
+ * 指纹仍然「形状合法」（行数变少不破坏行格式），判定层会拿半份器件清单去和声明对。
+ * fileIntegrity 那次是 400 拒收，这次更隐蔽：能入库、能判定、结论是错的。
+ */
+internal const val lanSensorFingerprintLimit = 4096
+
 internal fun lanFieldLimit(key: String): Int = when (key) {
     "attestationChain" -> lanAttestationChainLimit
     "kernelProvenance" -> lanKernelProvenanceLimit
     "fileIntegrity" -> lanFileIntegrityLimit
+    "fingerprint" -> lanSensorFingerprintLimit
     else -> 512
 }
 

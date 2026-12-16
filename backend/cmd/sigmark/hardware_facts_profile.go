@@ -103,6 +103,40 @@ var socProfiles = map[string]socProfile{
 	"sdm660": {"Snapdragon 660", set("0x800", "0x801"), []string{"adreno"}, "", 0},
 }
 
+// capacitySilenceReasons 给每一颗「登记了核集但 capacities / cmaMiB 为空」的芯片
+// **命名**它的沉默。
+//
+// ## 为什么空着也要写一行
+//
+// 空字符串在通道里早就被当沉默而不是通过（见上面 2026-11-28 那批的注释），
+// 但注释管不住读者：看板上一句「声明的 SoC 没有登记 capacities」会把
+// 「从没测过」「测了但只有一份样本」「设备树根本不给」三种完全不同的沉默
+// 印成同一句话。而 G4（闭合蓝图）要问的恰恰是第三种：哪一种沉默是纪律，
+// 哪一种沉默是欠账。
+//
+// 纪律的形状：capacities 升为不变量要**两份独立样本**（DEVICE-LIBRARY §二/§三），
+// 所以 2026-11-28 那批全部命名沉默等第二份；sdm845 是设备树问题；
+// mt6985 是实验台的声明壳（硬件是 gs101，读数归 gs101）。
+//
+// 守卫是 TestCapacitySilenceIsNamed：登记表里空 capacities 的芯片必须在这里
+// 有名字，这里的名字必须在登记表里且确实空着——两个方向都钉住。
+var capacitySilenceReasons = map[string]string{
+	"mt6985": "实验台声明 mt6985 但硬件是 gs101，它的 cpu_capacity 读数是 gs101 的；舰队里没有真 mt6985 设备",
+	"sm8550": "报告库里没有声明 8 Gen 2 且带 cpu_capacity 读数的样本",
+	"sm8450": "报告库里没有声明 8 Gen 1 且带 cpu_capacity 读数的样本",
+	"sm8250": "报告库里没有声明 865 且带 cpu_capacity 读数的样本",
+	"sdm845": "MI 8 的 stock kernel 4.9 不暴露 cpu_capacity；CmaTotal 是设备树值，不是 SoC 常量",
+	"sm8350": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+	"sm8475": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+	"mt6833": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+	"sm4450": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+	"sdm710": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+	"sdm660": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",
+}
+
+// capacitySilence 答「这颗芯片的 capacities 为什么空着」，没登记名字时返回空串。
+func capacitySilence(id string) string { return capacitySilenceReasons[id] }
+
 var socAliases = map[string]string{
 	"tensor": "gs101", "tensor g1": "gs101", "google tensor": "gs101",
 	"dimensity 9200+": "mt6985", "dimensity 9200": "mt6985",

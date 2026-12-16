@@ -48,6 +48,19 @@ class LanFieldLimitTest {
         // 它会把 Go 本来愿意接受的合法值截断，截断后形状不合法 → 整份报告 400。
         // 两侧数字必须相等或 Android 更大，绝不能更小。
         assertEquals(4096, lanFieldLimit("fileIntegrity"))
+        // 字段集 35：与 Go 侧 sensorFingerprintMaxLen 对齐。
+        assertEquals(4096, lanFieldLimit("fingerprint"))
+    }
+
+    @Test
+    fun `sensor fingerprint survives its own ceiling`() {
+        // 真机 37 行 × 约 55 字符 ≈ 2 KB。这里造一条 37 行的真形状载荷：
+        // 要证明的是「通用 512 截不断它」，而不是「今天恰好装得下」——
+        // 截断后的指纹形状仍然合法，判定层会拿半份器件清单去对声明，比空着更糟。
+        val rows = List(37) { i -> "$i|Vendor$i|1|${100.0 + i}|${0.01 + i}|${1.0 + i}|${10000 + i}" }
+        val value = rows.joinToString(" · ")
+        assertTrue("用例本身要越过 512，否则测不到东西", value.length > 512)
+        assertEquals(value.length, lanFieldValue(value, "fingerprint")?.length)
     }
 
     @Test

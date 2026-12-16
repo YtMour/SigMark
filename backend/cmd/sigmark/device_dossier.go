@@ -72,6 +72,7 @@ var dossierChecklist = [...]dossierRule{
 	{key: "sensors.count", label: "传感器数量"},
 	{key: "sensors.typeWakeupSummary", label: "传感器类型与唤醒能力"},
 	{key: "sensors.reportingModes", label: "传感器上报模式分布"},
+	{key: "sensors.fingerprint", label: "传感器器件指纹"},
 	{key: "sensors.fifoCount", label: "支持 FIFO 批处理的传感器数"},
 	{key: "sensors.directChannelTypes", label: "传感器直通通道类型"},
 	{key: "network.transport", label: "默认链路"},

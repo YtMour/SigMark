@@ -182,6 +182,7 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		surviveChannelAttestation(decl),
 		surviveChannelKernelProvenance(decl),
 		surviveChannelSelinuxPolicy(decl),
+		surviveChannelSensorFingerprint(read, decl),
 	} {
 		report.addChannel(channel)
 	}
@@ -268,9 +269,14 @@ func surviveChannelCapacity(read surviveReader, decl surviveDecl) surviveChannel
 				"cpu.cpuCapacity 这次没有可信读数：" + why + "，内容不进判定——不是设备没回答"}
 		}
 		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveUnread, "cpu.cpuCapacity 没读到"}
-	case !decl.known || decl.profile.capacities == "":
+	case !decl.known:
 		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveNoReference,
 			"声明的 SoC 没有登记 capacities"}
+	case decl.profile.capacities == "":
+		// 登记了核集但阶梯空着：沉默要命名（capacitySilenceReasons），
+		// 否则「从没测过」「单份样本」「设备树不给」在看板上印成同一句话。
+		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveNoReference,
+			"声明的 SoC " + decl.declaredID + " 登记了核集但 capacities 是命名沉默：" + orNone(capacitySilence(decl.declaredID))}
 	case capacity == decl.profile.capacities:
 		return surviveChannel{"hardware.cpuCapacity", "算力权重阶梯", layerKernel, surviveAgree, capacity}
 	default:
@@ -298,9 +304,12 @@ func surviveChannelCmaTotal(read surviveReader, decl surviveDecl) surviveChannel
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveConflict,
 			"实测 " + cmaText(cma) + " 的预留池是登记芯片 " + cmaOwner + " 的；" + decl.declaredPhrase() +
 				"，这个池子不是它留的"}
-	case !decl.known || decl.profile.cmaMiB == 0:
+	case !decl.known:
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveNoReference,
 			"声明的 SoC 没有登记 CmaTotal"}
+	case decl.profile.cmaMiB == 0:
+		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveNoReference,
+			"声明的 SoC " + decl.declaredID + " 登记了核集但 CmaTotal 是命名沉默：" + orNone(capacitySilence(decl.declaredID))}
 	case !cmaOK:
 		return surviveChannel{"hardware.cmaTotal", "预留连续内存", layerKernel, surviveUnread, "CmaTotal 解析失败：" + cmaRaw}
 	case cma == decl.profile.cmaMiB:

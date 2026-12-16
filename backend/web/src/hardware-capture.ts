@@ -2,7 +2,7 @@ import {parameterKey,type Parameter} from './compare.ts';
 
 export const architectureFields=['cpu.processBitness','cpu.kernelMachine','system.interfaceCapabilities','runtime.externalInputTypes'];
 export const hardwareFields=['system.gnssHardwareYear','system.gnssCapabilities','runtime.declaredInput',
-  'sensors.reportingModes','sensors.fifoCount','sensors.directChannelTypes','media.cameraModes'];
+  'sensors.reportingModes','sensors.fifoCount','sensors.directChannelTypes','media.cameraModes','sensors.fingerprint'];
 export const graphicsFields=['runtime.glesProbeResult','runtime.glesProbeVersion','runtime.glesProbeStage'];
 const keys=new Set([...architectureFields,...hardwareFields,...graphicsFields]);
 

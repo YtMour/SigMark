@@ -228,6 +228,12 @@ func (p Parameter) structuredValueAllowed(fieldSet int) (bool, bool) {
 		// 「客户端只报计数」——不钉死，它就成了第二个备注字段。
 		return len(*p.Value) <= selinuxVendorMaxLen && selinuxVendorWireValid(*p.Value), true
 	}
+	if p.Group == "sensors" && p.Key == "fingerprint" {
+		// 形状：≤64 行，每行七段（type 为整数，其余六段非空且不含 | 与 ·）。
+		// 只钉长度不钉形状的话，任何 4096 以内的字符串都合法——包括一句备注，
+		// 而这条值的全部意义就是「客户端只报器件描述」，不钉死它就成了第二个备注字段。
+		return len(*p.Value) <= sensorFingerprintMaxLen && sensorFingerprintText(*p.Value), true
+	}
 	if p.Group == "system" && p.Key == "romArtifactSha256" {
 		// 只认 64 位小写十六进制。大小写混用会让「同一份产物」在两份报告里是两种写法，
 		// 绑定的意义就没了；而放任任意字符串等于允许把一句备注当哈希。

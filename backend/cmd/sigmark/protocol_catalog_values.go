@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -243,4 +244,31 @@ func sensorsRules(key, value string) bool {
 		return true
 	}
 	return reportingModesText(value)
+}
+
+// sensorFingerprintRow 是器件指纹的一行：type 整数 + 六个非空段（vendor/version/
+// range/resolution/power/minDelay）。段内不许再出现 | 与 · ——分隔符一旦能从内容里
+// 长出来，行与行的边界就不是采集端排的那个顺序了。
+// 七段 = type + 六个数据段：首段跟在 type 后面没有前导竖线，其余五段各带一个。
+var sensorFingerprintRow = regexp.MustCompile(`^[0-9]{1,6}\|[^|·]{1,48}(\|[^|·]{1,48}){5}$`)
+
+// sensorFingerprintText 判 sensors.fingerprint：≤64 行、每行过形状。
+// 行数上限 64 来自实测 37 项加余量；超过它宁可被拒也不能截断——半份器件清单
+// 去和声明比对，比没有清单更危险。
+func sensorFingerprintText(value string) bool {
+	if strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		// 行分隔符是 " · " 不是换行：值里混进控制字符说明拼接端换了格式，
+		// 而 [^|·] 这段字符类本来会把 \n 当普通字符收进来。
+		return false
+	}
+	rows := strings.Split(value, " · ")
+	if len(rows) == 0 || len(rows) > 64 {
+		return false
+	}
+	for _, row := range rows {
+		if !sensorFingerprintRow.MatchString(row) {
+			return false
+		}
+	}
+	return true
 }

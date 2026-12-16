@@ -33,6 +33,7 @@ func TestProtocolLimitsArePinned(t *testing.T) {
 		{"kernelProvenance", kernelProvenanceMaxLen, "内核伪文件身份"},
 		{"selinuxVendorEvidence", selinuxVendorMaxLen, "策略厂商指纹"},
 		{"fileIntegrity", fileIntegrityMaxLen, "文件长度交叉校验"},
+		{"fingerprint", sensorFingerprintMaxLen, "传感器器件指纹"},
 	}
 	want := map[string]int{
 		"attestationChain":      12288,
@@ -40,6 +41,7 @@ func TestProtocolLimitsArePinned(t *testing.T) {
 		"kernelProvenance":      1024,
 		"selinuxVendorEvidence": 512,
 		"fileIntegrity":         4096,
+		"fingerprint":           4096,
 	}
 	for _, pair := range pairs {
 		if pair.ceiling != want[pair.key] {

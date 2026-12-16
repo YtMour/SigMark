@@ -14,19 +14,23 @@ import (
 //  1. App 侧的 LanFieldSetVersion 与 Go 侧 latestFieldSet 相等；
 //  2. 字典版本字符串没变；
 //  3. 新判据没有引入任何新字段（它们的输入都在字段集 34 里）。
+//
+// 2026-12-16 它第一次被「合法地」动到：字段集 34→35 加 sensors.fingerprint（通道九，
+// 器件指纹）。这类升级必须两侧同升 + 重发 APK，正是这条守卫要逼着走的路——
+// 所以数字跟着改，守卫本身一条没松。
 func TestFieldSetContractIsUntouchedByJudgementWork(t *testing.T) {
 	appSource, err := os.ReadFile("../../../app/src/main/java/com/sigmark/app/lan/LanReport.kt")
 	if err != nil {
 		t.Skip("读不到 App 侧字段集常量，跳过")
 	}
-	if !strings.Contains(string(appSource), "LanFieldSetVersion = 34") {
-		t.Fatalf("App 侧字段集变了（不再是 34）：判定链的新判据不需要它变，" +
+	if !strings.Contains(string(appSource), "LanFieldSetVersion = 35") {
+		t.Fatalf("App 侧字段集变了（不再是 35）：判定链的新判据不需要它变，" +
 			"若确实要变，必须同时升 latestFieldSet 并重发 APK")
 	}
-	if latestFieldSet != 34 {
-		t.Fatalf("服务端 latestFieldSet = %d，想要 34", latestFieldSet)
+	if latestFieldSet != 35 {
+		t.Fatalf("服务端 latestFieldSet = %d，想要 35", latestFieldSet)
 	}
-	if dictionaryVersion != "sigmark-lan-fields/25" {
+	if dictionaryVersion != "sigmark-lan-fields/26" {
 		t.Fatalf("字典版本变了：%q", dictionaryVersion)
 	}
 }

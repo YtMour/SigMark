@@ -37,6 +37,8 @@ private val securityGroups = listOf(
         "environment.userProfile","environment.drmSecurityLevel","system.partitionBuildDates","cpu.coresConfigured",
         "system.baseOs","system.bootloader") + architectureKeys),
     "组件与采集器" to listOf("system.webViewProvider","system.webViewVersion","system.webViewCode","system.systemSpl","system.vendorSpl","app.package","app.channel","app.version","app.certSha256"),
+    // 字段集 35：器件指纹单列一组——它是「器件说了什么」，上面四组都是「系统说了什么」。
+    "器件指纹" to listOf("sensors.fingerprint","sensors.count"),
     "身份核对" to identityPairs.flatMap { (left, right) -> listOf(left, right) },
     "仅本机对照" to listOf("environment.configurationDigest","environment.strongBiometrics"),
 )

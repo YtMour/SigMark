@@ -266,7 +266,7 @@ SigMark/
 │   ├── web/                  # 控制台（React 19 + Vite + Tailwind）
 │   ├── scripts/              # 构建中心、e2e / 安全 / 压测、QA 脚本
 │   └── compose.yaml          # db + api 两服务
-├── docs/                     # 54 篇设计与验收文档
+├── docs/                     # 83 篇设计与验收文档（索引见 docs/README.md）
 ├── assets/                   # README 展示素材（WebP）
 └── tools/                    # 独立观察脚本（覆盖率、ROM、root 视角）
 ```
@@ -275,9 +275,12 @@ SigMark/
 
 | 想了解 | 读这个 |
 | --- | --- |
+| **全量文档索引**（83 份各管什么） | [docs/README](docs/README.md) |
 | 架构与数据契约 | [ARCHITECTURE](docs/ARCHITECTURE.md) |
 | 当前状态 / 交接（**先读这个**） | [HANDOFF](docs/HANDOFF.md) |
 | 路线与优先级 | [ROADMAP](docs/ROADMAP.md) |
+| 红队攻防路线（矩阵 / 反向索引 / fixture） | [RED-TEAM-ROUTE](docs/RED-TEAM-ROUTE.md) |
+| 闭合蓝图（G1–G11 与 S 板通道） | [CLOSURE-BLUEPRINT](docs/CLOSURE-BLUEPRINT.md) |
 | 采集字段逐集说明 | [FRAMEWORK-DIAGNOSTICS](docs/FRAMEWORK-DIAGNOSTICS.md) |
 | 安全证据与判定口径 | [SECURITY-EVIDENCE](docs/SECURITY-EVIDENCE.md) |
 | 真机验证记录 | [DEVICE-VALIDATION](docs/DEVICE-VALIDATION.md) |

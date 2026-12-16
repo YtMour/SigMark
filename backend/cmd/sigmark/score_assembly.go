@@ -199,9 +199,21 @@ func scoreApplyBandGuards(out *deviceScore, axisBlind string) {
 	// word no matter how high the weighted number came out. The band drops to B and
 	// the number stays untouched, because the number is a sort key and the band is
 	// the conclusion.
+	//
+	// V3-W3 作用域：只有 disagreement 类扣分压 A。observation 类（冲突对里有一侧
+	// 只是目录名，如定制 ROM 的 product_dir=ym）是结构性必报的观察，不是怀疑——
+	// 诚实真机 8642a78a 曾被这一条把 94/A 压成 94/B。空 Class 当 disagreement：
+	// 旧文档与未分类编码的行为逐字节不变。
 	if out.Band == bandA {
 		for _, axis := range out.Axes {
-			if len(axis.Deductions) > 0 {
+			blocked := false
+			for _, deduction := range axis.Deductions {
+				if deduction.Class != classObservation {
+					blocked = true
+					break
+				}
+			}
+			if blocked {
 				out.Band = bandB
 				out.BandLabel = scoreBandLabels[bandB]
 				break

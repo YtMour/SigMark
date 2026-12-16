@@ -238,8 +238,11 @@ func TestOverlayPathConflictDecidedWhenCodenamePairIsUnreadable(t *testing.T) {
 
 // 不压档的**上界**：一条路径冲突对总分的贡献是 15 × 0.4 = 6 分。
 //
-// 一台本来 100/A 的干净设备带上它，落到 94 —— **B**，不是 C/D。落 B 不是副作用：
-// R11 规定任何一条扣分都不许戴 A「一致」，而这条通道抓的正是镜像自己跟自己矛盾。
+// 一台本来 100/A 的干净设备带上它，落到 94。档位是 **A**：V3-W3 把这条冲突对
+// （oriole vs ym）判成 observation 类——ym 只登记在 productDirs 栏，是目录名不是
+// 代号声明，冲突是定制 ROM 的结构性必报，不是怀疑。真机 8642a78a（诚实 Pixel 6、
+// 清除画像）正是这个形状：校准前 94/B，校准后 94/A。R11 的老语义（任何扣分压 A）
+// 钉的是 disagreement 类，边界测试见 TestR11ObservationDeductionKeepsBandA。
 func TestOverlayPathConflictCostsSixPointsOfTotal(t *testing.T) {
 	values := honestPixel6Evidence()
 	values["environment.overlayEvidence"] =
@@ -253,9 +256,9 @@ func TestOverlayPathConflictCostsSixPointsOfTotal(t *testing.T) {
 	if derefScore(score.Value) != 94 {
 		t.Fatalf("总分 = %v，想要 94（40%% × 85 + 35 + 25）", derefScore(score.Value))
 	}
-	if score.Band != bandB {
-		t.Fatalf("干净设备 + 一条路径冲突 = %v/%s，想要 94/B：R11 一有扣分就不许戴 A",
-			derefScore(score.Value), score.Band)
+	if score.Band != bandA {
+		t.Fatalf("干净设备 + 一条路径冲突 = %v/%s，想要 94/A：ym 是目录名，"+
+			"observation 类扣分不压 A（V3-W3 校准）", derefScore(score.Value), score.Band)
 	}
 	if score.Decisive || len(score.Caps) != 0 {
 		t.Fatalf("路径冲突不许产生决定性上限：decisive=%v caps=%+v", score.Decisive, score.Caps)

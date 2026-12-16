@@ -109,7 +109,8 @@ export function PageHead({section,title,description,children,className=''}:{
   const info=workspaces.find(item=>item.id===section)!;
   return <header className={'workspace-heading '+className}>
     <div className="heading-copy min-w-0">
-      <h1>{title??info.label}</h1>{description&&<p>{description}</p>}
+      {/* 斜切母题：每个工作区标题前的 0.571 平行四边形，几何身份的唯一来源 */}
+      <h1><span className="slash" aria-hidden="true"/>{title??info.label}</h1>{description&&<p>{description}</p>}
     </div>
     {children&&<div className="heading-actions">{children}</div>}
   </header>;

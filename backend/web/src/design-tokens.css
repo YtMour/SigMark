@@ -1,41 +1,81 @@
-/* Mint Clover —— 唯一一份设计令牌。
+/* 设计令牌 —— 唯一一份。2026-12-16 起参照 EVO DESIGN 规范换骨。
  *
- * 参数来自项目根目录的 DESIGN.md（https://stringers.io/styles/cards/mint-clover.md），
- * 参考图：assets/mint-clover-ref.jpg。改风格只改这一个文件，不要去改各页的色值。
+ * 上一代是 Mint Clover（DESIGN.md 薄荷系）；这一代取 EVO Tracker 的
+ * 「三平面扁平 + 0.571 斜切」架构：纯黑 / 纯白 / Evo 蓝，0px 圆角，零投影，
+ * 蓝只留给「要你点的」与「要你记住的」。规范原文在本地 EVO DESIGN 文件夹
+ * （EVO_DESIGN_SYSTEM.zh-CN.md + design-system/components/tokens.css）。
  *
- * 这套风格的三条硬规矩（照抄原文档）：
- *   1. 舞台近黑、卡片炭灰、药丸炭灰——只有三层中性色，没有边框、没有阴影；
- *   2. 薄荷渐变**只**给进度、徽记、图表和「已选」状态；主按钮永远是纯白胶囊 + 黑字；
- *   3. 标题与问句用衬线（New York 一类的编辑体），其余用系统无衬线。
+ * 双主题是规范的一等公民：暗面 = 规范 dark（#0A0B0D / #16181D / #1E222B），
+ * 亮面 = 规范 light（#FFFFFF / #F3F5F8 / #E6EAF0）。控制台默认跟系统。
  *
- * 命名分两段：`--mc-*` 是设计令牌（照参数的词），下面「语义别名」把仓库里既有的
- * `--panel / --alt / --border / --muted / --mint` 指过来——这样几十个组件的既有 CSS
- * 一行都不用改，换肤是改这里而不是改它们。
+ * 命名分两段没变：`--mc-*` 是设计令牌（名字沿用，值换骨），下面「语义别名」
+ * 把仓库里既有的 `--panel / --alt / --border / --muted / --mint` 指过来——
+ * 几十个组件的既有 CSS 一行都不用改，换肤仍然只改这一个文件。
+ * 斜切母题、tabular 数字、Chakra Petch 的用法见文件尾「EVO 层」。
  */
 
-:root {
-  /* 品牌色：薄荷只用于强调，不用来铺面 */
-  --mc-primary: #4CE09D;
-  --mc-primary-high: #8EEDB4;
-  --mc-primary-low: #2EB878;
-  --mc-primary-deep: #0F2A1E;
-  --mc-primary-on-light: #1FA567;
-  --mc-cta: #FFFFFF;
-  --mc-cta-ink: #000000;
+/* Chakra Petch 自托管：规范明禁第三方 CDN，字体随包走。
+ * 三个 weight 的 woff2 从 Google Fonts 拉丁子集下载后落在 public/fonts/。 */
+@font-face {
+  font-family: "Chakra Petch";
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/ChakraPetch-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Chakra Petch";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/ChakraPetch-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Chakra Petch";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/ChakraPetch-700.woff2") format("woff2");
+}
 
-  /* 暗色三层：舞台 → 卡片 → 药丸 */
-  --mc-stage: #070809;
-  --mc-card: #151719;
-  --mc-chip: #1D2024;
-  --mc-raised: #26292E;
-  /* 发丝线：DESIGN.md 给的是 #2A2D31，但它对卡片底 #151719 只有 1.299:1，
-     差 0.001 卡在 test/a11y-contrast 的 1.3:1 门槛下。这里提亮 3 个色阶到
-     #2D3034（1.36:1），肉眼分不出，指标过得去——「改坏了就红」的守卫不该被调低。 */
-  --mc-hairline: #2D3034;
-  --mc-ink: #F4F1EA;
-  --mc-text: #D9D6CF;
-  --mc-secondary: #8D9196;
-  --mc-tertiary: #5C6065;
+:root {
+  /* EVO 三平面品牌色：obsidian / paper / cobalt + 暗底高亮蓝 */
+  --mc-obsidian: #0A0B0D;
+  --mc-paper: #FFFFFF;
+  --mc-cobalt: #0F47C4;
+  --mc-cobalt-hi: #6B98F2;
+  --mc-cut: 0.571;
+
+  /* 强调与主操作：蓝只给「要点」与「要记」；主按钮 cobalt 实底白字 */
+  --mc-primary: var(--mc-cobalt-hi);
+  --mc-primary-high: #8EB4F7;
+  --mc-primary-low: #4A7BE0;
+  --mc-primary-deep: #0C2A66;
+  --mc-primary-on-light: var(--mc-cobalt);
+  --mc-cta: var(--mc-cobalt);
+  --mc-cta-ink: #FFFFFF;
+
+  /* 语义四色（暗面取值；亮面在下面的 light 块里换） */
+  --mc-ok: #5CE0A6;
+  --mc-bad: #FF7878;
+  --mc-warn: #F4C464;
+  --mc-info: #B894FF;
+
+  /* 暗面三层：舞台 → 卡片 → 次平面 */
+  --mc-stage: #0A0B0D;
+  --mc-card: #16181D;
+  --mc-chip: #1E222B;
+  --mc-raised: #1E222B;
+  /* 发丝线：暗面 rgba(255,255,255,.20)；对 #16181D 约 1.4:1，过 a11y 守卫的 1.3:1。 */
+  --mc-hairline: rgba(255, 255, 255, 0.2);
+  --mc-hairline-strong: rgba(255, 255, 255, 0.36);
+  --mc-row-hover: #171D28;
+  --mc-row-focus: #121D36;
+  --mc-sticky-head: #16181D;
+  --mc-ink: #FFFFFF;
+  --mc-text: #FFFFFF;
+  --mc-secondary: #A8B3C4;
+  --mc-tertiary: #8D99AC;
 
   /* 圆角：DESIGN.md 的原始值是**手机**基准（402pt 宽），照搬到桌面会把小卡片啃成胶囊，
      视觉上发黏。所以这里分两套：
@@ -48,12 +88,15 @@
   --mc-radius-row: 24px;
   --mc-radius-card: 28px;
   --mc-radius-panel: 32px;
-  --mc-radius-full: 9999px;
+  /* EVO 的 chip 与按钮是直角：胶囊只留在 App 的 MintClover 对照层里。 */
+  --mc-radius-full: 0px;
 
-  --mc-web-radius-tag: 8px;
-  --mc-web-radius-row: 10px;
-  --mc-web-radius-card: 12px;
-  --mc-web-radius-panel: 14px;
+  /* EVO 零装饰原则：桌面一律 0px 圆角。上面那组手机基准值留档给 App 对照文档，
+     页面规则只认下面四个 0——药丸、标签、卡片、面板全部直角加发丝线。 */
+  --mc-web-radius-tag: 0px;
+  --mc-web-radius-row: 0px;
+  --mc-web-radius-card: 0px;
+  --mc-web-radius-panel: 0px;
 
   /* 间距：上面一组是文档原值（手机基准），控制台不用它们。 */
   --mc-space-screen: 20px;
@@ -76,81 +119,101 @@
   /* 药丸/标签统一 32px：40pt 是手机基准，桌面缩到 32 才像标签而不是按钮。 */
   --mc-web-chip-height: 32px;
 
-  /* 字阶：衬线负责标题，无衬线负责其余 */
-  --mc-serif: "New York", "Iowan Old Style", "Palatino Linotype", "Songti SC", Georgia, serif;
-  --mc-sans: system-ui, "Microsoft YaHei", -apple-system, "Segoe UI", sans-serif;
+  /* 字族：拉丁与数字走 Chakra Petch（自托管），中文与正文走 YaHei 系。
+     规范禁止把 Chakra Petch 套到正文长句上——它只出现在标题、按钮、数字与指标。 */
+  --mc-latin: "Chakra Petch", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --mc-serif: var(--mc-latin);
+  --mc-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --mc-mono: "Cascadia Mono", Consolas, "SFMono-Regular", ui-monospace, monospace;
 
-  --mc-type-hero: 600 34px/1.08 var(--mc-serif);
-  --mc-type-page-title: 600 34px/1.1 var(--mc-serif);
-  --mc-type-detail-title: 700 38px/1.05 var(--mc-serif);
-  --mc-type-card-title: 600 26px/1.15 var(--mc-serif);
-  --mc-type-section: 600 22px/1.2 var(--mc-serif);
-  --mc-type-question: 400 20px/1.25 var(--mc-sans);
-  --mc-type-cta: 600 18px/1 var(--mc-sans);
-  --mc-type-row-title: 600 17px/1.25 var(--mc-sans);
-  --mc-type-chip: 400 16px/1 var(--mc-sans);
-  --mc-type-body: 400 15px/1.4 var(--mc-sans);
-  --mc-type-meta: 400 13px/1.3 var(--mc-sans);
+  /* 字阶：后台字阶（规范 7.1）——正文 13.5/1.55，标签 12/700，数字一律 tabular */
+  --mc-type-hero: 700 34px/1.18 var(--mc-latin);
+  --mc-type-page-title: 700 34px/1.18 var(--mc-latin);
+  --mc-type-detail-title: 700 38px/1.15 var(--mc-latin);
+  --mc-type-card-title: 700 22px/1.25 var(--mc-latin);
+  --mc-type-section: 700 20px/1.25 var(--mc-latin);
+  --mc-type-question: 400 17px/1.4 var(--mc-sans);
+  --mc-type-cta: 600 14px/1.2 var(--mc-latin);
+  --mc-type-row-title: 600 15px/1.3 var(--mc-latin);
+  --mc-type-chip: 400 12px/1.2 var(--mc-sans);
+  --mc-type-body: 400 13.5px/1.55 var(--mc-sans);
+  --mc-type-meta: 400 12px/1.4 var(--mc-sans);
+  --mc-type-label: 700 12px/1.4 var(--mc-sans);
 
-  /* 薄荷渐变：只给这几处用 */
-  --mc-gradient: linear-gradient(180deg, #8EEDB4 0%, #4CE09D 52%, #2EB878 100%);
+  /* EVO 零渐变：进度条与徽记用纯色 accent。令牌名留着，值摊平。 */
+  --mc-gradient: var(--mc-cobalt);
 
   /* 语义别名：把仓库里既有的变量名指到令牌上。
-     `--mint` 改成品牌薄荷；`--amber` 只用于提示，别拿它当第二个强调色。 */
+     `--mint` 这个名字沿用（几十个组件还在写它），值已经是 EVO 强调蓝。 */
   --panel: var(--mc-card);
   --alt: var(--mc-chip);
   --border: var(--mc-hairline);
+  --border-strong: var(--mc-hairline-strong);
   --muted: var(--mc-secondary);
   --mint: var(--mc-primary);
-  --amber: #F5CA96;
+  --accent: var(--mc-primary);
+  --row-hover: var(--mc-row-hover);
+  --row-focus: var(--mc-row-focus);
+  --sticky-head: var(--mc-sticky-head);
+  --amber: var(--mc-warn);
   background: var(--mc-stage);
   color: var(--mc-text);
 }
 
-/* 浅色：同一套令牌换一列值。页面本身没有切主题的开关，这里只保证「系统要求浅色」时不瞎。 */
+/* 浅色：规范 light 平面整列换值——bg 纯白、plane #F3F5F8、plane-hi #E6EAF0，
+   强调蓝回到 cobalt（暗底高亮蓝 #6B98F2 在白底上过不了对比度）。 */
 @media (prefers-color-scheme: light) {
   :root {
-    --mc-stage: #F6F5F1;
-    --mc-card: #FFFFFF;
-    --mc-chip: #ECEBE6;
-    --mc-raised: #E2E1DB;
-    --mc-hairline: #E0DED8;
-    --mc-ink: #101213;
-    --mc-text: #2A2D30;
-    --mc-secondary: #6E7277;
-    --mc-tertiary: #A3A6AA;
-    --mc-primary: #1FA567;
-    --mc-primary-high: #34C97F;
-    --mc-primary-low: #178450;
+    --mc-stage: #FFFFFF;
+    --mc-card: #F3F5F8;
+    --mc-chip: #E6EAF0;
+    --mc-raised: #E6EAF0;
+    --mc-hairline: rgba(10, 11, 13, 0.16);
+    --mc-hairline-strong: rgba(10, 11, 13, 0.34);
+    --mc-row-hover: #EDF2FA;
+    --mc-row-focus: #E9EFFB;
+    --mc-sticky-head: #EAECEF;
+    --mc-primary: var(--mc-cobalt);
+    --mc-primary-high: #4A7BE0;
+    --mc-primary-low: #0C3BA6;
     --mc-primary-deep: #DDF6E8;
+    --mc-ok: #0E6B43;
+    --mc-bad: #C42525;
+    --mc-warn: #8A4E00;
+    --mc-info: #5B28B5;
+    --mc-ink: #0A0B0D;
+    --mc-text: #0A0B0D;
+    --mc-secondary: #3F4B5E;
+    --mc-tertiary: #4E5A6E;
     color-scheme: light;
   }
 }
 
-/* ── 基础面：舞台、正文、衬线标题 ───────────────────────────── */
+/* ── 基础面：舞台、正文、拉丁标题 ─────────────────────────── */
 body {
   background: var(--mc-stage) !important;
   color: var(--mc-text);
   font-family: var(--mc-sans);
-  font-size: 15px;
-  line-height: 1.4;
+  font-size: 13.5px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
 h1, h2, h3, h4,
 .page-title, .panel-title, .section-title, .console-title {
-  font-family: var(--mc-serif);
+  font-family: var(--mc-latin);
   color: var(--mc-ink);
   letter-spacing: -0.01em;
+  font-weight: 700;
 }
-h1 { font-size: 34px; font-weight: 600; line-height: 1.1; }
-h2 { font-size: 26px; font-weight: 600; line-height: 1.15; }
-h3 { font-size: 22px; font-weight: 600; line-height: 1.2; }
-h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
+h1 { font-size: 34px; line-height: 1.18; }
+h2 { font-size: 22px; line-height: 1.25; }
+h3 { font-size: 17px; line-height: 1.3; }
+h4 { font-size: 14px; line-height: 1.35; }
 
 .muted { color: var(--mc-secondary); }
 
-/* ── 卡片与面板：靠「黑→炭」的两级抬升分层，不加边框与阴影 ────────── */
+/* ── 卡片与面板：平面差分层（stage → plane → plane-hi），零阴影 ── */
 .panel, .card, .console-panel, .metric-card, .inset, .release-front, .build-status-strip {
   background: var(--mc-card);
   border: 0;
@@ -158,93 +221,126 @@ h4 { font-size: 17px; font-weight: 600; line-height: 1.25; }
   box-shadow: none;
 }
 
-/* 药丸：标签、筛选、段控的底 */
+/* 标签与芯片：直角 + 发丝线描边（规范 badge：line-strong 边框 + muted 字）。
+   「已选」才上 cobalt 实底白字——蓝只给要你点的。 */
 .chip, .pill, .tag {
-  display: inline-flex;   /* min-height 只对 flex/block 生效，光写高度标签还是内联字高 */
+  display: inline-flex;
   align-items: center;
-  background: var(--mc-chip);
-  color: var(--mc-text);
-  border: 0;
-  border-radius: var(--mc-radius-full);
-  min-height: var(--mc-web-chip-height); /* 40pt 是手机药丸；桌面上缩到 32 才像标签而不像按钮 */
-  padding: 0 12px;
-  font-size: 16px;
+  background: transparent;
+  color: var(--mc-secondary);
+  border: 1px solid var(--mc-hairline-strong);
+  border-radius: var(--mc-web-radius-tag);
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
 }
-
-/* 「已选」状态才允许用实心薄荷 + 舞台色字 */
 .chip[aria-pressed="true"], .chip.is-active, .chip.selected,
 .pill[aria-pressed="true"], .pill.is-active {
-  background: var(--mc-primary);
-  color: var(--mc-stage);
+  background: var(--mc-cta);
+  color: var(--mc-cta-ink);
+  border-color: var(--mc-cta);
   font-weight: 600;
 }
 
-/* ── 动作：主按钮纯白胶囊 + 黑字；次要动作是安静的炭灰胶囊 ────────── */
+/* ── 动作：主按钮 cobalt 实底白字、40px 高、直角；次要动作描边 ghost ── */
 button {
-  border-radius: var(--mc-web-radius-card); /* 一般按钮不用胶囊：胶囊只留给筛选药丸与主行动 */
-  font-family: var(--mc-sans);
+  border-radius: 0;
+  font-family: var(--mc-latin);
   border: 0;
 }
 button.primary, button[type="submit"], .cta, .button-primary {
   background: var(--mc-cta);
   color: var(--mc-cta-ink);
   font-weight: 600;
-  font-size: 18px;
-  min-height: var(--mc-cta-height);
-  padding: 0 26px;
+  font-size: 14px;
+  min-height: 40px;
+  padding: 0 20px;
+  border: 2px solid var(--mc-cta);
 }
 button.primary:hover, .cta:hover, .button-primary:hover {
-  background: #F2F0EA;
+  background: var(--mc-primary-low);
+  border-color: var(--mc-primary-low);
 }
 button.ghost, button.secondary, .button-secondary {
-  background: var(--mc-chip);
+  background: transparent;
   color: var(--mc-text);
-  min-height: 44px;
-  padding: 0 18px;
+  border: 2px solid var(--mc-hairline-strong);
+  min-height: 40px;
+  padding: 0 16px;
 }
-button.ghost:hover, .button-secondary:hover { background: var(--mc-raised); }
+button.ghost:hover, .button-secondary:hover {
+  background: var(--mc-row-hover);
+  border-color: var(--mc-text);
+}
 button:disabled { opacity: .45; cursor: not-allowed; }
 
-/* ── 输入：卡片色底 + 无边框，聚焦时才亮起薄荷 ──────────────── */
+/* ── 输入：平面底 + 发丝线，聚焦亮蓝 ──────────────────────── */
 input, select, textarea {
   background: var(--mc-card);
   color: var(--mc-text);
   border: 1px solid var(--mc-hairline);
-  border-radius: var(--mc-web-radius-row);
-  padding: 12px 16px;
+  border-radius: 0;
+  padding: 10px 12px;
   font-family: var(--mc-sans);
-  font-size: 15px;
+  font-size: 13.5px;
+  min-height: 40px;
 }
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--mc-primary);
-  box-shadow: 0 0 0 3px rgba(76, 224, 157, .16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc-primary) 18%, transparent);
 }
 ::placeholder { color: var(--mc-tertiary); }
 
-/* ── 表格：去掉框线，用留白与发丝线分隔 ───────────────────── */
+/* ── 表格：发丝线分隔、label-ops 列头、row-hover 行 ───────── */
 table { border-collapse: collapse; width: 100%; }
 th {
   text-align: left;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
-  color: var(--mc-tertiary);
+  font-family: var(--mc-sans);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--mc-secondary);
+  background: var(--mc-sticky-head);
   padding: 10px 12px;
-  border-bottom: 1px solid var(--mc-hairline);
+  border-bottom: 1px solid var(--mc-hairline-strong);
 }
-td { padding: 12px; border-bottom: 1px solid var(--mc-hairline); }
-tbody tr:hover { background: var(--mc-chip); }
+td { padding: 10px 12px; border-bottom: 1px solid var(--mc-hairline); }
+tbody tr:hover { background: var(--mc-row-hover); }
 
-/* ── 进度与强调：只有这几处允许绿 ──────────────────────── */
+/* ── 进度与强调：纯色，零渐变 ─────────────────────────────── */
 progress, .progress-bar, .meter > span {
   accent-color: var(--mc-primary);
 }
 .progress-bar > span, .meter > span { background: var(--mc-gradient); }
 
-a { color: var(--mc-primary-high); text-decoration: none; }
-a:hover { color: var(--mc-primary); }
+a { color: var(--mc-primary); text-decoration: none; }
+a:hover { color: var(--mc-primary-high); }
+
+/* ===== EVO 层：斜切母题、拉丁数字、焦点环 ===== */
+
+/* 斜切块：标题前的 0.571 平行四边形，几何身份的唯一来源。
+   斜边角度 = atan(.571) ≈ 29.74°；高度跟着字号走。 */
+.slash {
+  display: inline-block;
+  width: .9em;
+  height: .72em;
+  margin-right: .42em;
+  background: var(--mc-primary);
+  clip-path: polygon(22.9% 0, 100% 0, 77.1% 100%, 0 100%);
+}
+
+/* 数字与英文：Chakra Petch + tabular-nums，行内数字宽度一致、列才对得齐。 */
+.latin, .num {
+  font-family: var(--mc-latin);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+:focus-visible {
+  outline: 3px solid var(--mc-primary);
+  outline-offset: 2px;
+}
 hr { border: 0; border-top: 1px solid var(--mc-hairline); }
 code, pre, kbd {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;

@@ -131,6 +131,15 @@
 > rro 通道跟画像走、product_dir 不跟——`conflict:rro!=product_dir` 行是画像切换的指纹。
 > 见 [缺陷总账](DEFECT-LEDGER.md) 真机验证轮一节。
 >
+> **同日下午补记**：切换与身份读数各归各位——切换走 `com.ym.deviceprofile` 的 UI（厂商下拉 →
+> 搜索 → 机型行两级选择器 → 应用实验画像 → 实验确认对话框「确认实验应用」），清除画像恢复真机；
+> 身份读数全部取上传报告，不再 adb shell getprop。三份报告：`e8029606`（pixel_6 经 UI 应用，
+> 缺口出声 82/B）、`8642a78a`（清除画像恢复真机，缺口照旧出声 94/B——ym 是 ROM 的 /product/overlay
+> 目录，不是画像 artefact；真机还露 vendor_dir=oriole / sku=GR1YH，cpufreq/gles 读到了）、
+> `a7e80f99`（oneplus_10_pro 经 UI 回基线，九条 undetermined 台架形状、无 R1③，72/B）。
+> 新观察：清除→重apply 一圈后 rro 通道不跟画像切回（a7e80f99 的 NE2213 画像下读 rro:oriole，
+> 广播路径同画像读 rro:lemonadep）——「rro 跟画像走」加限定：跟的是首次激活。
+>
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、
 > 共享数据层 `api-cache.ts`。详见 [控制台页面](WORKSPACE-UI.md)、[测试·压力·安全](TESTING-STRESS-SECURITY.md)。

@@ -3062,3 +3062,32 @@ R1③ 的出声靠画像矩阵换机型。
 - 无 App 改动、无服务端改动、无发版——纯台架 + 活后台操作轮。
 - 新增 `backend/web/qa/adversary-trend.cjs`（独立使用，不在 run-browser-qa.cjs 的清单里：
   它要的是 unavailable 窗口，不是常跑回归）。
+
+### 真机验证轮补记（2026-12-16 下午）：切换改走画像 App UI，身份读数改走报告
+
+上午那遍用 `am broadcast APPLY_PROFILE` 切换、用 `adb shell getprop` / `run-as getprop` 读身份。
+两条纪律改正：**身份读数走上传的报告**——App 的作用就是报「应用看见什么」，shell 读数
+（GR1YH 那一套）是承载硬件的视角，不是证据；**切换走 `com.ym.deviceprofile` 的 UI**——
+画像功能就是给手点的，广播是驱动的后门。
+
+- **UI 操作链**（记档，下次别再猜）：换机画像页 → 厂商下拉（**Gboard 弹起来会盖住下拉**，
+  先 BACK 收键盘再点下拉）→ 搜索框（Gboard 拼音把字母 keyevent 吃进 composition——
+  「oriole」打成「我IO呢」；点 globe 切英文再打，或只搜数字/型号）→ 机型行是**两级选择器**：
+  点行弹出 ListView 弹窗，再点弹窗里的条目才选中 → 应用实验画像 → **实验确认对话框**
+  （保持当前 / 确认实验应用）。上午「应用了没生效」「莫名被清除」的乱账全在这个对话框上：
+  第一下点应用只是弹对话框，第二下落在「保持当前」上就什么都没收。清除画像没有对话框，点了就清。
+  头部「已启用 · 第 N 代 · 发布一致」是 App 自己的读法，N 跟着代际走。
+- **三份报告**（全是应用视角证据，UI 路径重走）：
+  - `e8029606`（pixel_6 经 UI 应用，第 866 代）：`MODEL_PRODUCT_DIR_MISMATCH` 出声，82/B；
+  - `8642a78a`（清除画像 = 恢复真机）：**缺口照旧出声**，94/B——ym 是 ROM 的 /product/overlay
+    目录，不是画像 artefact，真机设计也报；真机还多露两件事：`vendor_dir=oriole`（画像下是
+    unknown）、`sku=GR1YH`（画像下 GB7N6），cpufreq/gles 读到了（缺口 6→3 条）；
+  - `a7e80f99`（oneplus_10_pro 经 UI 应用，第 868 代，台架基线）：72/B，九条 undetermined
+    全是台架形状，**没有 MODEL_PRODUCT_DIR_MISMATCH**——沉默保住。
+- **新观察（记档不进判据）**：a7e80f99 的 NE2213 画像下 rro 通道读 `rro:oriole`，而广播路径
+  的同一画像（d86f3349）读 `rro:lemonadep`——清除→重apply 这一圈之后 **RRO 激活层没跟画像
+  切回**（怀疑 gs101 overlay stayed enabled）。`conflict:rro:oriole!=product_dir:ym` 仍成立，
+  R1③ 的判据不看 rro，不影响出声/沉默；但「rro 跟画像走」这句话要加限定：它跟的是
+  **首次激活**，切回这一圈它跟丢了。
+- **代际算术**：864（基线）→ 866（pixel_6 经 UI）→ 清除 → 868（oneplus_10_pro 经 UI）。
+  865 被上午那通误触吃掉。

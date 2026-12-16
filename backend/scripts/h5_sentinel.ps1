@@ -1,4 +1,4 @@
-﻿param([string]$Repo = "<REPO>")
+param([string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path)
 # H5 哨兵：跑那条「第 1 对在真实语料上一次都没判过」的测试。
 # 它是**常驻红**的哨兵，默认被 Skip 掉（否则每轮 `go test` 都红，真正的回归红会淹在噪声里）。
 $ErrorActionPreference = "Continue"

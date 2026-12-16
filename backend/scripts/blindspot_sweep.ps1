@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 全库盲区扫描：哪些字段改了没人发现（判据的公共盲区）。
 
@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
   [string]$Base = 'http://127.0.0.1:48272',
-  [string]$Token = 'YM',
+  [string]$Token = $env:SIGMARK_QA_TOKEN,
   [string]$Container = 'sigmark-lan-db-1',
   [int]$MinProbes = 2
 )

@@ -29,9 +29,9 @@ param(
   [switch]$Apply,
   [switch]$SkipBackup,
   [string]$Base = 'http://127.0.0.1:48272',
-  [string]$Token = 'YM',
+  [string]$Token = $env:SIGMARK_QA_TOKEN,
   [string]$Container = 'sigmark-lan-db-1',
-  [string]$BackupDir = '<REPO>\backend\var',
+  [string]$BackupDir = (Join-Path $PSScriptRoot '..\..\backend\var'),
   # 钉死的复现样本：不参与清理。e2e 依赖它验证「声明与实测矛盾 → suspicious」，
   # 清掉它不会让检查变红——它会变成一条 404，而 404 很容易被当成「样本没了很正常」。
   [string[]]$Pinned = @('e81b58de-cbc9-41ec-aba1-c577cec489bc')

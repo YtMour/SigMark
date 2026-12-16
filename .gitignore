@@ -54,3 +54,9 @@ dsh-image-gen/
 
 # L1 端上判定：wasm 是 Go 判定链的构建产物（verdictWasm 任务每次 release 重建），不进仓库
 app/src/main/assets/verdict/verdict.wasm
+
+# 构建产物与本地输出（2026-12-16 泄漏擦洗轮：从版本库摘出）
+backend/cmd/sigmark/sigmark.exe
+backend/sigmark.test.exe
+__pycache__/
+backend/output/

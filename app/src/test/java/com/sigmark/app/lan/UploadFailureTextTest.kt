@@ -82,7 +82,7 @@ class UploadFailureTextTest {
     fun `socket level failures classify as unreachable`() {
         // 服务没起 → ConnectException；手机没网/路由器不转发 → SocketTimeoutException / UnknownHostException。
         for (error in listOf(IOException("connect failed"), ConnectException("Connection refused"),
-                SocketTimeoutException("timeout"), UnknownHostException("<LAN-IP>"))) {
+                SocketTimeoutException("timeout"), UnknownHostException("127.0.0.1"))) {
             assertEquals("error=$error", UploadFailure.Unreachable(origin), uploadFailureOf(error, origin))
         }
     }

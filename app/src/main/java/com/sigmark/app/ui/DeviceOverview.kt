@@ -140,11 +140,15 @@ internal fun DeviceOverview(
         verticalArrangement = Arrangement.spacedBy(Space.Md),
     ) {
         OverviewCard(snapshot)
-        if (snapshot == null && saved.isNotEmpty()) OutlinedButton(onClick = onShelf) { Text("上传报告") }
+        if (snapshot == null && saved.isNotEmpty()) OutlinedButton(onClick = onShelf,
+            shape = RoundedCornerShape(RadiusSmall)) { Text("上传报告") }
         if (snapshot != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
-                Button(enabled = !busy, onClick = { onCollectAll(CapturePlan.FULL) }, modifier = Modifier.weight(1f)) { Text("整体获取") }
-                if (lanEnabled) OutlinedButton(enabled = !busy, onClick = onShelf, modifier = Modifier.weight(1f)) {
+                Button(enabled = !busy, onClick = { onCollectAll(CapturePlan.FULL) }, modifier = Modifier.weight(1f),
+                    // M3 Button 的默认形状是整胶囊，主题 shapes 管不到它：显式压成直角。
+                    shape = RoundedCornerShape(RadiusSmall)) { Text("整体获取") }
+                if (lanEnabled) OutlinedButton(enabled = !busy, onClick = onShelf, modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(RadiusSmall)) {
                     Text("上传报告")
                 }
             }
@@ -210,7 +214,8 @@ internal fun DeviceOverview(
             }
         }
         if (accessActions.any { it != AccessAction.RECHECK }) {
-            OutlinedButton(enabled = !busy, onClick = onRecheck, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(enabled = !busy, onClick = onRecheck, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(RadiusSmall)) {
                 Text("处理采集所需权限")
             }
         }

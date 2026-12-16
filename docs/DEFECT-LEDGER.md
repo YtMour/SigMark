@@ -2995,3 +2995,70 @@ release 包走「检查更新」通道从 1.38.0 debug 升上来的路径（构�
   真机上列写入路径只走过 excluded。
 - **R1③ 的真机出声**：两条真阳都来自 12-11 语料重放，没有一台真机现场报过这条缺口
   （NE2213 诚实件沉默是预期，伪装件的缺口要等下一次台架伪装）。
+
+### 真机验证轮（2026-12-16）：收口轮的两条未验证项
+
+上面两条都在活后台 + 台架上走完了，一条不用新设备——§1738 的失败点钉在一张表上，
+R1③ 的出声靠画像矩阵换机型。
+
+**A · §1738 unavailable 分支（改表名制造一次真失败）**
+
+- **失败点**：`blindSetFlags`（adversary_survivability.go:224）只查一张表
+  `SELECT label, kind FROM adversary_blind_set`——这张表读失败，`blind.Err` 立起来，
+  `surviveFleetOf` 落 unavailable。配方因此是 `ALTER TABLE … RENAME`，不是断网。
+- **基线**：fleet `excluded`；当日行 2026-12-16 `excluded`；表里 1 行。
+- **四处核对**（RENAME 后 `GET /api/admin/adversary/survivability`）：
+  1. fleet `blindSetStatus=unavailable`，note 改口「**盲测集清单这次没读到**：这一版的报告计数
+     与平均 S 把保留样本也算了进去，不能与前几轮对比，也不能拿它给规则打分」；
+  2. 服务端日志 `adversary blind set query failed: ERROR: relation "adversary_blind_set"
+     does not exist (SQLSTATE 42P01)`；
+  3. 当日行 ON CONFLICT 覆写成 `unavailable`（12-15 行留 `excluded`——同一天反复刷只留一行）；
+  4. history：12-15 `excluded` → 12-16 `unavailable`，`direction=''`、`delta=null`——
+     delta 抑制在两个方向里的那一个生效。
+- **控制台**：趋势块当日行挂「清单没读到」徽标、「比上一轮」格是「盲测集清单没读到，不可比」
+  而不是「没有可比的上一轮」、人话总结先答状态（「这一轮（2026-12-16）盲测集清单没读到……
+  既不算进步也不算退步，跟上一轮也不可比」）。拍屏 `output/adversary_trend_unavailable.png`，
+  脚本 `backend/web/qa/adversary-trend.cjs`（route 拦截注 Bearer 头；选择器
+  `section:has(> .pane-title > h2#survive-trend)`——TrendPanel 外层是 `section.panel`，
+  第一版写 `div:has(...)` 等了 30 秒超时，红得对）。
+- **回退**：RENAME 回去再触发 → fleet `excluded`、当日行回 `excluded`、徽标消失。
+  读路径与写路径各走过一次 unavailable。
+
+**B · R1③ 真机出声（画像矩阵换机型）**
+
+- **机制**（第一次摸清楚，记档）：画像活在 secure 命名空间的 `ym_device_profile_*` 键
+  （`ym_device_profile_id` / `generation` / `enabled`…）；驱动是
+  `com.ym.profilematrixdriver/.ProfileMatrixReceiver`，action `com.ym.profilematrix.APPLY_PROFILE`，
+  extra 字面量 `profile_id`（必填，dex 里有 `profile_id is required`）、`profile_apply_mode`、
+  `expected_profile_generation`、`experimental_ack`、`link_source`。矩阵 15 个画像：
+  oneplus_10_pro/11/12、pixel_5/5a/6/6_pro/7/7_pro/8/8_pro、samsung_galaxy_s23/s24、
+  xiaomi_13/14、random。**物理硬件是 Pixel 6**（shell 侧 Pixel 6 / oriole / GR1YH / AP2A），
+  画像层按 UID 重写声明；台架基线画像是 oneplus_10_pro（NE2213 / lemonadep）。
+- **出声**（切 pixel_6，gen 862→863）：采集上传 `b5b1a4aa`——model=Pixel 6、device=oriole、
+  brand=google、sku=GB7N6；overlay 行 `rro:oriole / vendor_dir:unknown / product_dir:ym /
+  conflict:rro:oriole!=product_dir:ym`；device-profile 缺口
+  `declaration:MODEL_PRODUCT_DIR_MISMATCH:[environment.overlayEvidence, system.model]`，
+  value 82 / B，**0 分不压档**（其余 5 条缺口是台架常见形状：cpufreq/gles UNAVAILABLE、
+  selinux/virtualModules RESTRICTED、bootQemu UNAVAILABLE）。**R1③ 的第一声真机**：
+  目录 ym 是 ROM 自己的（/product/overlay 里 ym 名文件，硬），声明换成 Pixel 6 后
+  ym 不在 pixel 6 两栏（codenames/productDirs 都只有 oriole）→ 缺口出声。
+- **回退**（切回 oneplus_10_pro，gen 864）：第一份回退采集 `7e3cd19d` **仍报 Pixel 6**——
+  **逐进程 epoch 缓存**：consumer epoch completed 已到 864，但活着的进程保留旧 epoch 的映射；
+  run-as 起的新进程立刻读到 NE2213。force-stop + 重启 App → 头部 NE2213 → 重采 `d86f3349`：
+  NE2213 / lemonadep，undetermined 九条（MODEL_CODENAME_MISMATCH、DISPLAY_GEOMETRY_INCONSISTENT、
+  BELOW_ATTRIBUTION_FLOOR、PROFILE_UNSET、UNAVAILABLE×3、RESTRICTED×2）里**没有**
+  MODEL_PRODUCT_DIR_MISMATCH——ym 在 ne2213 的 productDirs 里，沉默是设计。出声/沉默两向都走过。
+- **新观察（记档不进判据）**：rro 通道**跟画像走**（NE2213 画像下 `rro:lemonadep`、
+  pixel_6 画像下 `rro:oriole`），product_dir **不跟**（两个画像下都是 ym）——
+  「文件名永远硬」对 /product/overlay 目录列举成立，对 /proc/self/maps 里可见的 RRO 名不成立；
+  于是 `conflict:rro!=product_dir` 那一行本身就是画像切换的指纹。逐进程缓存解释了 7e3cd19d
+  的形状（与 b5b1a4aa 同身份、采集时 epoch 滞后）。
+- **语料**：新增 3 行真采集（b5b1a4aa 出声形状、7e3cd19d 逐进程缓存形状、d86f3349 回退沉默形状），
+  按 AGENTS #9 长期保留，不清。
+
+### 验证（真机验证轮）
+
+- A：四处核对全中 + 拍屏 + RENAME 回退回 excluded；B：切换出声 / 回退沉默两向真机走过。
+- 无 App 改动、无服务端改动、无发版——纯台架 + 活后台操作轮。
+- 新增 `backend/web/qa/adversary-trend.cjs`（独立使用，不在 run-browser-qa.cjs 的清单里：
+  它要的是 unavailable 窗口，不是常跑回归）。

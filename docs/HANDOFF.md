@@ -116,6 +116,20 @@
 > 收口轮的两条：§1738 的「清单没读到」分支只有单测——真机要制造一次 blind-set 查询失败，
 > 写入路径只走过 excluded；R1③ 的两条真阳都来自 12-11 语料重放，没有一台真机现场报过
 > 这条缺口（NE2213 诚实件沉默是预期，伪装件的缺口要等下一次台架伪装）。
+> **——两条都已在 2026-12-16 的真机验证轮走完，见下一段。**
+>
+> **真机验证轮（2026-12-16）**：上面收口轮的两条未验证项在活后台 + 台架上走完，没加新设备。
+> **§1738**：`blindSetFlags` 只查 `adversary_blind_set` 一张表，配方因此是改表名制造一次真失败——
+> fleet 落 `unavailable`、note 改口、日志 `relation "adversary_blind_set" does not exist`、
+> 当日行 ON CONFLICT 覆写、history 相邻两天 delta 抑制、控制台徽标 +「不可比」文案，
+> 拍屏 `output/adversary_trend_unavailable.png`（脚本 `backend/web/qa/adversary-trend.cjs`）；
+> 改回表名回退 `excluded`。**R1③**：画像矩阵（`com.ym.profilematrixdriver` 的
+> `APPLY_PROFILE --es profile_id`，15 个画像；物理硬件是 Pixel 6，台架基线 oneplus_10_pro）
+> 切 pixel_6 采集 `b5b1a4aa`——真机现场报出 `MODEL_PRODUCT_DIR_MISMATCH`（product_dir=ym
+> 不在 Pixel 6 两栏，0 分不压档）；切回 oneplus_10_pro 采集 `d86f3349` 沉默。顺带两条新观察：
+> 逐 UID 画像层是**逐进程缓存**（活进程保留旧 epoch 映射，7e3cd19d 是这形状，force-stop 才换）；
+> rro 通道跟画像走、product_dir 不跟——`conflict:rro!=product_dir` 行是画像切换的指纹。
+> 见 [缺陷总账](DEFECT-LEDGER.md) 真机验证轮一节。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

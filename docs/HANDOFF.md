@@ -378,3 +378,14 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   把 cpuParts 升 KERNEL_REGISTER，这条锁会翻红提醒你改它——那是设计好的翻红。
 - **golden 漂移流程**：`-update-score-golden` 后必须 `git diff` 看 golden，一行一行解释；
   迭代三只解释 mi8 一行（EvidenceTierNote 多了 G2 镜像句）。
+
+## 泄漏擦洗轮（2026-12-16）：公开面与强推
+- **状态**：main 已重写（历史消息 + blob 擦洗、红队簇与构建产物出库）；
+  origin/main 还是旧历史 → 剩一步 **git push --force origin main**（无 tags），
+  推完公开侧才干净。重写前备份：output/leak-pre.bundle，推成功确认后删。
+- **本地独占簇**：docs/disguise/ 十八份 + RED-TEAM.md + SCORE-REDTEAM.md +
+  ADVERSARY-LOOP.md，只在磁盘。新红队文档进这簇，或进库但**不写真机序列号 /
+  LAN IP / 宿主绝对路径**——要写就用占位符 <SERIAL-*>、<LAN-IP>、<REPO>。
+- **提交消息纪律**：消息同样不带序列号 / LAN IP / 宿主路径 / token 默认值；
+  验证证据写进消息时用报告 id 前缀、通道号、测试名，不写设备序列号或 IP。
+- **复审命令**：blob 审计 + 消息审计两个计数都应为 0（脚本见总账本轮条目）。

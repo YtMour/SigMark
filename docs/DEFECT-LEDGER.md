@@ -3414,3 +3414,25 @@ mismatch 走比过再拒，缺席走没比过。英文注释改掉，中文那�
 **两个小坑**：admin 列表端点的 items[].report 是**摘要不带 parameters**（探针第一版
 54 份全判 NO-FEATURES，改 psql 查 body jsonb 才看见真相）；admin 列表有速率限制，
 分页循环撞限流后空转（后台 job 杀掉了，改单次请求/psql）。
+
+## 2026-12-16 泄漏擦洗轮：真机/本机信息出库出历史
+
+**① 面擦洗**：44 个跟踪文件命中真机序列号 / LAN IP / 宿主绝对路径 / 本机用户名 /
+token 默认值：docs 与索引换占位符（`<SERIAL-*>`、`<LAN-IP>`、`<REPO>`、
+`<ROM-TREE>`、`<USER-HOME>`），代码与脚本换回环或环境变量（QA 脚本默认
+127.0.0.1，bench 走查 adb/serial 走 SIGMARK_ADB / SIGMARK_SERIAL，ps1/py 仓库根走
+PSScriptRoot / parents[2]，三个脚本的 token 默认 'YM' 换 SIGMARK_QA_TOKEN），
+测试里的 LAN 常量换回环。sigmark.exe / sigmark.test.exe / __pycache__ /
+backend/output 摘出跟踪进 .gitignore。
+
+**② 历史**：filter-repo replace-text 全库 + invert-paths（disguise 簇、红队三份、
+exe 两份、pyc、load-report）；消息改写改 commit-tree 手工链——filter-repo 的
+--message-callback 在 Windows 上把 fast-import 的 blob 流写崩（第一个 blob 就
+EINVAL），消息链手工重建，作者/提交者时间原样。三条消息变：EVO 那条按用户口径
+只描述 UI 设计更换，另两条按字面映射擦洗。
+**坑**：replace-text 的分隔符是 `==>` 不是 `==`；写 `==` 时整行变字面模式，
+静默零命中，面审计全绿而历史里 201 个 blob 还脏——判定只认 blob 审计
+（rev-list --objects + cat-file --batch 逐 blob 扫模式），不认 finished。
+
+**③ 审计口径**：可达 blob 2532 个 0 命中；315 条消息 0 命中；HEAD 树与工作树
+diff 空。备份 bundle：output/leak-pre.bundle（重写前 --all 全量）。

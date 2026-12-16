@@ -1,6 +1,6 @@
 package main
 
-// 一份报告怎么读、怎么判：编排在 surviveOf，八条通道各是一个 surviveChannelXxx。
+// 一份报告怎么读、怎么判：编排在 surviveOf，十条通道各是一个 surviveChannelXxx。
 //
 // ## 为什么每条通道各自成函数
 //
@@ -97,7 +97,7 @@ func orNone(value string) string {
 	return value
 }
 
-// surviveDecl 是一条通道除读数之外需要的上下文。八条通道共用一份，因为 declaredSoc
+// surviveDecl 是一条通道除读数之外需要的上下文。各条通道共用一份，因为 declaredSoc
 // 只该被调用一次（它自己会按顺序试四个键）：散成参数表迟早有人在某条通道里再调一次，
 // 于是两条通道可能看见两份不同的声明。
 //
@@ -144,7 +144,7 @@ func (decl surviveDecl) declaredPhrase() string {
 
 // surviveOf 计算一份报告的通道明细与 S。纯函数，测试直接喂参数。
 //
-// 第一行先扣掉「文件不是它声称的那个」的读数，再算八条通道。不这么做的后果很具体：
+// 第一行先扣掉「文件不是它声称的那个」的读数，再算十条通道。不这么做的后果很具体：
 // 一台装了 libc 投影的机器，/proc/cpuinfo 报的核集与声明的 SoC 完全自洽，于是
 // hardware.coreSet 记 agree —— S 被一条根本不是内核给出的读数抬上去。分数变高、
 // 证据变假，是这张表最不该出现的一件事。
@@ -152,7 +152,14 @@ func (decl surviveDecl) declaredPhrase() string {
 // 本体只剩「按顺序跑各通道 + 汇总」。顺序就是优先级：读者从上往下读，红方的攻坚清单
 // 也按这个顺序排。八条通道都是纯读数、不改共享状态，所以可以先全部算完再按同一顺序
 // 结算——这正是把「读」和「记分」分开的直接好处。
-func surviveOf(parameters []Parameter, model string) surviveReport {
+// capturedAtMs 是可选的采集时刻（毫秒）：只有通道十的启动窗需要它，其余九条都不看。
+// 做成变长参数而不是第三个必选参数，是为了不让二十处测试调用点陪着传 0；缺省 0 时
+// 启动窗跳过并在注里说明，其余三条交叉照跑。
+func surviveOf(parameters []Parameter, model string, capturedAtMs ...int64) surviveReport {
+	capturedAt := int64(0)
+	if len(capturedAtMs) > 0 {
+		capturedAt = capturedAtMs[0]
+	}
 	// 投影的键要在扣之前从**原始行**上算：扣完再从结果里反推「哪几行是我扣掉的」
 	// 也能做对，但两处各自推一次就多一处会漂的口径。这里只算一次，传给三条通道用。
 	downgraded := projectedDowngrades(parameters)
@@ -183,6 +190,7 @@ func surviveOf(parameters []Parameter, model string) surviveReport {
 		surviveChannelKernelProvenance(decl),
 		surviveChannelSelinuxPolicy(decl),
 		surviveChannelSensorFingerprint(read, decl),
+		surviveChannelTimeConsistency(read, capturedAt),
 	} {
 		report.addChannel(channel)
 	}

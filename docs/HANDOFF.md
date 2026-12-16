@@ -148,7 +148,8 @@
 > W3 同日落地：扣分分类（disagreement / observation）+ R11 作用域 + golden 四份；
 > 真机 `9472ff22` 诚实件 **94/A**（校准前 94/B）。
 > W4 同日分诊：H10/H11/H15/§1732 结项，H16 Web 侧修，BL26 内边距修（1.43.4(95)，
-> 真机 `48af4cca` 上 128/下 126），散文顺序两处记不修；剩 W5 第二 OEM 清单。
+> 真机 `48af4cca` 上 128/下 126），散文顺序两处记不修；W5 第二 OEM 清单
+> （[SECOND-OEM-CHECKLIST.md](SECOND-OEM-CHECKLIST.md)）纸面结项，执行硬件门。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

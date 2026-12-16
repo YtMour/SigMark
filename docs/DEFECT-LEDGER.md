@@ -3207,3 +3207,12 @@ bump 到 1.43.4(95) 重发；**94 那份死 LAN 包留在历史里**，downloads
 
 - 未验证残余：insets 修复只有一份真机样本（48af4cca）；API 30 以下兜底路径没真机；
   94 的死 LAN 包没清理（历史保留是仓库规矩，只记不动）。
+
+### W5 清单（2026-12-16）：第二 OEM 纸面结项，执行硬件门
+
+[docs/SECOND-OEM-CHECKLIST.md](SECOND-OEM-CHECKLIST.md)：MI 8（dipper）已覆盖跨 OEM
+诚实基线（`77e577c1` not_observed）、旧内核诚实降级、overlay 负对照、sdm845 核集；
+覆盖不到登记表条目、矩阵行未核、productDirs 目录栏（设计沉默）、API 26–30 补档。
+执行顺序七步：登记表扩 mi 8 → golden 第 5 份 → 核矩阵行 → 走查 → rroMulti 负对照
+→ R1① 证伪（NE2213 画像报 dipper 必须出声 MODEL_CODENAME_CONFLICT）→ G-4 补档。
+硬件门现场依据：`adb devices` 只有 Pixel 6 与两台雷电（同一台 unicorn），`<SERIAL-MI8>` 不在线。

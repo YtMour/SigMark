@@ -339,6 +339,9 @@ type scoreDeduction struct {
 	Points int      `json:"points"`
 	Keys   []string `json:"keys"`
 	Detail string   `json:"detail"`
+	// Class 是 R11 的作用域标记（V3-W3）：observation 的扣分不压 A。
+	// omitempty——旧文档与没分类的编码不带这个键，R11 守卫把空值当 disagreement。
+	Class deductionClass `json:"class,omitempty"`
 }
 
 type scoreAxis struct {

@@ -76,6 +76,9 @@ type overlayPathConflict struct {
 	Channels []string // 参与矛盾的通道名，按出现顺序去重：rro / product_dir / …
 	Keys     []string // 字段名，供账本渲染成 <code>
 	Detail   string
+	// Class 是 R11 的作用域（V3-W3）：冲突对里任一对的两个值都在登记表代号栏 →
+	// disagreement；否则至少一侧只是目录名 → observation。
+	Class deductionClass
 }
 
 // overlayPathFieldOf 把一条通道名映射回它承载的字段。
@@ -94,7 +97,8 @@ func overlayPathFieldOf(channel string) string {
 // overlayPathConflictIn 解析证据串。value 是归档值，可能为空或被截断。
 func overlayPathConflictIn(value string) overlayPathConflict {
 	out := overlayPathConflict{}
-	pairs := []string{}
+	type pair struct{ lc, lv, rc, rv string }
+	pairs := []pair{}
 	seenChannel := map[string]bool{}
 	seenKey := map[string]bool{overlayEvidenceParameter: true}
 	out.Keys = []string{overlayEvidenceParameter}
@@ -108,7 +112,7 @@ func overlayPathConflictIn(value string) overlayPathConflict {
 			// 走到这里说明有人绕过了校验——那是一条**采集缺陷**，不是设备的罪证。
 			continue
 		}
-		pairs = append(pairs, leftChannel+"="+leftValue+"、"+rightChannel+"="+rightValue)
+		pairs = append(pairs, pair{leftChannel, leftValue, rightChannel, rightValue})
 		for _, channel := range []string{leftChannel, rightChannel} {
 			if !seenChannel[channel] {
 				seenChannel[channel] = true
@@ -124,7 +128,20 @@ func overlayPathConflictIn(value string) overlayPathConflict {
 		return out
 	}
 	out.Hit = true
-	out.Detail = "镜像内多条 overlay 路径给出的代号互不相同（" + strings.Join(pairs, "；") + "）：" +
+	// R11 作用域：冲突对的两个值都在代号栏 → 两台设备声明的矛盾；有一侧只是
+	// 目录名（ym）→ 观察。真机盘点：诚实定制 ROM 与台架基线都是后者。
+	out.Class = classObservation
+	for _, p := range pairs {
+		if registeredCodename(p.lv) && registeredCodename(p.rv) {
+			out.Class = classDisagreement
+			break
+		}
+	}
+	shown := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		shown = append(shown, p.lc+"="+p.lv+"、"+p.rc+"="+p.rv)
+	}
+	out.Detail = "镜像内多条 overlay 路径给出的代号互不相同（" + strings.Join(shown, "；") + "）：" +
 		"同一个构建产物里这些名字通常一致，先核对改机、移植 ROM 或虚拟化环境。"
 	return out
 }

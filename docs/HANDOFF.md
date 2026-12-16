@@ -145,6 +145,8 @@
 > （`18e76407` / `aa9d57d7` / `a907ab43`）；机型选择走品牌→机型选择器弹窗，**不走搜索框**
 > （搜索框路径每次都撞 Gboard 翻译按钮）。W2 同日落地：rro 多代号 `rroMulti` 注记行
 > （App 1.43.2(93) 已发布，真机 `8b92d8dd` 出声 `rroMulti:lemonadep,ym`）。
+> W3 同日落地：扣分分类（disagreement / observation）+ R11 作用域 + golden 四份；
+> 真机 `9472ff22` 诚实件 **94/A**（校准前 94/B）。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

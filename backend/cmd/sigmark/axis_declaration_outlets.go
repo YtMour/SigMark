@@ -725,7 +725,7 @@ func declarationOverlayOutlet(parameters []Parameter, hardware profileLabel) dec
 		}
 		portion.deductions = append(portion.deductions, scoreDeduction{Code: "OVERLAY_PATH_CONFLICT",
 			Label: overlayLabelName, Axis: axisDeclaration, Points: overlayPathConflictPoints,
-			Keys: pathConflict.Keys, Detail: detail})
+			Keys: pathConflict.Keys, Detail: detail, Class: pathConflict.Class})
 	}
 	return portion
 }

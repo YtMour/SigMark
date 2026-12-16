@@ -3151,3 +3151,33 @@ R1③ 的出声靠画像矩阵换机型。
   = 跨进程不稳定**，rroMulti 是第一次让这个不稳定在报告里现形。
 - 未验证残余：samsung 画像的第二代号场景没走；rroMulti 撞 200 预算被截的路径
   只有单测没有真机；72→78 的 6 分差是从扣分清单 diff 推的，不是逐守卫实测。
+
+### W3 落地（2026-12-16）：扣分分类 + R11 作用域 + golden
+
+- 分类表 `score_deduction_classes.go`：**disagreement**（两个独立声明互相矛盾——
+  型号↔代号登记表、硬件通道↔硬件通道、system.device↔overlay 代号——压 A 资格保留）
+  / **observation**（有一侧不是同类声明——不压 A，分数与明细照旧）。
+  缺省 disagreement：旧文档没有 class 键，零值当 disagreement，行为逐字节不变。
+- `OVERLAY_PATH_CONFLICT` 逐实例判：冲突对两个值都在登记表代号栏 → disagreement；
+  有一侧只登记在 productDirs 栏（ym 就是）或没登记 → observation。
+  复用 `blindspot_scan.go` 的 `registeredCodename`（代号栏查询，语义正合）。
+- 接线：`scoreDeduction` 加 `Class`（omitempty）；R11 守卫按 Class 判；
+  outlets 把 `pathConflict.Class` 写进扣分。
+- golden：四份真机报告参数表进 `testdata/golden_v3/`（各 207 values + 18 statuses），
+  复算钉死 8642a78a 94/A（校准后）、a7e80f99 72/B、e8029606 82/B、8b92d8dd 78/B。
+  以后改判定链，band 不许无故漂移。
+- **真机端到端**：服务端部署后 clear 走查 `9472ff22` = **94/A**（校准前 8642a78a
+  是 94/B）；基线恢复 gen 877 `c81a3e99` 72/B——这次 rro 裁决又是 oriole，
+  OVERLAY_CODENAME_MISMATCH 回来：maps 顺序不稳定的又一份真机样本。
+- 边界测试改写：`TestOverlayPathConflictCostsSixPointsOfTotal` 94/B → 94/A——
+  它就是校准本身；旧测试钉的是老 R11 语义，新语义的边界在
+  `TestR11ObservationDeductionKeepsBandA`（observation 不压 / disagreement 压 /
+  未分类压）。
+- **矩阵画像数据修单**（ym 侧的活，只出修单）：① `oneplus_10_pro` 发布
+  NE2213+lemonadep，而 lemonadep 属 le2123、NE2213 应为 ovaltine →
+  MODEL_CODENAME_CONFLICT 的源头；② cpu capacity 列 vs 登记表 gs101 列
+  （e8029606 的 cpu_capacity_mismatch）；③ totalRam 12 GiB vs physicalRam
+  7.44 GiB——画像改了 totalRam 没改 physicalRam。
+- 未验证残余：observation 类目前只有 OVERLAY_PATH_CONFLICT 一个编码入表，
+  其余十三个编码全走缺省 disagreement，分类是否逐条合适没复核（W4 分诊顺带）；
+  真机 94/A 只有一份样本；samsung 第二代号场景仍未走。

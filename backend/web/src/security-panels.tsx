@@ -33,6 +33,8 @@ export function SecurityActions({report,retest,libraryOpen,libraryCount,showCurr
 }){
   // 「已保存的基线」按钮的开关副作用（首次展开要 reload）留在页面层，这里只负责按下去。
   return <div className="analysis-actions actions">
+    {/* 没选报告时这条动作栏只剩一枚基线按钮，整张卡看起来像坏了：补一句它现在能干什么。 */}
+    {!report&&!retest&&<span className="muted">选一份报告后，这里会出现复测与更换当前报告的动作；已保存的基线可随时展开取用。</span>}
     {report&&!retest&&<button type="button" onClick={onRetest}>与基线复测</button>}
     {report&&<button type="button" className="secondary" aria-expanded={showCurrentPicker}
       onClick={onCurrentPicker}>更换当前报告</button>}

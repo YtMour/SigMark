@@ -28,6 +28,9 @@ function useBuildConsole() {
   const [code,setCode]=useState('');
   const [checks,setChecks]=useState(true);
   const [filter,setFilter]=useState('all');
+  // 构建记录会一直长：90 条记录不分页就是九千像素的滚动墙。
+  // 页码跟着筛选重置——在「失败」里翻到第 4 页再切到「成功」，第 4 页可能是空的。
+  const [page,setPage]=useState(0);
   const [publish,setPublish]=useState<Job>();
   const [create,setCreate]=useState(false);
   const publishDialog=useRef<HTMLDialogElement>(null);
@@ -71,7 +74,10 @@ function useBuildConsole() {
   const pending = data?.jobs.some(job => job.state === 'queued' || job.state === 'running');
   const selected=data?.versions.find(row=>row.commit===commit);
   const current=data?.jobs.find(job=>job.id===data.publishedId);
-  const jobs=data?.jobs.filter(job=>filter==='all'||job.state===filter);
+  const filtered=data?.jobs.filter(job=>filter==='all'||job.state===filter)??[];
+  const pageCount=Math.max(1,Math.ceil(filtered.length/15));
+  const safePage=Math.min(page,pageCount-1);
+  const jobs=filtered.slice(safePage*15,safePage*15+15);
   // 表单提交的身体留在这里：它要读 selected / custom / name / code，
   // 也要决定发不发 profile——那是「取什么」，不是「怎么画」，放进视图就等于把判定埋进 markup。
   function submitBuild(){
@@ -81,8 +87,10 @@ function useBuildConsole() {
   function publishJob(){ if(publish) void submit('/api/admin/builds/'+publish.id+'/publish'); }
   return {
     data, error, notice, action, actionError, filter, create, publish, publishDialog, pending, selected, current, jobs,
+    page: safePage, pageCount,
     commit, label, custom, name, code, checks,
-    setCommit, setLabel, setCustom, setName, setCode, setChecks, setFilter,
+    setCommit, setLabel, setCustom, setName, setCode, setChecks,
+    setFilter: (value: string)=>{setPage(0);setFilter(value);}, setPage,
     bump:()=>refresh(value => value + 1),
     submitBuild, publishJob,
     toggleCreate:()=>{setCreate(!create);setActionError('');},
@@ -110,6 +118,7 @@ export function BuildPage() {
     {b.publish&&<BuildPublishDialog publish={b.publish} action={b.action} actionError={b.actionError}
       dialogRef={b.publishDialog} onDismiss={b.dismissPublish} onCancelDialog={b.cancelDialog} onPublish={b.publishJob}/>}
     <BuildHistory jobs={b.jobs} filter={b.filter} data={b.data} action={b.action} current={b.current}
+      page={b.page} pageCount={b.pageCount} onPage={b.setPage}
       onFilter={b.setFilter} onRefresh={b.bump} onPrepare={b.preparePublish}/>
   </main>;
 }

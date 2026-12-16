@@ -98,15 +98,23 @@ export function BuildPublishDialog({publish,action,actionError,dialogRef,onDismi
 
 // 构建记录与行：列表负责筛选项与空态/加载态，行负责一条任务的全部降级文案
 // （profile 有没有、versionCode 是 0 还是缺、commit 短码、checks 是否跑过）。
-export function BuildHistory({jobs,filter,data,action,current,onFilter,onRefresh,onPrepare}:{
-  jobs?:Job[];filter:string;data?:Builds;action:boolean;current?:Job;
+export function BuildHistory({jobs,filter,data,action,current,page,pageCount,onPage,onFilter,onRefresh,onPrepare}:{
+  jobs?:Job[];filter:string;data?:Builds;action:boolean;current?:Job;page:number;pageCount:number;onPage:(value:number)=>void;
   onFilter:(value:string)=>void;onRefresh:()=>void;onPrepare:(job:Job)=>void;
 }){
+  const total=data?.jobs.filter(job=>filter==='all'||job.state===filter).length??jobs?.length??0;
   return <section className="panel console-panel">
     <div className="build-history-head"><h2>构建记录</h2><label>状态<select value={filter} onChange={e=>onFilter(e.target.value)}>
       <option value="all">全部状态</option>{Object.entries(buildStates).map(([value,text])=><option key={value} value={value}>{text}</option>)}
     </select></label><button className="secondary" onClick={onRefresh}>刷新任务</button></div>
     <div className="build-items">{jobs?.length ? jobs.map(job => <BuildRow key={job.id} job={job} action={action} current={current} published={job.id===data?.publishedId} onPrepare={onPrepare}/>) : <p className="muted">{data ? filter==='all'?'暂无构建记录。':'没有匹配此状态的任务。' : '正在读取记录…'}</p>}</div>
+    {/* 分页器：九十条记录不分页就是九千像素的滚动墙。页码与总数在这里说清，
+        切筛选由父层把页码归零——视图只负责翻。 */}
+    {pageCount>1&&<nav className="pages" aria-label="构建记录分页">
+      <button className="secondary" disabled={page===0} onClick={()=>onPage(page-1)}>上一页</button>
+      <span>第 {page+1} / {pageCount} 页 · 共 {total} 条</span>
+      <button className="secondary" disabled={page>=pageCount-1} onClick={()=>onPage(page+1)}>下一页</button>
+    </nav>}
   </section>;
 }
 

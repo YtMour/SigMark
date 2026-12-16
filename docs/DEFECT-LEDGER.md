@@ -3181,3 +3181,29 @@ R1③ 的出声靠画像矩阵换机型。
 - 未验证残余：observation 类目前只有 OVERLAY_PATH_CONFLICT 一个编码入表，
   其余十三个编码全走缺省 disagreement，分类是否逐条合适没复核（W4 分诊顺带）；
   真机 94/A 只有一份样本；samsung 第二代号场景仍未走。
+
+### W4 分诊（2026-12-16）：H10 / H11 / H15 / H16 / BL26 / R 类 / §1732 / 散文顺序
+
+逐条定「修 / 不修 + 理由」：
+
+| 条目 | 判定 | 依据 |
+| --- | --- | --- |
+| H10 / H11 | **已修·有守卫，结项** | §2124 修复记录（2026-12-11）：判据链改向 + `suppressProjectedKernelChannels` 前置；守卫在 |
+| H15 | **已修，结项** | §2905：`blindspot-panel.tsx` 拆 BlindspotView 渲染 downgraded，Web 三形状守卫 |
+| H16 | **Go 侧已修；Web 侧本轮修** | Go：§2278 降级说明打头。Web：`counterfactual-panel.tsx` 此前不渲染 `result.downgraded`——结果区拆出 `CounterfactualResult` 组件，降级块点名字段并否定「没影响」；Web 三形状守卫（缺失/[]/null 同形、有行点名）+ harness 注册 |
+| BL26 温度 | **结项** | 1.43.2 起 `battery.sysBatteryTemp` = RESTRICTED null（`c81a3e99`）：SafeReader 四态重写后不再报假值。310 的来源归档为历史问题（75 份语料全是旧版，手里没有旧版报告可对照） |
+| BL26 内边距 | **本轮修，1.43.4(95)** | 旧读法拿 Compose insets holder 直接取值，holder 没被窗口派发时全零。改读 `WindowManager.currentWindowMetrics.windowInsets`（API 30+，Compose holder 兜底）；真机 `48af4cca`：上 128 / 下 126 px，与 dumpsys 的 254 px 差逐像素吻合 |
+| R 类 R1 | ②定价已修（10 分）、③product_dir 已修（R1③ 缺口）；**①第二 OEM 扩表 = 硬件门，归 W5** | §638-659 的「还差的一半」三条 |
+| §1732 五处读失败 | **已修，结项** | §1747-1751 三态化；`adversary_snapshots` 已有 `blindset_status` 列（adversary_history.go:196） |
+| 散文顺序四处（§2297） | adversary aggregate 已修（§2894）；**counterfactual_rank.go / blindspot_scan.go 不修** | 理由：分母与三桶数字已算对（H13/H15/H16 把数据都送上了屏），剩的是「先说结论后说前提」的阅读顺序；改它要动文案守卫链，收益是阅读体验——记在不修，不装已修 |
+| 分类复核（W3 残余） | **14 码全过** | 13 条 disagreement（两侧都是声明或登记事实）+ OVERLAY_PATH_CONFLICT 条件式；复核表 `deductionClassesReviewed` + 守卫 `TestDeductionClassReviewCoversEveryEmittingCode`（源码扫描扣分字面量，新编码不进表就红） |
+
+**流程教训（本轮踩的）**：1.43.3(94) 发布时忘了 `-PSIGMARK_LAN_URL`，BuildConfig.LAN_ORIGIN
+空串包上了构建中心——INSTALL-ORDER 的核对动作写在文档里，执行时还是跳了。
+同 versionCode 重导被「Publication must advance versionCode」挡住（对的守卫），
+bump 到 1.43.4(95) 重发；**94 那份死 LAN 包留在历史里**，downloads/current 已指向 95。
+教训落成动作：发布命令一行里必须同时出现 `-PSIGMARK_LAN_URL` 与 BuildConfig 核对，
+缺一个就不许按发布键。
+
+- 未验证残余：insets 修复只有一份真机样本（48af4cca）；API 30 以下兜底路径没真机；
+  94 的死 LAN 包没清理（历史保留是仓库规矩，只记不动）。

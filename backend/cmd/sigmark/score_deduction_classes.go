@@ -28,3 +28,27 @@ const (
 
 // 代号栏查询复用 blindspot_scan.go 的 registeredCodename（语义正是这一条要的：
 // 值在 modelCodenameExpectations 的代号栏里；productDirs 栏不算，ym 是目录名）。
+
+// deductionClassesReviewed 是 V3-W4 分诊的复核表：每个会发扣分的编码逐条过了一遍，
+// 13 条 disagreement（两侧都是声明或登记事实：型号↔代号、硬件通道↔硬件通道、
+// 声明↔内核/登记表、attestation 链↔声明），1 条条件式。复核的守卫是
+// TestDeductionClassReviewCoversEveryEmittingCode：源码里新长出一个扣分编码而
+// 没进这张表，测试就红。
+var deductionClassesReviewed = map[string]deductionClass{
+	"ATTESTATION_CONFLICT":        classDisagreement, // attestation 链 vs 声明
+	"STRUCTURAL_VIRTUAL_EVIDENCE": classDisagreement, // 结构证据 vs 真机声明
+	"QEMU_BOOT_FLAG":              classDisagreement, // bootloader vs 真机声明
+	"HARDWARE_CHANNEL_CONFLICT":   classDisagreement, // 硬件通道 ↔ 硬件通道
+	"FOREIGN_PROFILE":             classDisagreement, // 画像 vs 硬件标签
+	"OVERLAY_CODENAME_MISMATCH":   classDisagreement, // system.device vs overlay 代号
+	"OVERLAY_PATH_CONFLICT":       "",                // 条件式：逐实例看冲突对（见 overlayPathConflictIn）
+	"FRESH_BOOT_ON_AGED_ROM":      classDisagreement, // 使用史 ↔ ROM 年龄
+	"DECLARATION_TIMELINE_INVERSION": classDisagreement, // 声明时间线倒挂
+	"SOC_FREQ_TABLE_MISMATCH":        classDisagreement, // 频率表 vs 内核
+	"BOOT_STATE_SELF_CONSISTENCY":    classDisagreement, // 启动状态自洽
+	"APP_PROVENANCE":                 classDisagreement, // 应用来源自洽
+	"PRIVILEGED_SELINUX_DOMAIN":      classDisagreement, // 域 vs 特权声明
+	// 经注册表探针发出、构造点用常量 scoreCodeModelCodenameConflict 引用，
+	// 源码扫描的模式 1 看不见它，所以它在这张表里以名字出现。
+	"MODEL_CODENAME_CONFLICT": classDisagreement,
+}

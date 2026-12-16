@@ -24,8 +24,38 @@ type CounterfactualResult = {
   removedGaps:string[];
   applied:string[];
   ignored:string[];
+  // H16：Applied 里「值根本没进判定」的那些键（判据在用它，但内核来源的值
+  // 在判定之前被丢弃）。不渲染它，读者只会看到 note 与 ignored——
+  // 被丢弃的行会同时出现在「没影响」的读法里。
+  downgraded?:string[];
   note:string;
 };
+
+// 结果区拆成独立组件：首帧测试与降级形状测试都要能直接喂 result 渲染，
+// 而不必经过一次真的 POST。面板自己只负责表单与状态。
+export function CounterfactualResult({result}:{result:CounterfactualResult}) {
+  const lower=(result.valueDelta??0)<0;
+  return <div className="counterfactual-result">
+    <p className="counterfactual-verdict">
+      <span className="muted">基准</span> <b>{result.baseValue??'—'}/{result.baseBand}</b>
+      <span className="muted"> → 试算</span> <b>{result.trialValue??'—'}/{result.trialBand}</b>
+      <span className={'counterfactual-delta '+(lower?'is-worse':'is-better')}>
+        Δ{result.valueDelta>0?'+':''}{result.valueDelta}
+      </span>
+      {result.bandChanged&&<span className="tag security-review">跨档</span>}
+    </p>
+
+    <p className="muted">{result.note}</p>
+
+    {!!result.removedCodes?.length&&<p><b>撤掉的扣分</b>：{result.removedCodes.join('、')}</p>}
+    {!!result.addedCodes?.length&&<p><b>新增的扣分</b>：{result.addedCodes.join('、')}</p>}
+    {!!result.removedGaps?.length&&<p><b>消失的缺口</b>：{result.removedGaps.join('；')}</p>}
+    {!!result.addedGaps?.length&&<p><b>新增的缺口</b>：{result.addedGaps.join('；')}</p>}
+    {!!result.ignored?.length&&<p className="muted"><b>被忽略</b>：{result.ignored.join('、')}（报告里没有这些行）</p>}
+    {!!result.downgraded?.length&&<p className="counterfactual-downgraded"><b>被降级</b>：
+      {result.downgraded.join('、')}（判据在用这些字段，但改进去的值在判定之前就被丢弃了——不是「没影响」）</p>}
+  </div>;
+}
 
 export function CounterfactualPanel({reportId}:{reportId:string}) {
   const [expression,setExpression]=useState('system.device=ovaltine');
@@ -53,7 +83,6 @@ export function CounterfactualPanel({reportId}:{reportId:string}) {
     finally{setBusy(false);}
   };
 
-  const lower=(result?.valueDelta??0)<0;
   return <section className="panel counterfactual-panel" aria-label="反事实探针">
     <div className="pane-title">
       <div>
@@ -73,23 +102,6 @@ export function CounterfactualPanel({reportId}:{reportId:string}) {
     </form>
     {error&&<p role="alert" className="error">{error}</p>}
 
-    {result&&<div className="counterfactual-result">
-      <p className="counterfactual-verdict">
-        <span className="muted">基准</span> <b>{result.baseValue??'—'}/{result.baseBand}</b>
-        <span className="muted"> → 试算</span> <b>{result.trialValue??'—'}/{result.trialBand}</b>
-        <span className={'counterfactual-delta '+(lower?'is-worse':'is-better')}>
-          Δ{result.valueDelta>0?'+':''}{result.valueDelta}
-        </span>
-        {result.bandChanged&&<span className="tag security-review">跨档</span>}
-      </p>
-
-      <p className="muted">{result.note}</p>
-
-      {!!result.removedCodes?.length&&<p><b>撤掉的扣分</b>：{result.removedCodes.join('、')}</p>}
-      {!!result.addedCodes?.length&&<p><b>新增的扣分</b>：{result.addedCodes.join('、')}</p>}
-      {!!result.removedGaps?.length&&<p><b>消失的缺口</b>：{result.removedGaps.join('；')}</p>}
-      {!!result.addedGaps?.length&&<p><b>新增的缺口</b>：{result.addedGaps.join('；')}</p>}
-      {!!result.ignored?.length&&<p className="muted"><b>被忽略</b>：{result.ignored.join('、')}（报告里没有这些行）</p>}
-    </div>}
+    {result&&<CounterfactualResult result={result}/>}
   </section>;
 }

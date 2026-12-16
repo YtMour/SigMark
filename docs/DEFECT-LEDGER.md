@@ -3252,3 +3252,40 @@ bump 到 1.43.4(95) 重发；**94 那份死 LAN 包留在历史里**，downloads
 
 **未验证残余**：阅读页「跳至分类」与筛选自动展开只有代码走查，没有浏览器脚本点过；
 A1 的展开态在 RESTRICTED 行上的文案没逐行核；窄屏只复拍了 reports/assets/security 三页。
+
+### EVO 换骨与交互补证（2026-12-16，1.43.6 / 97→100）
+
+两件事：上一节留下的「代码走查」残余补成真点过的脚本；然后拿
+`<USER-HOME>\Downloads\EVO DESIGN`（EVO_DESIGN_SYSTEM.zh-CN.md + design-system/components/tokens.css）
+给 Web 控制台与 App 换骨——规范是「三平面扁平 + 0.571 斜切」：obsidian `#0A0B0D` /
+paper `#FFFFFF` / cobalt `#0F47C4` + 暗底高亮蓝 `#6B98F2`，0px 圆角、零投影，
+蓝只给「要你点的」与「要你记住的」。
+
+**交互补证**：`backend/web/qa/reader-interactions.cjs` 把 W1 的四条路径真点一遍——
+缺省只开第一组（12 组开 1）、全部展开/全部折叠、跳至分类目标组展开且 h2 滚入视口、
+状态筛选有匹配的组自动展开且清空回缺省。八条断言全 PASS，退出码 0；
+部署后对最终包又跑一遍仍 ALL PASS。上一节的「代码走查」残余就此结项。
+
+**换骨落点**（令牌仍只有一份权威 + App 镜像）：
+
+| 层 | 改动 | 收口 |
+| --- | --- | --- |
+| `design-tokens.css` | 三平面双主题换值；`--mc-web-radius-*` 全 0；字阶换 ops 档（正文 13.5/1.55、标题拉丁加粗）；Chakra Petch 三 weight 自托管（Google Fonts 拉丁子集落 `public/fonts/`，规范禁 CDN）；`.slash` 斜切母题 + `.latin/.num` tabular；焦点环 3px | 亮暗两主题 web6/web5 截图 |
+| `console-design.css` | 顶栏 sticky 60px + 下划线导航（aria-current 不再是一块药丸底）；域页签同语言；档案行左 accent 4→3px；tone-* 四档改 EVO 语义色**字面量**双主题两组（a11y 守卫只认 hex，color-mix 解析不了——这条是守卫用红灯教的）；:root 落地值同步暗面 hex | `npm test` 287/287（tone 对比度暗 5.6~7.9、亮 4.5~7.3 全过 4.5） |
+| `workspace-ui.tsx` | PageHead h1 前加 `.slash` 斜切块 | web5/web6 每页标题 |
+| `MintClover.kt` | App 镜像 dark 块逐值换；四档圆角 0；字阶 Sans 加粗；新增 Ok/Bad/Warn | `1436-home4.png` |
+| `MainActivity.kt` | 主题 shapes 五档压 0；colorScheme primary 改 cobalt（高亮蓝只当强调，当填充过不了 4.5:1） | 同上 |
+| `FilterChips.kt` | 芯片直角 + 描边透明底；选中 cobalt 实底白字、待确认选中 Amber + 舞台色字 | 同上 |
+| `DeviceOverview.kt` | M3 Button/OutlinedButton 默认整胶囊，主题 shapes 管不到：四处显式 `shape = RoundedCornerShape(RadiusSmall)` | 同上 |
+
+**M3 形状这一坑记一下**：`MaterialTheme(shapes=…)` 压五档对 Button/OutlinedButton
+**无效**——它们的默认形状不走主题 shapes。第一版换骨后截图里「整体获取」还是胶囊，
+就是这条。教训：换形状令牌之后必须逐屏截图看组件，不能只看令牌文件。
+
+**发布链**：97（换骨首包，截图暴露胶囊）→ 98（芯片/主题形状）→ 99（主按钮）→
+100（上传报告按钮），versionName 一直 1.43.6；最终 `sha256=7be13b38…39e4` 与本地 APK 一致，
+signerSha256 不变（debug keystore 同证书，`install -r` 不用卸载）。单测 322/322 每包都跑。
+
+**未验证残余**：亮主题只过了截图与 a11y 守卫，没有人在真系统浅色设置下逐页走过；
+Chakra Petch 只覆盖拉丁子集，中文标题落 YaHei（规范本意如此，但没逐字核过回落）；
+App 侧 Chakra Petch 没内嵌（规范禁 CDN、内嵌加 APK 重量），数字对列靠系统字重的 tabular 缺位。

@@ -310,3 +310,22 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - 验证：Web 287/287、App 单测 322/322、发布 1.43.5(96) `sha256=8fabfe6b…848d0` 与本地 APK 一致、
   Pixel 6 `install -r` 复拍。未验证残余：阅读页跳转/筛选自动展开没被浏览器脚本点过；
   窄屏只复拍三页。
+
+## EVO 换骨（2026-12-16 收口，1.43.6 / 100）
+
+规范在本地 `<USER-HOME>\Downloads\EVO DESIGN`（规范 md + tokens.css + 六个组件标本页）。
+全表与发布链在 [缺陷总账 §EVO 换骨与交互补证](DEFECT-LEDGER.md)，接手要知道的：
+
+- **令牌仍只有一份权威**：Web 是 `design-tokens.css`（双主题 + 自托管 Chakra Petch +
+  `.slash` 斜切 + `.latin/.num`），App 是 `MintClover.kt` 镜像 dark 块。换肤改这两处，
+  组件里不许再出现色值与圆角字面量——`console-design.css` 顶部那五个 hex 是例外，
+  给 a11y 守卫读值用的。
+- **tone-* 四档必须是字面量 hex**：`test/a11y-contrast` 只认六位 hex，`color-mix()` 与
+  `var()` 都解析不了。换主题色时记得暗/亮两组一起写。
+- **M3 形状不走主题 shapes**：Button/OutlinedButton 默认整胶囊，`MaterialTheme(shapes=…)`
+  压不动，要显式传 `shape`。换形状后逐屏截图，别只看令牌。
+- **交互补证脚本**：`backend/web/qa/reader-interactions.cjs`（阅读页折叠四条路径，
+  八条断言）与 `qa/shoot-console.cjs` 一起构成前端回归；前者退出码就是结论。
+- **发布链规矩没变**：服务端先升、App 后发；debug 包带 `-PSIGMARK_LAN_URL`；
+  发布后核 version/versionCode/sha256 三项。1.43.6 一路 97→100 是截图驱动的四次补刀，
+  不是一次过——胶囊按钮那种事只有截图看得见。

@@ -16,9 +16,9 @@
          [--capture] [--gap-present R] [--gap-absent R] [--expect-model M]
 
 环境：
-  adb          默认 C:\\Users\\YM\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe，--adb 覆盖
-  serial       默认 <SERIAL-NE2213>，--serial 覆盖
-  server/token 默认 http://127.0.0.1:48272 + D:\\SigMark\\output\\admin_token.txt，
+  adb          默认 SIGMARK_ADB 环境变量，缺省用 PATH 上的 adb，--adb 覆盖
+  serial       默认 SIGMARK_SERIAL 环境变量，--serial 覆盖
+  server/token 默认 http://127.0.0.1:48272 + <仓库根>/output/admin_token.txt，
                --server / --token-file 或环境变量 SIGMARK_QA_URL / SIGMARK_QA_TOKEN 覆盖
 """
 import argparse
@@ -31,10 +31,11 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
-ADB_DEFAULT = r"<USER-HOME>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
-SERIAL_DEFAULT = "<SERIAL-NE2213>"
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+ADB_DEFAULT = os.environ.get("SIGMARK_ADB", "adb")
+SERIAL_DEFAULT = os.environ.get("SIGMARK_SERIAL", "")
 SERVER_DEFAULT = "http://127.0.0.1:48272"
-TOKEN_FILE_DEFAULT = r"<REPO>\output\admin_token.txt"
+TOKEN_FILE_DEFAULT = os.path.join(_REPO, "output", "admin_token.txt")
 DUMP_PATH = "/sdcard/bench_ui.xml"
 LOCAL_DUMP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "output", "bench_ui.xml")
 

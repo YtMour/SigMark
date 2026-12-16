@@ -15,7 +15,7 @@ param(
   [Parameter(Mandatory = $true)][ValidateSet('honest', 'disguised')][string]$Truth,
   [Parameter(Mandatory = $true)][string]$Note,
   [string]$Base = 'http://127.0.0.1:48272',
-  [string]$Token = 'YM'
+  [string]$Token = $env:SIGMARK_QA_TOKEN
 )
 
 $ErrorActionPreference = 'Stop'

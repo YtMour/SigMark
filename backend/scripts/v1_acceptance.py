@@ -32,7 +32,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]          # <REPO>
+ROOT = Path(__file__).resolve().parents[2]          # 仓库根
 ENV_FILE = ROOT / "backend" / ".env"
 SCORE_VERSION = "sigmark-score/10"                  # 当前规则版本（authenticity 轴上线后升 /10）
 SCORE_UNDECIDED_FIELD_SET_TOO_OLD = "field_set_too_old"

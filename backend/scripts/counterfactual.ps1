@@ -16,7 +16,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Report,
   [Parameter(Mandatory = $true)][string[]]$Set,
   [string]$Base = 'http://127.0.0.1:48272',
-  [string]$Token = 'YM'
+  [string]$Token = $env:SIGMARK_QA_TOKEN
 )
 
 $ErrorActionPreference = 'Stop'

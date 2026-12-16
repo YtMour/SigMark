@@ -17,7 +17,7 @@ class UploadFailureJsonTest {
     @Test
     fun `the three kinds survive a round trip as the same user-facing text`() {
         for (failure in listOf(
-            UploadFailure.Unreachable("<LAN-IP>:48273"),
+            UploadFailure.Unreachable("127.0.0.1:48273"),
             UploadFailure.Rejected(400, "attestation_challenge_invalid", "挑战值被另一个报告用过了。"),
             UploadFailure.Rejected(409, null, "请求号撞了。"),
             UploadFailure.Other("冻结字节的磁盘 I/O 错误。"),
@@ -40,8 +40,8 @@ class UploadFailureJsonTest {
 
     @Test
     fun `the unreachable origin is what the sentence points at`() {
-        val back = requireNotNull(failureFromJson(failureToJson(UploadFailure.Unreachable("<LAN-IP>:48273"))))
-        assertTrue(uploadFailureText(back), uploadFailureText(back).contains("<LAN-IP>:48273"))
+        val back = requireNotNull(failureFromJson(failureToJson(UploadFailure.Unreachable("127.0.0.1:48273"))))
+        assertTrue(uploadFailureText(back), uploadFailureText(back).contains("127.0.0.1:48273"))
     }
 
     @Test

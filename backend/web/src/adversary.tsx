@@ -406,7 +406,9 @@ export function AdversaryPage(){
         <div className="actions">{loading&&<span className="tag">读取中…</span>}
           <button className="secondary" onClick={()=>refreshAll()} disabled={loading}>刷新</button></div></div>
       {assets.length?<div className="table-wrap"><table>
-        <thead><tr><th>资产</th><th>报告</th><th>身份</th><th>核集</th><th>S</th><th>结论</th><th>通道</th></tr></thead>
+        {/* 通道列给显式宽度：这张表是 table-layout:fixed，列宽只认表头——
+            不给宽度的时候七列均分，徽章容器被挤到 175px，八枚徽章排成一柱。 */}
+        <thead><tr><th>资产</th><th>报告</th><th>身份</th><th>核集</th><th>S</th><th>结论</th><th style={{width:'34%'}}>通道</th></tr></thead>
         <tbody>{assets.map(asset=><tr key={asset.assetId}>
           <td><code>{asset.assetId.slice(0,8)}</code>{asset.blindSet&&<span className="tag warn">盲测集</span>}
             <button type="button" className="secondary row-export"
@@ -417,10 +419,11 @@ export function AdversaryPage(){
           <td>{asset.coreSets.length}</td>
           <td><strong>{percent(asset.latest.survivability)}</strong><small className="muted">（{asset.latest.agree}/{asset.latest.evaluated}）</small></td>
           <td>{asset.verdictText}</td>
-          <td>{asset.latest.channels.map(channel=>
+          {/* 通道徽章包进 flex 容器：不包的时候每枚徽章独占一行，两行资产能把表格撑到半屏高。 */}
+          <td><div className="channel-pills">{asset.latest.channels.map(channel=>
             <span key={channel.key} className={'tag '+tone(channel.state)} title={channel.detail}>
               {layerNames[channel.layer]??channel.layer}·{channel.label}：{stateNames[channel.state]??channel.state}
-            </span>)}</td>
+            </span>)}</div></td>
         </tr>)}</tbody>
       </table></div>:<EmptyState title={loading?'正在算存活率…':'还没有可判定的资产'} loading={loading}>
         只有已关联资产的报告参与统计：S 是「同一台机器演了多少个角色」的指标，没关联的报告连「同一台」都谈不上。</EmptyState>}

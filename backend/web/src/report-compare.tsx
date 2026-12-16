@@ -1,5 +1,6 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {errorMessage,request} from './console-api';
+import {shortDate,type Report} from './reports';
 // 三态口径与文案集中在 unknown-states.mjs：这一页以前把「没拿到」读成
 // 「判定输入没有变化」与「相同 0 · 变化 0（共 0 条通道）」——两句都是替后端下的结论。
 import {
@@ -193,6 +194,15 @@ export function ReportComparePage(){
   const [data,setData]=useState<ReportCompare>();
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(false);
+  // 在库列表：UUID 手填是最差的输入方式——眼睛要对着档案页抄。下拉里是「型号 · 时间」，
+  // 选完直接落进 id；手填输入框保留，从链接或档案里抄来的 UUID 仍然走得通。
+  const [picks,setPicks]=useState<Report[]>();
+  useEffect(()=>{
+    const controller=new AbortController();
+    request<{items:Report[]}>('/api/admin/reports?limit=50',{signal:controller.signal})
+      .then(page=>{if(!controller.signal.aborted)setPicks(page.items);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
 
   async function run(){
     if(loading)return;
@@ -216,9 +226,17 @@ export function ReportComparePage(){
       <label>旧报告 id
         <input value={left} maxLength={64} placeholder="报告 UUID"
           onChange={event=>setLeft(event.target.value)}/></label>
+      {picks&&<label>或从在库选择
+        <select value="" onChange={event=>{if(event.target.value)setLeft(event.target.value);}}><option value="">选择报告…</option>
+          {picks.map(item=><option key={item.id} value={item.id}>{(item.report.model||item.id.slice(0,8))+' · '+shortDate(item.report.capturedAtEpochMs>0?new Date(item.report.capturedAtEpochMs).toISOString():item.receivedAt)}</option>)}
+        </select></label>}
       <label>新报告 id
         <input value={right} maxLength={64} placeholder="报告 UUID"
           onChange={event=>setRight(event.target.value)}/></label>
+      {picks&&<label>或从在库选择
+        <select value="" onChange={event=>{if(event.target.value)setRight(event.target.value);}}><option value="">选择报告…</option>
+          {picks.map(item=><option key={item.id} value={item.id}>{(item.report.model||item.id.slice(0,8))+' · '+shortDate(item.report.capturedAtEpochMs>0?new Date(item.report.capturedAtEpochMs).toISOString():item.receivedAt)}</option>)}
+        </select></label>}
       <div className="actions">
         <button type="submit" disabled={loading}>{loading?'对比中…':'对比'}</button>
         <button type="button" className="secondary" disabled={loading}

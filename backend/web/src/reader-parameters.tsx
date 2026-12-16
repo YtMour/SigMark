@@ -1,4 +1,4 @@
-import {useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {parameterKey,type Parameter} from './compare';
 import {caption,date} from './reports';
 import {briefReason,groupReadings,readStates} from './reader-fields';
@@ -19,23 +19,52 @@ const gnssValues:Record<string,string>={yes:'是',no:'否',observed:'本次观�
 export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Parameter[];fieldSet?:number;capturedAt?:number}){
   const [query,setQuery]=useState(''),[status,setStatus]=useState('');
   const [expandedOnly,setExpandedOnly]=useState(false);
+  // 分类折叠：225 项全摊开是一万四千像素的墙，读到底靠滚不靠看。
+  // 缺省只开第一组；筛选态（搜索或状态）自动开全，因为筛出来的行本就稀少；
+  // 「跳至分类」先展开目标再滚过去——否则滚到的是一条收起的标题。
+  const [open,setOpen]=useState<Record<string,boolean>|null>(null);
+  const [jump,setJump]=useState('');
   const hardware=useMemo(()=>captureHardware(fields),[fields]);
   const audit=useMemo(()=>gnssAudit(fields,capturedAt),[fields,capturedAt]);
   const index=useMemo(()=>new Map(fields.map(p=>[parameterKey(p),p])),[fields]);
   const {counts,matched,visible,sections}=useMemo(()=>groupReadings(expandedOnly?hardware.rows:fields,query,status),[fields,hardware,query,status,expandedOnly]);
   const prefix=useId(),search=useRef<HTMLInputElement>(null),directory=useRef<HTMLSelectElement>(null);
+  const filtering=!!query||!!status;
+  const groupOpen=(key:string,idx:number)=>filtering?true:open===null?idx===0:(open[key]??false);
+  // 翻一组之前先把所有组的「当前可见态」物化一遍：缺省态是 null，
+  // 直接拿 open[key] 取反会把「缺省开的第一组」翻成关之后再翻不回来。
+  const flipGroup=(key:string,idx:number)=>setOpen(prev=>{
+    const cur:Record<string,boolean>={};
+    sections.forEach((section,i)=>cur[section.key]=prev===null?(filtering||i===0):prev[section.key]??false);
+    cur[key]=!cur[key];
+    return cur;
+  });
+  const setAllGroups=(value:boolean)=>setOpen(Object.fromEntries(sections.map(section=>[section.key,value])));
+  useEffect(()=>{
+    if(!jump)return;
+    document.getElementById(prefix+'-'+jump)?.focus({preventScroll:true});
+    document.getElementById(prefix+'-'+jump)?.scrollIntoView({block:'start'});
+    setJump('');
+  },[jump,prefix]);
   return <>
     <div className="reader-controls">
       <div className="reader-search">
         <label>搜索本报告参数<input ref={search} type="search" value={query} placeholder="参数名、值、字段键、来源或 errno…" onChange={e=>setQuery(e.target.value)}/></label>
         <label>定位分类<select ref={directory} value="" disabled={!sections.length} onChange={e=>{
-          const target=document.getElementById(prefix+'-'+e.target.value);
-          target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});
+          setOpen(prev=>{
+            const cur:Record<string,boolean>={};
+            sections.forEach((section,i)=>cur[section.key]=prev===null?(filtering||i===0):prev[section.key]??false);
+            cur[e.target.value]=true;
+            return cur;
+          });
+          setJump(e.target.value);
         }}><option value="">跳至分类…</option>{sections.map(g=><option key={g.key} value={g.key}>{g.label} · {g.rows.length}</option>)}</select></label>
       </div>
       <div className="reader-states" role="group" aria-label="按采集状态筛选">
         {['',...readStates].map(s=><button type="button" className="secondary" key={s} aria-pressed={status===s}
           onClick={()=>setStatus(s===status?'':s)}>{s?caption(s):'全部'} <b>{s?counts.get(s)??0:matched}</b></button>)}
+        <button type="button" className="secondary" onClick={()=>setAllGroups(true)}>全部展开</button>
+        <button type="button" className="secondary" onClick={()=>setAllGroups(false)}>全部折叠</button>
         <small role="status">显示 {visible} / 已归档 {fields.length} 项</small>
       </div>
     </div>
@@ -60,10 +89,13 @@ export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Paramete
     {!visible&&<div className="workspace-empty"><strong>没有匹配参数</strong>
       <div><button className="secondary" onClick={()=>{setQuery('');setStatus('');setExpandedOnly(false);search.current?.focus();}}>清除参数筛选</button></div></div>}
     <div className="parameter-sections" role="region" aria-label="报告参数">
-      {sections.map(({key,label,rows})=><section className="parameter-group" key={key} aria-labelledby={prefix+'-'+key}>
+      {sections.map(({key,label,rows},sectionIndex)=>{const opened=groupOpen(key,sectionIndex);return <section className="parameter-group" key={key} aria-labelledby={prefix+'-'+key}>
         <header><h2 tabIndex={-1} id={prefix+'-'+key}>{label}<small>{rows.length} 项</small></h2>
-          <button className="text-button" onClick={()=>directory.current?.focus()}>返回分类导航 ↑</button></header>
-        <ul>{rows.map(p=><li key={parameterKey(p)}><details className="field-evidence">
+          <span className="group-head-actions">
+            <button className="text-button" aria-expanded={opened} onClick={()=>flipGroup(key,sectionIndex)}>{opened?'收起':'展开'}</button>
+            <button className="text-button" onClick={()=>directory.current?.focus()}>返回分类导航 ↑</button>
+          </span></header>
+        {opened&&<ul>{rows.map(p=><li key={parameterKey(p)}><details className="field-evidence">
           <summary>
             <span className="field-label">{parameterKey(p)===gnssYearKey?'GNSS 硬件与软件型号年':p.label||p.key}</span>
             <span className={'field-reading '+(p.value==null?'no-value':'')}>{p.value??briefReason(p)}</span>
@@ -88,8 +120,8 @@ export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Paramete
             })}</dl>
             <p className="muted">要复测：在手机点「更多工具 → GNSS 读数核对」，保存新报告，再手动上传并选择关联此设备。网页不会远程启动手机定位。</p>
           </div>}
-        </details></li>)}</ul>
-      </section>)}
+        </details></li>)}</ul>}
+      </section>;})}
     </div>
   </>;
 }

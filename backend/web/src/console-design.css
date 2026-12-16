@@ -641,3 +641,27 @@
 .console-shell .score-authenticity,
 .console-shell .score-undecided,
 .console-shell .verification-coverage { display: grid; gap: var(--space-2); }
+
+/* ---------------------------------------------------------------------------
+   观感审计（2026-12-16 逐页截图）：只动密度与容器，不动语义。
+   1. 对抗攻防「按机器看存活率」的通道徽章：裸 span 在窄单元格里一枚占一行，
+      两行资产把表撑到半屏。包进 flex 容器后横向排布、换行自适应。
+   2. 表格里的状态徽章（暗红/暗橄榄底）在表格里太沉：改成描边款，
+      语义不变，只是不再跟整行抢注意力。表格外的 .state 保持实底。
+   3. 报告档案行高：50 行 × 16px 内边距 = 一万像素列表。收到 10px，
+      副行与时间列各收一档字号，一屏能多看见四行。
+   4. 读取器分类头：展开/收起与「返回分类导航」两枚按钮并排，
+      收起态的行列表由组件不渲染，这里只排按钮。
+   --------------------------------------------------------------------------- */
+.console-shell .channel-pills { display: flex; flex-wrap: wrap; gap: 4px; min-inline-size: 14rem; }
+.console-shell .table-wrap .state.warn,
+.console-shell .table-wrap .state.error { background: transparent; }
+.console-shell .archive-browse .report-row { padding: 10px clamp(12px,2.75cqi,20px); }
+.console-shell .archive-device strong { font-size: 1rem; }
+.console-shell .archive-device .device-dimensions,
+.console-shell .archive-batch,
+.console-shell .archive-time { font-size: .82rem; }
+.console-shell .group-head-actions { display: inline-flex; gap: 4px; align-items: center; }
+/* 5. 参考指纹 / 通道覆盖 / 报告对比共用的查询表单：输入框顶满整行时
+      一行 UUID 要横跨半屏眼睛才能扫到头。收到 26rem，按钮留在行尾。 */
+.console-shell .reference-filters label input { max-inline-size: 26rem; }

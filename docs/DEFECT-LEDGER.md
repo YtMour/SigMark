@@ -3111,3 +3111,19 @@ R1③ 的出声靠画像矩阵换机型。
   画像 capacity 列 vs 登记表 gs101 列）+ `OVERLAY_PATH_CONFLICT`（同上 ym）。
 - 去向：扣分分类表（分歧类 / 缺口类 / 观察类）+ R11 作用域 + 矩阵数据修单；
   三份报告进 golden fixture。决策在 V3-W3，盘点先落账。
+
+### W1 落地（2026-12-16）：`backend/scripts/bench_profile_walk.py`
+
+- status / clear / apply 三条命令。UI 链全按 dump 文本定位：厂商下拉（Spinner → ListView 弹窗条目）、
+  **机型选择器行 + ListView 弹窗**、实验确认对话框、头部代际、清除画像。
+- **不走搜索框**：搜索框那条路每次都撞 Gboard 的翻译按钮（点搜索 → 翻译框弹出吃后续输入）。
+  爸爸点的方案：直接品牌 → 机型选择器 → 弹窗里选机型。弹窗内部滚动分支保留但没走到。
+- launch 时 force-stop 画像 App：滚动位置、品牌、搜索框残留一次归零（活进程上滚回顶部的
+  swipe 不总是生效）。
+- 三次走查全绿：clear → `18e76407`（94/B，R1③ 出声）；apply pixel_6 → `aa9d57d7`
+  （第 873 代，82/B，出声，model=Pixel 6）；apply oneplus_10_pro → `a907ab43`
+  （第 874 代，72/B，台架形状无 R1③，model=NE2213）。基线停在 oneplus_10_pro。
+- 报告详情形状踩坑：`/api/admin/reports/{id}` 的 `report.parameters` 是**列表**不是字典，
+  model 在 `report.model` 顶层；断言一度读错地方。
+- 未验证残余：弹窗内部滚动分支（三次都首屏命中）；clear 走的 model 断言
+  （clear 第一次跑死在这个形状 bug 上，修完没重跑 clear）。

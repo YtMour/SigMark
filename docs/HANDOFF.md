@@ -141,6 +141,9 @@
 > 广播路径同画像读 rro:lemonadep）——「rro 跟画像走」加限定：跟的是首次激活。
 > 路线见 [ROADMAP-V3](ROADMAP-V3.md)：W1 台架走查脚本 → W2 rro 多代号折叠 → W3 评分校准
 > （三份真机扣分盘点已落总账）→ W4 积压分诊 → W5 第二 OEM（硬件门控）。
+> W1 同日落地：`backend/scripts/bench_profile_walk.py`，clear/apply×2 三走全绿
+> （`18e76407` / `aa9d57d7` / `a907ab43`）；机型选择走品牌→机型选择器弹窗，**不走搜索框**
+> （搜索框路径每次都撞 Gboard 翻译按钮）。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

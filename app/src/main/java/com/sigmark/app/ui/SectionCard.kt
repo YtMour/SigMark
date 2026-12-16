@@ -120,10 +120,16 @@ internal fun InfoRow(item: DeviceInfoItem, onReview: (() -> Unit)? = null) {
                 else -> Muted
             },
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(0.58f))
+            // 折叠箭头：整行可点展开「来源与说明」，没有箭头时这条隐形交互没人发现。
+            Text(if (expanded) "▴" else "▾", color = Muted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = Space.Sm))
         }
-        if (item.status != ValueStatus.AVAILABLE || expanded) {
+        // 来源说明收进展开态：275 行每行常驻 2–4 行小字，列表就是一堵说明墙；
+        // 想知道「为什么是系统拒绝」的人点一下行就在。
+        if (expanded) {
             Text(buildString {
                 append("来源：${item.source}")
                 if (item.note != null) append(" · ${item.note}")

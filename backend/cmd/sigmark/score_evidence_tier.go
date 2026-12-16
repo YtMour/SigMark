@@ -39,9 +39,11 @@ const (
 	// AttestationStateRejected: material was submitted and the verifier refused it. This
 	// is a positive finding about the evidence, not an absence of evidence.
 	AttestationStateRejected = "REJECTED"
-	// AttestationStateUnbound: the chain verified, but the challenge did not match, so the
-	// statement cannot be tied to this capture. A replayed chain from another device looks
-	// exactly like this.
+	// AttestationStateUnbound: the chain verified, but no challenge was available to bind
+	// it to this capture (absent or undecodable), so the statement stands on its own. A
+	// replayed chain from another device looks exactly like this. A challenge that IS
+	// present and mismatches is a different shape: the verifier compares it and refuses,
+	// which prices as REJECTED with CHALLENGE_MISMATCH, not Unbound.
 	AttestationStateUnbound = "UNBOUND"
 	// AttestationStateVerified: verified against the Google hardware root AND bound to
 	// this capture. The only state that supports ATTESTED.

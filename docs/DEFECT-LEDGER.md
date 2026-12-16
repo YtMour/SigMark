@@ -3389,3 +3389,28 @@ SM-S911B 实验台没带字段 → unread 进缺口清单。合成雷电 conflic
 **未验证残余**：G2 的 Unbound 分支没有端到端 fixture（链要 Google 锚验过才 Unbound，
 测试包里没有 verified-chain fixture，只钉了规则形状与镜像注记）；hypervisor 护栏没有真机
 反例（pKVM 宿主不出 flag 是推理不是实测）；G6/G7/G8/G10 仍开着；oriole digest 轴仍空。
+
+## Unbound 端到端 fixture + hypervisor 语料探针（同夜第二波）
+
+触发是一句问话：「为什么还是有未验证的。」答案分三层：①G2 的 Unbound 格只有形状测试——
+测试包只有本地锚，本地锚验过的链在生产路径是 Rejected，永远到不了 Unbound；②hypervisor
+护栏的 pKVM 反例要手里有一台真机；③G6/G7/G8/G10 是下一轮的范围不是本轮残余。①②当晚收，③留。
+
+**① 收掉**：链从真机报告里取（NE2213，4152 字节链 + 44 字节挑战值）进
+[testdata/realchain-ne2213.json](../backend/cmd/sigmark/testdata/realchain-ne2213.json)，一份链端到端驱动三个状态：
+自带挑战值 → Verified（核集 agree 不降级）；挑战值缺席 → Unbound（ChallengeChecked=false，
+核集 conflict 保留、不被降级缴械）；挑战值带了但对不上 → **Rejected/CHALLENGE_MISMATCH**。
+
+**顺手抓的注释打架**：验证器对 mismatch 的定价是 Rejected 不是 Unbound——
+score_evidence_tier.go 的英文注释把 Unbound 写成「challenge did not match」，
+evidence 文件的中文注释写「没挑战值只能到 Unbound」，两条注释互相矛盾，代码是裁判：
+mismatch 走比过再拒，缺席走没比过。英文注释改掉，中文那条本来就对。
+
+**② 语料侧收掉**：psql 探针 132 份带 cpu.features 的报告，hypervisor 命中**唯一一份**
+= 合成雷电 fixture（guest 侧）；131 份真机（NE2213/Pixel 6/NX789S/SM-S911B）零命中。
+护栏的误报面在全语料为空；纯推理只剩「手机自己当 pKVM guest」那一格——语料里没有这种
+形状，记名留档。
+
+**两个小坑**：admin 列表端点的 items[].report 是**摘要不带 parameters**（探针第一版
+54 份全判 NO-FEATURES，改 psql 查 body jsonb 才看见真相）；admin 列表有速率限制，
+分页循环撞限流后空转（后台 job 杀掉了，改单次请求/psql）。

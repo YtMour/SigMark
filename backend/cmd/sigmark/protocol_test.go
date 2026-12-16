@@ -426,8 +426,8 @@ func TestFieldSet17To18DictionaryMetadata(t *testing.T) {
 			latestFieldSet, got, len(meta), partitionFieldCeiling, want)
 	}
 	// And the count itself, so a table edit that forgets a version entry is visible.
-	if len(meta) != 246 {
-		t.Fatalf("static registry = %d keys, want 246", len(meta))
+	if len(meta) != 247 {
+		t.Fatalf("static registry = %d keys, want 247", len(meta))
 	}
 	if got := meta["system.initialSdk"]; got.SinceFieldSet != 18 || got.ValueKind != "integer_text" ||
 		got.Unit != "api_level" || got.MinSchema != 4 || got.Scope != "lan_projection" {
@@ -765,8 +765,9 @@ func TestFieldSet25OverlayEvidence(t *testing.T) {
 	// field set 25, bootQemu at 26, the two firmware rows at 27, the OPP ladder at 28, the
 	// capability bounding set at 29, the ROM artifact hash at 30, the attestation
 	// chain + challenge pair at 31, the kernel file identity at 32, the SELinux
-	// vendor token counts at 33, and the stat/read cross-check at 34.
-	if latestFieldSet != 34 || dictionaryVersion != "sigmark-lan-fields/25" {
+	// vendor token counts at 33, the stat/read cross-check at 34, and the sensor
+	// device fingerprint at 35.
+	if latestFieldSet != 35 || dictionaryVersion != "sigmark-lan-fields/26" {
 		t.Errorf("dictionary header = %d %q", latestFieldSet, dictionaryVersion)
 	}
 

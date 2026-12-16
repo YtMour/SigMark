@@ -55,6 +55,8 @@ const (
 	layerBuild    = "build-artifact"
 	layerVendor   = "vendor-blob"
 	layerTEE      = "tee"
+	// 通道九：器件描述在 SensorService / HAL 里，内核之下、构建产物之上。
+	layerDevice = "device-hal"
 )
 
 // 通道状态。agree/conflict 进分母；unread/no-reference 不进；missing 是我们还没有这条通道。

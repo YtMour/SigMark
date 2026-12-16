@@ -141,6 +141,17 @@ var versionedParameters = []versionedParameter{
 	// 所以它不是永久判据，而是那个失误的探测器；这句话要留在协议层，
 	// 否则将来有人看到它长期沉默会以为坏了。
 	{"environment", "fileIntegrity", 34},
+	// 字段集 35：传感器**器件**指纹，而不只是数量。
+	//
+	// 为什么这条能成立而相机那条不能：评估文档（docs/SENSOR-CAMERA-FINGERPRINT.md）
+	// 实测改机层把 App 侧相机通道整路接管（ym/42、ym/43），而传感器清单逐条与 shell
+	// 一致、器件 vendor（STMicro/MEMSIC/AMS/InvenSense）原样保留——防护成本在对方那边：
+	// 要抹掉它得伪造整个 SensorService 的器件描述，等于重写 HAL。
+	//
+	// 一行一个器件：type|vendor|version|range|resolution|power|minDelay，
+	// 按 type 升序、" · " 分隔。聚合而不是 37 个键：白名单一次升级，
+	// 判定层要的是 vendor 多重集，不是单条。
+	{"sensors", "fingerprint", 35},
 	{"environment", "hookSignals", 17}, {"environment", "tracerPid", 17}, {"environment", "rootMountHints", 17},
 	{"environment", "rootManagerVisible", 17}, {"environment", "userProfile", 17}, {"environment", "drmSecurityLevel", 17},
 	{"environment", "verityMode", 17}, {"environment", "buildDebuggable", 17},

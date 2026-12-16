@@ -1,6 +1,12 @@
 # 功能闭合与扩展蓝图
 
 > 2026-12-16（Asia/Shanghai）。这份文档回答三个问题：**哪些功能已经闭合、哪些是半开**；
+>
+> **迭代一闭合记录（2026-12-16 晚）**：G1（传感器器件指纹通道九，字段集 35）、
+> G4（命名沉默登记表）、G11（漂移档：ADVERSARY-LOOP §6 划掉 + qa 脚本 fs35 探针）已落地，
+> 真机闭环见 §6。G1 的判据在真机报告 f650cd7f 上被改过一次形状：草稿的「vendor 零交集」
+> 被 NE2213 打回（商品化厂商集合跨 OEM 相同），改成 **digest 轴 + 别名轴**双轴登记，
+> 见 §6 与 `sensor_fingerprint.go` 头注。
 > **检测点地图**——SigMark 读设备的每一层，与对手伪造一份报告时能动的每一处，各自现在被谁挡住；
 > **指纹安全及其余功能的完善清单**——每条带现状、补法、验收标准与它结掉的残余。
 >
@@ -218,3 +224,45 @@ ROM 产物客户端装配存在（`RomArtifact.kt` + `SystemCollector.kt:169`）
 - G7 的「双样本」阈值 2 是拍的，rro 不稳定的复现率没测过。
 
 五条都写在条目里，动手时先补实测再写代码——F16 的教训：非空 ≠ 对，自洽 ≠ 干净，有数字 ≠ 有口径。
+
+---
+
+## 6. 迭代一闭合记录（2026-12-16 晚）
+
+### 真机闭环
+
+| 步骤 | 证据 |
+| --- | --- |
+| 服务端先升 | `readyz` fieldSet=35 dictionary=sigmark-lan-fields/26 |
+| 发布 | `downloads/current` = 1.43.7 / 101 / sha `7bfd7936…84c`，与 `Get-FileHash` 本地包逐字节相同 |
+| 真机采集 | NE2213 / lemonadep，1.43.7(101) 整体获取 + 上传报告 → 报告 `f650cd7f`：fs=35，`sensors.fingerprint` AVAILABLE，1427 字符 37 行 |
+| S 板通道 | 看板出现第 9 通道 `sensor.fingerprint`（layer `device-hal`） |
+| 双分支活体证明 | 两份合成 fs35 报告（独立资产键，验证后进回收站）：声明 NE2213 → **agree**「器件指纹登记在 lemonadep 名下，声明也落在同族」；声明 mt6985/corot → **conflict**「器件指纹登记在 lemonadep 名下，而声明是 mt6985（不在任何登记签名里）」 |
+| 清理 | 四份合成报告（两份被投影降级 INVALID_VALUE 的 + 两份活体证明）全部 `POST /api/admin/reports/{id}/trash`，资产回到 3 个 |
+
+### 判据被真机改形状的那一次
+
+草稿判据（§3 G1 原文）：「观测 vendor 多重集与声明机型的期望集合零交集即冲突」。
+真机报告 f650cd7f 把它打回：NE2213 的 vendor 集合 {STMicro, MEMSIC, AMS, InvenSense, Google}
+与 oriole 的签名**逐字相同**——这几家是商品化传感器厂商，跨 OEM 共用，vendor 集合没有区分度。
+按草稿判据，一台完全真机的 NE2213 会对任何非 oriole 声明判冲突。
+
+改成双轴登记（`sensor_fingerprint.go`）：
+
+- **digest 轴**：sha256(整串指纹) → 家族。同一台机器的器件描述是它的器件级身份，改声明层改不到它；
+- **别名轴**：声明串（device/model/socModel）→ 家族。
+
+四条分支：两轴同族 agree；两轴异族 conflict；digest 有而别名空（或落在别族）conflict——
+红方壳的形状（器件描述没动、声明层改了）；digest 没登记一律 no-reference，
+vendor 签名单独**永远不定罪**。lemonadep 行的 digest 来自 f650cd7f，由
+`TestSensorFingerprintDigestMatchesRegistry` 钉住；oriole 行只有别名轴，digest 轴等第一份真 oriole 报告。
+
+### 顺带
+
+- G4：11 颗「登记了核集但阶梯空着」的芯片全部**命名沉默**（`capacitySilenceReasons`），
+  通道 detail 从一句「没有登记 capacities」变成点名三种沉默里的哪一种；
+  `TestCapacitySilenceIsNamed` 双向钉住。
+- G11：ADVERSARY-LOOP §6 的 Unbound 条目划掉（代码走读推翻，注明与第一条教训方向相反）；
+  §6 第 4 条标注传感器半闭合；`qa_device_profile.py` 加 fs35 正例 + fs34 反例探针。
+- 投影上限：`sensors.fingerprint` 双侧 4096（`LanFieldLimitTest` + `limit_pairs_test.go` 成对钉住）。
+  它比 fileIntegrity 那次更隐蔽：截断后形状仍然合法，判定层会拿半份器件清单去对声明。

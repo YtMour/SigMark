@@ -369,6 +369,21 @@ def main(browser, image, mobile_payloads):
                 (p['group'],p['key']):{k:v for k,v in p.items() if k not in {'reason','errno','note'} or v is not None}
                 for p in original['parameters']}
             print('PASS real APK projection → isolated PostgreSQL → report API:',original['model'],len(archived['parameters']),flush=True)
+        # 字段集 35：sensors.fingerprint（器件指纹）。正例：fs35 收下同 key 并原样读回；
+        # 反例：fs34 带同 key 被拒——AGENTS 8/11 的「三处同改」纪律在线上的形状。
+        fp = ('1|STMicro|1|400.0|0.018|10.0|10000 · 2|MEMSIC|1|2000.0|0.15|5.0|20000 · '
+              '3|AMS|1|8000.0|0.01|2.0|1000 · 4|InvenSense|1|32.0|0.001|0.5|5000 · '
+              '5|Google|1|1.0|1.0|1.0|16000 · 6|STMicro|1|16.0|0.01|1.0|10000 · '
+              '8|Google|1|1.0|1.0|1.0|16000 · 32|Google|1|1.0|1.0|1.0|16000')
+        fp_fields = [dict(group='sensors',key='fingerprint',label='fp',source='fixture',status='AVAILABLE',value=fp),
+                     dict(group='sensors',key='count',label='count',source='fixture',status='AVAILABLE',value='37')]
+        fp_id = upload(35, fp_fields, uid(), at)['reportId']
+        fp_archived = get('/api/admin/reports/'+fp_id)['report']
+        assert {(p['group'],p['key']):p['value'] for p in fp_archived['parameters']}['sensors.fingerprint'] == fp
+        try: upload(34, fp_fields[:1])
+        except HTTPError as e: assert e.code==400,e.code
+        else: raise AssertionError('fs34 accepted a fs35 key')
+        print('PASS API: field set 35 sensors.fingerprint roundtrip; fs34 rejects the key.',flush=True)
         if browser:
             env = dict(os.environ, SIGMARK_QA_URL=base, SIGMARK_QA_TOKEN='fixture',
                        SIGMARK_QA_ACCEPTANCE_BASELINE=baseline, SIGMARK_QA_ACCEPTANCE_CURRENT=current,

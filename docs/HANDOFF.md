@@ -329,3 +329,23 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - **发布链规矩没变**：服务端先升、App 后发；debug 包带 `-PSIGMARK_LAN_URL`；
   发布后核 version/versionCode/sha256 三项。1.43.6 一路 97→100 是截图驱动的四次补刀，
   不是一次过——胶囊按钮那种事只有截图看得见。
+
+## 器件指纹通道九（2026-12-16 晚，字段集 35 / 1.43.7）
+
+- **字段集 35 的七处同改**全走了一遍：`field_dictionary.go`（latestFieldSet/dictionaryVersion）、
+  `protocol_catalog.go`（versionedParameters）、`protocol_validate.go`（structuredValueAllowed 终局分支）、
+  `protocol_catalog_values.go`（sensorFingerprintText + 行正则）、`LanReport.kt`（LanFieldSetVersion）、
+  `LanDetails.kt`（diagnosticFields + lanSensorFingerprintLimit）、`lan-projection-v35.txt`（247 键）。
+  `maxFieldsFor` 加 35 档 = 271；`protocol_test.go` 的 247 与字典头、`release_contract_test.go`
+  的两侧 35 都跟着改——这三处是字段集升级的固定三件套，下次升级照抄。
+- **通道九判据是双轴**：sha256(整串指纹) 认机器（digest 轴）、声明别名认声明（别名轴）。
+  vendor 集合**永远不定罪**（商品化厂商跨 OEM 共用，NE2213 真机打回了零交集草稿）。
+  加机器进登记表只动 `sensor_fingerprint.go` 的 `sensorFingerprintFamilies`，digest 用真机报告的
+  串现算；oriole 行 digest 轴还空着，第一份真 oriole 报告进来补。
+- **上传不带资产键**：「全部上传」路径 `attempt.associate=false` → `X-SigMark-Asset-Key` 不发 →
+  报告 assetId=null → S 板看不到它。f650cd7f 就是这么躲开看板的。活体证明只能靠合成报告挂
+  资产键打。下一个要查的洞：associate 标志在什么条件下为 true。
+- **合成报告的最小合法形状**（验证用，别重新踩）：header 要 wifiBand/radio/metrics(≥1，
+  只有 key/status/reason 三字段，没有 value)/coverage；body 必须按 **UTF-8 字节**发
+  （pwsh 5.1 字符串 body 会把 " · " 编坏，值被投影降级成 INVALID_VALUE 而报告仍 200）；
+  资产键要 GUID 形状。清理用 `POST /api/admin/reports/{id}/trash` + `X-SigMark-Admin: 1`。

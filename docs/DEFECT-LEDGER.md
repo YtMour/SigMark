@@ -3289,3 +3289,46 @@ signerSha256 不变（debug keystore 同证书，`install -r` 不用卸载）。
 **未验证残余**：亮主题只过了截图与 a11y 守卫，没有人在真系统浅色设置下逐页走过；
 Chakra Petch 只覆盖拉丁子集，中文标题落 YaHei（规范本意如此，但没逐字核过回落）；
 App 侧 Chakra Petch 没内嵌（规范禁 CDN、内嵌加 APK 重量），数字对列靠系统字重的 tabular 缺位。
+
+## 器件指纹通道九与命名沉默（2026-12-16 晚，字段集 35，1.43.7 / 101）
+
+闭合蓝图（[CLOSURE-BLUEPRINT.md](CLOSURE-BLUEPRINT.md)）迭代一：G1 传感器器件指纹通道、
+G4 命名沉默、G11 漂移档。设计输入是蓝图的 §2/§3，判据细节在 `sensor_fingerprint.go` 头注。
+
+**三处同改（AGENTS 8/11）全走了一遍**：客户端装配（`SensorsCollector.kt` 聚合 `sensors.fingerprint`，
+37 行 × 七段、type 升序、" · " 分隔）、协议白名单（`protocol_catalog.go` versionedParameters 35）、
+投影清单（`LanDetails.kt` diagnosticFields + `lan-projection-v35.txt` 247 键）。
+上限双侧 4096：`LanFieldLimitTest` 与 `limit_pairs_test.go` 成对钉住——它比 fileIntegrity
+那次事故更隐蔽：截断后形状仍然合法，判定层会拿半份器件清单去对声明。
+
+**真机闭环**：服务端先升（readyz fieldSet=35）→ 发布 1.43.7(101)（sha `7bfd7936…84c` 三项核对）→
+`adb install -r` → 整体获取 + 上传 → 报告 `f650cd7f`：fs=35，fingerprint AVAILABLE 1427 字符 37 行。
+S 板第 9 通道 `sensor.fingerprint`（layer `device-hal`）上看板。
+
+**双分支活体证明**：两份合成 fs35 报告挂独立资产键——声明 NE2213 → agree；声明 mt6985/corot →
+conflict「器件指纹登记在 lemonadep 名下，而声明是 mt6985」。证明完四份合成报告
+（含两份被投影降级 INVALID_VALUE 的）全部进回收站，资产回到 3 个。
+
+**判据被真机改形状**：草稿是「观测 vendor 集合与声明机型零交集即冲突」。f650cd7f 打回它：
+NE2213 的 vendor 集合与 oriole 签名逐字相同——STMicro/MEMSIC/AMS/InvenSense 是商品化厂商，
+跨 OEM 共用。按草稿，一台真机 NE2213 会对任何非 oriole 声明判冲突。改成 digest 轴 + 别名轴：
+sha256(整串) 认机器、别名认声明；digest 有而别名空 = 红方壳（器件没动、声明改了）；
+digest 没登记一律 no-reference，vendor 签名单独永远不定罪。lemonadep 的 digest 钉在
+`TestSensorFingerprintDigestMatchesRegistry`；oriole 行只有别名轴，等第一份真 oriole 报告补 digest。
+
+**G4 命名沉默**：11 颗「登记了核集但 capacities/cmaMiB 空着」的芯片在 `capacitySilenceReasons`
+各留一句为什么（实验台声明壳 / 无样本 / 设备树不给 / 单份捕获不升不变量）；通道 detail 点名
+哪一种沉默；`TestCapacitySilenceIsNamed` 双向钉住（空着必须有名、有名必须空着）。
+
+**G11 漂移**：ADVERSARY-LOOP §6 的 Unbound 条目划掉——代码走读推翻，注明与第一条教训
+方向相反（第一条：装配状态光看代码会错；这条：判定状态光看文档会错）；§6 第 4 条标注传感器
+半闭合；`qa_device_profile.py` 加 fs35 正例 + fs34 反例探针。
+
+**测试**：Go 全量绿（含通道五状态、形状、digest 钉、命名沉默双向、上限成对）；
+web 287/287；app 单测全绿随 1.43.7 发布。
+
+**未验证残余**：oriole 的 digest 轴还空着（第一份真 oriole 报告进来才能补）；
+MI 8 盲测集的器件指纹没有登记（等第二份盲测报告）；S 板看板的 agree/conflict 只核到
+合成报告那一轮活体证明，真机 f650cd7f 因为上传不带资产键没进看板（资产键只在
+`attempt.associate` 时发送，「全部上传」路径不带——**这是下一个要查的洞**）；
+窄屏三页与亮主题逐页走仍未补。

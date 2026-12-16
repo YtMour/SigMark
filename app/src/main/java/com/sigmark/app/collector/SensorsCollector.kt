@@ -28,5 +28,17 @@ internal object SensorsCollector : DeviceCollector {
                     "量程 ${sensor.maximumRange} · 分辨率 ${sensor.resolution} · 功耗 ${sensor.power} mA · 最小延迟 ${sensor.minDelay} µs"
             }
         }
+        // 字段集 35：器件指纹的**投影形态**——一行一个器件、七段竖线、按 type 升序、
+        // " · " 分隔。逐条描述（上面那圈 sensor_$index）留在本地快照给人读；
+        // 判定层要的是这条聚合串：vendor 多重集 + 行数，格式由 Go 侧 sensorFingerprintRow 钉住。
+        // 排序是契约的一部分：采集端排好顺序，服务端拿到的就是顺序。
+        value("fingerprint", "传感器器件指纹", "SensorManager.getSensorList(TYPE_ALL)",
+            "格式 type|vendor|version|range|resolution|power|minDelay 按 type 升序、· 分隔；" +
+                "只作器件指纹与声明比对，不做单元级指纹（docs/SENSOR-CAMERA-FINGERPRINT.md）。") {
+            sensors?.sortedBy { it.type }?.joinToString(" · ") { s ->
+                listOf(s.type.toString(), s.vendor, s.version.toString(), s.maximumRange.toString(),
+                    s.resolution.toString(), s.power.toString(), s.minDelay.toString()).joinToString("|")
+            }
+        }
     }
 }

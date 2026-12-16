@@ -114,6 +114,11 @@ const (
 	attestationChainMaxLen = 12288
 	// 挑战值是 16–64 字节随机数的 base64，上限给到 512 足够。
 	attestationChallengeMaxLen = 512
+	// 传感器器件指纹实测 37 行 × 约 55 字符 ≈ 2 KB（见 docs/SENSOR-CAMERA-FINGERPRINT.md
+	// 的 37 项清单）；64 行上限乘最宽一行也才 3 KB 出头，给 4096 是留一倍余量。
+	// 它走通用 512 的话会被截在第五、六行之间，而截断后的指纹仍然「形状合法」——
+	// 比空着更糟：判定层会拿半份器件清单去和声明对。
+	sensorFingerprintMaxLen = 4096
 )
 
 // overlayEvidenceMaxLen 是这条证据串的**两侧共同**上限。
@@ -139,6 +144,9 @@ const partitionFieldCeiling = 24
 // key count is derived from three tables; the only thing that ever keeps the two in step is an
 // assertion that compares them, and such an assertion needs a way to ask. That is this.
 func maxFieldsFor(fieldSet int) int {
+	if fieldSet >= 35 {
+		return 271 // 247 fixed keys and up to 24 dynamic partition rows.
+	}
 	if fieldSet >= 34 {
 		return 270 // 246 fixed keys and up to 24 dynamic partition rows.
 	}

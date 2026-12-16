@@ -138,6 +138,9 @@ var hardwareFieldDescriptions = map[string]fieldDescription{
 	"cpu.cpufreqTable":  {ValueKind: "enum_text", Unit: "khz_cluster_table", Observer: "APP_SYSFS"},
 	"memory.cmaTotal":   {ValueKind: "display_text", Unit: "MiB", Observer: "APP_PROC"},
 	"sensors.fifoCount": {ValueKind: "integer_text"},
+	// 器件指纹的观察者写 SensorManager 而不是某个文件路径：它是 HAL 器件描述的透传，
+	// 不是读数——这一族里只有它与 cpuCapacity 一样「内容来自内核之下」。
+	"sensors.fingerprint": {ValueKind: "sensor_fingerprint_lines", Unit: "device_lines", Observer: "APP_SENSOR_MANAGER"},
 }
 
 // describeEnvironmentFields：环境画像与捕获状态——「这次采集看到了什么」。

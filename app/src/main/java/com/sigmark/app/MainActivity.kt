@@ -15,7 +15,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +31,6 @@ import com.sigmark.app.ui.Ink
 import com.sigmark.app.ui.MintClover
 import com.sigmark.app.ui.SigMarkScreen
 import com.sigmark.app.ui.Stroke
-import com.sigmark.app.ui.Teal
 import com.sigmark.app.ui.mintCloverTypography
 import com.sigmark.app.ui.windowDecorator
 import java.text.SimpleDateFormat
@@ -86,13 +88,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Teal, onPrimary = MintClover.CtaInk,
+                    // primary 是 M3 Button 的填充色：EVO 暗面上主按钮是 cobalt 实底白字，
+                    // 高亮蓝 #6B98F2 只当强调（链接、指示条、选中描边），不当填充。
+                    primary = MintClover.Cta, onPrimary = MintClover.CtaInk,
                     background = Ink, onBackground = MintClover.Text,
                     surface = CardColor, onSurface = MintClover.Ink,
                     surfaceVariant = MintClover.Chip, onSurfaceVariant = MintClover.Text,
                     outline = Stroke,
                 ),
                 typography = mintCloverTypography,
+                // EVO 零装饰：M3 默认形状全是圆角（Button 是整胶囊），
+                // 五档形状令牌一起压成 0，组件里不逐个改 shape。
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(0.dp),
+                    small = RoundedCornerShape(0.dp),
+                    medium = RoundedCornerShape(0.dp),
+                    large = RoundedCornerShape(0.dp),
+                    extraLarge = RoundedCornerShape(0.dp),
+                ),
             ) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val upload by viewModel.upload.collectAsStateWithLifecycle()

@@ -22,32 +22,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sigmark.app.model.DeviceSection
 
 @Composable
 internal fun FilterChip(title: String, selected: Boolean, accent: Boolean = false, onClick: () -> Unit) {
-    // 筛选药丸：形态对齐 design-tokens.css 的 `.chip`——胶囊形、Chip 灰底、16sp 字。
+    // 筛选芯片：对齐 design-tokens.css 的 `.chip`——直角、发丝线描边、透明底。
+    // 「已选」才上 cobalt 实底白字（规范：蓝只给要你点的）；「待确认」选中走 Amber。
     // 高度用 minHeight(ChipHeight) 兜底、由上下 padding 自然撑开，不写死 height()：
-    // 这样 16sp 的字在系统字体放大时也不会顶到边或被裁。
+    // 这样系统字体放大时字也不会顶到边或被裁。
     val fill = when {
         selected && accent -> Amber          // 「待确认」选中：仍用唯一的提示色 Amber
-        selected -> Teal                     // 普通筛选选中：实心薄荷 + 舞台色字
-        else -> MintClover.Chip              // 未选：药丸炭灰
+        selected -> MintClover.Cta           // 普通筛选选中：cobalt 实底
+        else -> Color.Transparent            // 未选：透明底 + 描边
+    }
+    val border = when {
+        selected -> null
+        accent -> BorderStroke(1.dp, Amber.copy(alpha = 0.55f))
+        else -> BorderStroke(1.dp, Stroke)
     }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(RadiusSmall),
         color = fill,
-        border = if (accent && !selected) BorderStroke(1.dp, Amber.copy(alpha = 0.55f)) else null,
+        border = border,
     ) {
         Box(
             Modifier.defaultMinSize(minHeight = ChipHeight)
                 .padding(horizontal = Space.Md, vertical = Space.Xs),
             contentAlignment = Alignment.Center,
         ) {
-            Text(title, color = if (selected) Ink else MintClover.Text,
+            Text(title,
+                color = when {
+                    selected && accent -> MintClover.Stage
+                    selected -> Color.White
+                    else -> MintClover.Text
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }

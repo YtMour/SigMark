@@ -289,3 +289,24 @@ npm.cmd run qa
 浏览器 QA 用系统 Chrome（`channel:'chrome'`，回落 `msedge`），**不下载自带 Chromium**；说明见 [backend/web/qa/README.md](../backend/web/qa/README.md)。注意 `backend/scripts/qa_device_profile.py` 目前**已过期**（断言的是字段集 21 / `sigmark-profile/5`），会在跑到浏览器之前失败，见「已知未覆盖」第 2 条。
 
 Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏览器回归用 `npm.cmd run qa`（Playwright + 系统 Chrome，见 [qa/README.md](../backend/web/qa/README.md)），不再需要手配 Playwright 下载 Chromium；隔离脚本仍可加 `--browser`。线上检查只读，维护升级只重建 API，保留 PostgreSQL 容器与卷。记录健康、公开版本、新契约及抽检散列；报告 JSON 或 ZIP 不是数据库备份。
+
+## 观感与体验审计（2026-12-16 收口，1.43.5 / 96）
+
+逐页截图审计（Web 12 工作区 + 阅读页全幅、窄屏三页、App 四屏）→ 修复 → 复拍。
+全表与证据路径在 [缺陷总账 §观感与体验审计](DEFECT-LEDGER.md)；这里只记接手要知道的：
+
+- **阅读页与构建记录是两堵墙**：225 项分类全展开 14120px、87 条构建记录 8573px。
+  现在分类组缺省只开第一组（筛选自动开全、跳转先展开再滚入），构建记录 15/页带分页器。
+- **对抗攻防通道列的真凶是 `table-layout:fixed`**：七列均分把徽章容器挤到 175px，
+  八枚徽章排成一柱。`qa/dbg-pills.cjs` 用 getComputedStyle 量出 td 175→471px 收口，
+  不靠眼睛猜。以后任何「flex 明明写了却没生效」的表格问题，先量计算样式。
+- **App 说明墙**：275 行每行常驻「来源：…」小字。现在收进行展开态（整行可点 + 行尾箭头），
+  值列折叠态 4 行收 2 行；「指纹安全 / 更多工具」从裸 TextButton 改成 `ToolChip` 药丸。
+- **截图前 force-stop `com.ym.cam`**：左上角彩色矩形是它的 `SYSTEM_ALERT_WINDOW` 悬浮窗，
+  launcher 上也在，不是 SigMark 的内容。
+- **部署链**：Web 的 dist 在 `backend/Dockerfile` 的 node 阶段构建、进 `go:embed web`，
+  所以改前端必须 `docker compose up -d --build api`（在 `backend/`），本地 `npm run build`
+  只用来快速吃 TS 报错；收口前用 `/readyz` 与首页引用的 `assets/index-*.js` 哈希核对是不是新包。
+- 验证：Web 287/287、App 单测 322/322、发布 1.43.5(96) `sha256=8fabfe6b…848d0` 与本地 APK 一致、
+  Pixel 6 `install -r` 复拍。未验证残余：阅读页跳转/筛选自动展开没被浏览器脚本点过；
+  窄屏只复拍三页。

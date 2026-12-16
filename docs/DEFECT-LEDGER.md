@@ -3216,3 +3216,39 @@ bump 到 1.43.4(95) 重发；**94 那份死 LAN 包留在历史里**，downloads
 执行顺序七步：登记表扩 mi 8 → golden 第 5 份 → 核矩阵行 → 走查 → rroMulti 负对照
 → R1① 证伪（NE2213 画像报 dipper 必须出声 MODEL_CODENAME_CONFLICT）→ G-4 补档。
 硬件门现场依据：`adb devices` 只有 Pixel 6 与两台雷电（同一台 unicorn），`<SERIAL-MI8>` 不在线。
+
+### 观感与体验审计（2026-12-16，Web 全页 + App 逐屏截图 → 修复 → 复拍）
+
+证据在 `output/ux-audit/`：`web/`（第一轮，修复前）、`web2/`（修复后第一遍）、
+`web3/`（通道列宽修后）、`web4/`（窄屏 cookie 修后）、`app/`（01–04 修复前、1435-home 修复后）。
+截图器 `backend/web/qa/shoot-console.cjs`（登录一次、12 工作区 + 阅读页全幅、窄屏三页），
+调试脚本 `qa/dbg-pills.cjs`（通道列宽用 getComputedStyle 量出来的，不靠眼睛猜）。
+规矩照旧：**agent 的报告不是证据，树的状态才是**——每条修复都对着复拍图或 DOM 量值收口。
+
+| 编号 | 现场 | 修复 | 收口证据 |
+| --- | --- | --- | --- |
+| W1 | 报告阅读页 225 项全摊开 = **14120px** 的墙；12 个分类头没有折叠 | 分类组折叠：缺省只开第一组，搜索/状态筛选自动开全，「跳至分类」先展开目标再滚入，控制条加全部展开/折叠 | `web3/reports-reader.png` 4521px；筛选态与跳转走查通过 |
+| W2 | 构建记录 87 条不分页 = **8573px** | `useBuildConsole` 分页 15/页，页码随筛选归零，页脚分页器报「第 x / y 页 · 共 n 条」 | `web3/builds.png` 1993px，分页器可见 |
+| W3 | 指纹安全空态：动作栏只剩一枚「已保存的基线」孤零零占一整张卡 | 未选报告时补一句它现在能干什么 | `web3/security.png` 提示行与按钮同行 |
+| W4 | 报告对比只有两个 UUID 手填框，id 要对着档案页抄 | 两个「或从在库选择」下拉（型号 · 时间），手填框保留 | `web3/compare.png` 两枚下拉在位 |
+| W5 | 报告档案行 ~76px、50 行近 4600px | 行内边距 16→10px，副行与时间列字号各收一档 | `web3/reports.png` 3794px |
+| W6 | 硬件簇/通道覆盖/对比的查询输入顶满整行；表格内暗红/暗橄榄状态徽章过沉 | 输入收 26rem；`.table-wrap` 内 `.state.warn/.error` 改描边款 | `web3/clusters.png`、`web3/adversary.png` |
+| W7 | 对抗攻防「按机器看存活率」通道徽章一枚占一行，行高 ~600px | 徽章包 `.channel-pills` flex 换行；**真凶是 `table-layout:fixed` 七列均分**，通道列表头给 34% 宽 | `dbg-pills.cjs`：td 175→471px、div 210→447px；`web3/adversary.png` 徽章两枚一行 |
+| A1 | App 275 行每行常驻 2–4 行「来源：…」小字 = 说明墙 | 来源/说明收进行展开态（整行可点），行尾加 ▾/▴ 箭头做 affordance；值列折叠态 4 行收 2 行 | `app/1435-home.png` 单屏 7 行、说明全部收起 |
+| A2 | 「指纹安全 / 更多工具」是两枚裸 TextButton，深色舞台上看是浮字 | `ToolChip` 药丸：ChipHeight 高、Chip 底色、Hairline 描边 | `app/1435-home.png` 两枚药丸在位 |
+| 脚本 | 窄屏截图全是访客空态 | 新 context 没带会话 cookie；登录后 `addCookies` 过去 | `web4/narrow-reports.png` 52 份报告在位 |
+
+**不是 SigMark 缺陷的一条**：所有 App 截图左上角那块彩色矩形是 `com.ym.cam` 的
+`SYSTEM_ALERT_WINDOW` 悬浮窗（`dumpsys window` 归因 `package=com.ym.cam`，桌面 launcher 上也在）。
+用户的相机探针气泡，截图前 `am force-stop com.ym.cam` 即可，不动 SigMark 一行代码。
+
+**记在不修**：App 值列右对齐（A3）——折叠说明后行已是「标签 · 值 · 箭头」三件套，
+右对齐会让多行内核串更难看，留观察。
+
+**验证链**：Web `npm.cmd test` 287/287、`vite build` 干净；App
+`:app:assembleDebug :app:testDebugUnitTest` 322/322、BuildConfig `LAN_ORIGIN` 非空；
+发布 1.43.5(96) `sha256=8fabfe6b…848d0` 与本地 APK 哈希一致；Pixel 6 `install -r` 后截图复拍。
+服务端三次 `docker compose up -d --build api`（web 走 Dockerfile 里的 node 阶段，dist 进 go:embed）。
+
+**未验证残余**：阅读页「跳至分类」与筛选自动展开只有代码走查，没有浏览器脚本点过；
+A1 的展开态在 RESTRICTED 行上的文案没逐行核；窄屏只复拍了 reports/assets/security 三页。

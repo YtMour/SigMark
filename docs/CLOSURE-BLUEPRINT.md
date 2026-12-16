@@ -1,0 +1,220 @@
+# 功能闭合与扩展蓝图
+
+> 2026-12-16（Asia/Shanghai）。这份文档回答三个问题：**哪些功能已经闭合、哪些是半开**；
+> **检测点地图**——SigMark 读设备的每一层，与对手伪造一份报告时能动的每一处，各自现在被谁挡住；
+> **指纹安全及其余功能的完善清单**——每条带现状、补法、验收标准与它结掉的残余。
+>
+> 口径沿用仓库惯例：结论要能指回代码文件、文档节或实测记录；指不回的一律进 §5「推断，未验证」。
+> 证据来源：`docs/SECURITY-SCORE.md`（打分契约与 F 系列）、`docs/ADVERSARY-LOOP.md`（S 板与台账）、
+> `docs/FIELD-CHANNEL-AUDIT.md`（硬通道审计）、`docs/SENSOR-CAMERA-FINGERPRINT.md`（传感器/相机评估）、
+> `docs/DEFECT-LEDGER.md`（逐条状态）、以及 `backend/cmd/sigmark`、`app/src/main/java/com/sigmark/app` 的当轮走读。
+
+---
+
+## 1. 闭合矩阵
+
+状态三档：**闭合**（有守卫 + 有真机或黄金文件证据）、**半开**（采集/实现有了，消费方或纪律缺一块）、
+**未开**（明确不做或明确还没做，写出来防止被当成已做）。
+
+| # | 功能域 | 状态 | 闭合证据 | 还开口子 |
+| --- | --- | --- | --- | --- |
+| 1 | 采集与字段集 | 闭合 | 字段集 29→30（romArtifact）→31（证明链+挑战值）；`LanFieldLimitTest` 钉住双侧上限 | 传感器逐条描述**不在 LAN 白名单**（见 §3 G1） |
+| 2 | 报告库与 LAN 上传 | 闭合 | 上传批次、本机报告库、回收站、分页搜索对比；`field_set_ahead` 拒收纪律 | — |
+| 3 | 构建中心与发布链 | 闭合 | `import-apk --publish` + `downloads/current` 三项核对；1.43.6 一路 97→100 走过 | 发布纪律靠人守（AGENTS 10），无自动化守卫 |
+| 4 | 打分与画像 | 闭合 | `sigmark-score/8` + `sigmark-profile/10`；五份黄金文件逐字节冻结；383 Go 测试 | F13 行为轴「簇内待标定」 |
+| 5 | 身份一致性 | 闭合 | `IdentityConsistency.kt` + 后端 `identity_consistency.go`，逐对声明 vs 实测 | 跨报告 per-UID 分裂无告警（G10） |
+| 6 | 硬件一致性 / overlay 代号 | 闭合 | 核集集合判定、overlay 多路径、sku 分裂；真机 R-001 样本 41 份 | 登记表容量阶梯 4 颗空（G4） |
+| 7 | TEE 硬件证明 | 闭合 | 链 + 挑战值 + 锚泛化 + `SIGMARK_ATTESTATION_EXTRA_ROOTS`；真机 `Trusted=true` | 挑战覆盖率 11/16 不是 100%（G6 同族） |
+| 8 | GNSS 与路由实验 | 闭合 | `GnssCheckPanel` + 路由实验面板 + 硬件通道表 | — |
+| 9 | 固件 / 虚拟化（DMI / virtio / hypervisor） | 半开 | 采集 + `score.go` 扣分 + `TestFirmwareChannelsTreatRestrictedAsAGap` | **只进打分，不进 S 板**（G5） |
+| 10 | 传感器指纹 | 半开 | `SensorsCollector.kt:24-30` 逐条采 vendor·量程·分辨率·功耗；评估文档证明改机层抹不掉 | **判定层零消费**；LAN 白名单只送 `count`（G1） |
+| 11 | 相机指纹 | 未开（明确不做） | 评估文档：App 侧两路摄像头逐字段命中注入的 `ym` provider——红方已接管 | 结论本身要随评估文档一起被引用 |
+| 12 | S 板 / 台账 / 盲测 / 趋势 | 闭合 | 8 条通道（coreSet / cpuCapacity / cmaTotal / gpu.family / overlaySoc / tee / kernel.provenance / kernel.selinuxPolicy）+ 只追加台账 + 盲测集剔算 + 按天趋势 | 文档 §6「Unbound 不算 conflict」已落地但没划掉（G11 漂移） |
+| 13 | 安全页（Web） | 闭合 | posture / 证据行 / 复测基线对比 / 反事实 / 盲点 / 观察保存 | 亮主题没逐页走过 |
+| 14 | 指纹安全（App 对话框） | 闭合 | 五组字段 + posture 三态 + 身份对 + keyProtection + 诊断展开 | 没有传感器指纹行（随 G1） |
+| 15 | 本机判定（wasm） | 闭合 | `VerdictPanel` 跑与后端同源的判定链，离线出档 | — |
+| 16 | EVO 换骨 | 闭合 | 双端令牌单权威；287/287 + 322/322；web6 全页截图 + 真机复拍 | 窄屏只拍三页；App 无内嵌字体 |
+| 17 | QA 工具链 | 闭合 | `shoot-console.cjs` + `reader-interactions.cjs`（8 断言）+ a11y 对比度守卫 + 黄金文件 | `qa_device_profile.py` 过期（G11） |
+| 18 | 数据卫生 | 未开 | — | 容量表 4 空、samsung codename、matrix profile 列表、`qa_device_profile.py` |
+| 19 | 真机门禁（W5） | 未开 | MI 8 盲测对照组已登记，只用来「看分数」 | 新规则上线前的硬件门禁没做（G8） |
+
+---
+
+## 2. 检测点地图
+
+### 2.1 设备 → 真相：SigMark 读什么
+
+按「红方伪造代价」排，不按强度排。最后两列是现在的消费方——**同一条读数在两边都有才算进了体系**。
+
+| 通道 | 载体 | 真相层 | 红方伪造代价 | S 板 | 打分/画像 |
+| --- | --- | --- | --- | --- | --- |
+| `tee.attestation` | KeyMint 签名链 + 挑战值 | TEE | 要安全世界配合，最硬 | ✅ | ✅ 证据档 |
+| `hardware.coreSet` | `/proc/cpuinfo` CPU part | 内核 | R-001 之后退化成「内核文本」 | ✅ | ✅ |
+| `hardware.cpuCapacity` | 逐核 `cpu_capacity` | 内核 | 同上（红方内核按自己的表写） | ✅ | ✅ |
+| `hardware.cmaTotal` | `/proc/meminfo` CmaTotal | 内核 | 启动参数即可改 | ✅ | ✅ |
+| `build.overlaySoc` | overlay 构建产物代号 | 构建产物 | 要重建产物 | ✅ | ✅ |
+| `gpu.family` | GL 渲染器家族 | 驱动层 | 要换 vendor blob | ✅ | ✅ |
+| `kernel.provenance` | 内核伪文件身份 | 内核 | 与上三条会分裂，单列才有意义 | ✅ | ✅ |
+| `kernel.selinuxPolicy` | SELinux 策略厂商指纹 | 构建产物 | 要重建策略 | ✅ | ✅ |
+| DMI / virtio / hypervisor | `/sys/class/dmi`、`/sys/module`、cpuinfo flags | 固件/驱动 | DMI 双向、virtio 单向（只能定罪） | ❌ **G5** | ✅ |
+| 传感器 vendor 多重集 | `SensorManager.getSensorList` | ROM/器件 | 改机层只改声明层，**器件名抹不掉**（实测 37 项与 shell 逐项一致） | ❌ **G1** | ❌ |
+| ROM 产物哈希 | `system.romArtifactSha256` | 构建产物 | 客户端已装配（`RomArtifact.kt`） | ❌ 声明数 0（G6） | ✅ 台账侧 |
+| 时序旁证 | uptime × buildTime × patch × 分区日期 | 多源交叉 | 要同时改四个自洽 | ❌ **G9** | ❌ |
+
+读法：S 板缺的三条（固件、传感器、时序）正是「红方做完 R-001 之后还站得住」的剩余硬证据——
+ADVERSARY-LOOP §8 说内核三条会一起失守、只剩 MIDR 与 TEE；这份地图在它后面又加了三层
+（固件、器件、时序），每一层红方都要再付一次伪造代价。
+
+### 2.2 对手 → SigMark：伪造一份报告能动的每一处
+
+| 向量 | 现在的防线 | 还开着吗 |
+| --- | --- | --- |
+| 字段集超前 / 落后 | `field_set_ahead` 400 + 服务端先升纪律 | 闭合 |
+| schema 白名单外字段 | 协议层白名单 + 投影清单三处同改纪律 | 闭合 |
+| 投影截断冒充（半截 DER） | `LanFieldLimitTest` 双侧上限 | 闭合 |
+| 搬别人的证明链 | 挑战值绑定；Unbound → no-reference 不误判 | 闭合 |
+| 删证据升档 | R10 窄形态 + F14/F15 守卫 | 闭合 |
+| 洗白身份 | one-sided identity（score/3） | 闭合 |
+| 声明表外芯片关核集通道 | 正面命中登记芯片照判冲突 | 闭合 |
+| 同资产多身份演出 | S 板按资产列「身份数」列 | 半开：看得见、**没告警**（G10） |
+| 时间轴回溯（旧补丁配新构建日期） | 无 | **开着**（G9） |
+| 器件层声明改写 | 无消费方（数据在快照里） | **开着**（G1） |
+| 固件层伪装（DMI 清空冒充真机） | DMI 是双向通道，能背清白也能定罪 | 半开：只进打分（G5） |
+
+---
+
+## 3. 指纹安全与功能完善清单
+
+每条四段：现状 → 补法 → 验收 → 结掉的残余。G1 是本轮最大的一条，先写它。
+
+### G1 传感器指纹通道（`sensors.fingerprint`）
+
+- **现状**：采集侧已齐——`SensorsCollector.kt:24-30` 逐条写 `vendor · stringType (type) · 版本 · 量程 · 分辨率 · 功耗 · 最小延迟`；
+  评估文档证明这 37 项在改机层下**逐项与 shell 一致**，Pixel 6 报 STMicro/MEMSIC/AMS/InvenSense 而声明 mt6985，冲突现成。
+  开口子在三处传输：`LanDetails.kt:19,53,72` 的 `sensors` 组只送 `count` / `typeWakeupSummary` / 三条观测，
+  逐条描述只活在本地快照；判定层零消费。
+- **补法**（照 AGENTS 8/11 的三处同改纪律）：
+  1. 客户端装配一个聚合字段 `sensors.fingerprint`：按 `type` 排序的 `type|vendor|version|range|resolution|power|minDelay` 行，
+     换行拼接；37 行约 2.2 KB，上限给 4096 并补 `LanFieldLimitTest`（AGENTS 11 双侧一起改）。
+     聚合而不是 37 个键：白名单一次升级，且判定层要的是多重集不是单条。
+  2. 协议白名单 + Go 投影清单加同名字段；字段集 31→32；**服务端先升**（field_set_ahead 纪律）。
+  3. 判定：登记表 `model → 期望 vendor 集合`（oriole 已有实测：STMicro/MEMSIC/AMS/InvenSense/Google）；
+     观测多重集与声明机型的期望集合**零交集即冲突**，非空交集只记一致不记背书；
+     同资产跨报告 digest 不等记「器件层漂移」。只做冲突检测——评估文档的降级结论原文照抄进代码注释。
+  4. 消费方：S 板第 9 通道 + 指纹安全对话框「组件与采集器」组加一行 + 画像加一个布尔标签（进标签序尾，wire contract 只追加）。
+- **验收**：Pixel 6 声明 mt6985 的 41 份回归样本里该通道判冲突（红方样本现成）；MI 8 盲测两份不漂移；
+  雷电 emulator 记 no-reference 不进分母；黄金文件变动逐字节解释。
+- **结掉**：闭合矩阵 #10、§2.1 传感器行、§2.2 器件层行。
+
+### G2 通道可信度降级（B-002 蓝方应对①）
+
+- **现状**：ADVERSARY-LOOP §8 写明「还没做」：R-001 之后 coreSet/capacity/cmaTotal 三条由红方内核生成，
+  S 板仍把它们当独立证据直接采信。
+- **补法**：当一份报告的 `cpu.cpuParts` 与 TEE 链同源可疑（链 Absent 且核集与声明同族、或链 Unbound 且声明机型≠登记机型），
+  三条内核通道从 `agree` 降级为 `no-reference` 并在 detail 写明降级原因；降级规则进 `survivability_channels.go` 与打分侧各一份口径。
+- **验收**：fixture 三份（链 Verified 不降级 / Unbound+异族声明降级 / Absent+同族不降级）；S 板 detail 可读。
+- **结掉**：§8「蓝方两条应对」第一条。
+
+### G3 MIDR/observer 诚实化（B-002 蓝方应对②）
+
+- **现状**：字典里 `cpu.cpuParts` 的 observer 仍写「内核读数」；红方内核改写后它是「内核文本」，观察者标签在说谎。
+- **补法**：字段词典 observer 分两档（`kernel-register` / `kernel-text`），当前无 MIDR 读取路径时全标 `kernel-text`，
+  并在 S 板 detail 与文档 §2.1 表里同步改口径；将来真读 MIDR 再升档。
+- **验收**：词典测试锁住取值；文档表与代码同源（F11 的行号漂移教训：引用写符号名不写行号）。
+- **结掉**：§8 第二条。
+
+### G4 容量阶梯登记表补空
+
+- **现状**：`mt6985 / sm8550 / sm8450 / sm8250` 四颗容量与 CmaTotal 空 → 这四颗声明的机器 cpuCapacity/cmaTotal 永远 no-reference。
+- **补法**：真机或同 SoC 公开设备各采一份补表；补不了的在表里写 `known-empty` 留名（F18 的教训：静默跳过不算数）。
+- **验收**：`adversary_survivability_test.go` 新增一颗登记 SoC 的断言从 no-reference 翻成 agree/conflict。
+- **结掉**：数据卫生残余。
+
+### G5 固件通道上 S 板
+
+- **现状**：DMI/virtio/hypervisor 只进打分（`firmwareVirtualDeductions`），S 板八条通道里没有它。
+- **补法**：S 板加第 10 通道 `firmware.identity`：DMI 三节点双向（none=真机 / 命中=模拟器）进分母；
+  virtio 单向（EACCES=真机 RESTRICTED 不进分母，命中即冲突）；hypervisor flag 带护栏进冲突侧。
+  口径照 `score.go` 注释与 `TestFirmwareChannelsTreatRestrictedAsAGap` 搬，不另写一套。
+- **验收**：雷电 fixture 冲突、Pixel 6 fixture unread+缺口；S 板缺口清单多一行「这次没带 DMI 读数」而不是消失。
+- **结掉**：§2.1 固件行、§2.2 固件行。
+
+### G6 ROM 产物声明率
+
+- **现状**：客户端装配已就位（`RomArtifact.kt` + `SystemCollector.kt:169`），服务端 `rom_artifact.go` 有 verdict，
+  但活跃报告里声明数为 0——装配路径在真机条件下没触发。
+- **补法**：查装配条件（真机读不到产物哈希时该记什么）；真机跑一次确认字段进报告；
+  把「产物」纳进台账战绩表（ADVERSARY-LOOP §6 第 3 条）。
+- **验收**：真机报告里 `system.romArtifactSha256` 非空或带明确 reason；台账能按产物聚合。
+- **结掉**：§6 第 3 条。
+
+### G7 rro 判定双样本
+
+- **现状**：rro verdict 在部分 ROM 上不稳定，单样本结论会翻。
+- **补法**：同资产两样本规则——rro 相关判定只在同资产 ≥2 份报告时出结论，单样本记「待复测」；
+  复测基线对比页（security-compare）天然就是这个形状的 UI。
+- **验收**：单样本 fixture 记待复测；双样本翻档时有对比行。
+- **结掉**：rro 残余。
+
+### G8 真机门禁（W5）
+
+- **现状**：MI 8 盲测对照组已登记但只「用来看分数」；新规则上线没有硬件门禁。
+- **补法**：规则/登记表变更的发布纪律：改动触及判定层时，必须附 MI 8（盲测）+ Pixel 6（实验台）各一份复算 diff；
+  写进 AGENTS 或交接文档，与「服务端先升」同级。
+- **验收**：一次真实规则改动的 diff 记录进总账。
+- **结掉**：W5 残余。
+
+### G9 时序一致性通道（`time.consistency`）
+
+- **现状**：§2.2 唯一全开着的向量：旧补丁配新构建日期、分区日期晚于构建日期，现在没人看。
+- **补法**：交叉检查三条——分区构建日期 ≤ 构建日期 + 滑窗；安全补丁月 ≤ 构建月；uptime 与 bootCount 量级 sanity。
+  违反即冲突，进 S 板第 11 通道。字段全是已采集的（`system.buildTime` / `system.partitionBuildDates` / `system.patch` / `system.uptime` / `environment.bootCount`），零字段集升级。
+- **验收**：红方只改属性层的历史样本里至少一条时序矛盾被翻出来（41 份样本现成）。
+- **结掉**：§2.2 时间轴行。
+
+### G10 同资产身份分裂告警
+
+- **现状**：S 板按资产显示「身份 41」，但没有任何一行说这意味着什么。
+- **补法**：资产行加判词：同资产身份数 > 1 且核集 digest 唯一 → 「多身份同器件」告警行，
+  链接到台账 `R-001` 形状；判词是渲染层的事，不动通道口径。
+- **验收**：Pixel 6 实验台资产行出告警；MI 8 不出。
+- **结掉**：§2.2 多身份行。
+
+### G11 文档与工具漂移（卫生档）
+
+- **现状**：三条实测过期——ADVERSARY-LOOP §6 第 2 条「Unbound 不算 conflict」代码已落地
+  （`adversary_survivability_channels.go:391-395` 返回 no-reference）但文档没划掉；
+  `qa_device_profile.py` 画像列表过期；窄屏截图只拍三页、亮主题没逐页走过。
+- **补法**：文档划掉并写明「推翻它的是代码走读，不是实测」；脚本对齐当前画像序；窄屏补拍 + 亮主题走一遍进总账。
+- **验收**：总账新节记录三条漂移的结项。
+- **结掉**：文档漂移 + UX 残余。
+
+---
+
+## 4. 排期
+
+| 档 | 条目 | 理由 |
+| --- | --- | --- |
+| **P0** | G1 传感器通道 · G4 容量表补空 · G11 漂移档 | G1 数据已在报告里、只缺消费方与一次字段集升级，是「最便宜的一条新硬通道」；G4/G11 是纯表与文档 |
+| **P1** | G2 可信度降级 · G3 observer 诚实化 · G5 固件上 S 板 · G9 时序通道 | 四条都是 R-001 之后的纵深：降级与诚实化保住现有通道可信度，固件与时序补两条新证据 |
+| **P2** | G6 产物声明率 · G7 rro 双样本 · G8 真机门禁 · G10 分裂告警 | 纪律与告警层，依赖 P0/P1 的口径先稳定 |
+
+发布顺序不变：动判定层的条目一律服务端先升、App 后发；G1 带字段集升级，走 G8 定下的双机 diff 纪律。
+
+---
+
+## 5. 已验证 vs 推断
+
+**已验证**：八条通道与 Unbound 口径（`adversary_survivability_channels.go` 走读）；
+传感器逐条采集含 vendor（`SensorsCollector.kt:24-30`）；LAN 白名单 sensors 组只送三条（`LanDetails.kt:19,53,72`）；
+传感器 37 项改机层下与 shell 一致、相机被 ym provider 接管（评估文档真机实测）；
+ROM 产物客户端装配存在（`RomArtifact.kt` + `SystemCollector.kt:169`）；字段集 29→31 与黄金文件（SECURITY-SCORE 头部）。
+
+**推断，未验证**：
+- `sensors.fingerprint` 聚合后约 2.2 KB 是按 37 行 × 60 字符估的，没真拼过；
+- MI 8 与其余登记机型的传感器 vendor 集合没有实测——登记表第一版只有 oriole 一行有据；
+- 挑战覆盖率 11/16 是 2026-12-05 的库统计，现在未必是这个数；
+- G9 的滑窗宽度（分区日期允许晚于构建日期多少）没有实测分布，先拍 30 天等真机样本再定；
+- G7 的「双样本」阈值 2 是拍的，rro 不稳定的复现率没测过。
+
+五条都写在条目里，动手时先补实测再写代码——F16 的教训：非空 ≠ 对，自洽 ≠ 干净，有数字 ≠ 有口径。

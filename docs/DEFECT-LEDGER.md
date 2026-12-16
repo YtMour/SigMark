@@ -3127,3 +3127,27 @@ R1③ 的出声靠画像矩阵换机型。
   model 在 `report.model` 顶层；断言一度读错地方。
 - 未验证残余：弹窗内部滚动分支（三次都首屏命中）；clear 走的 model 断言
   （clear 第一次跑死在这个形状 bug 上，修完没重跑 clear）。
+
+### W2 落地（2026-12-16）：rro 多代号 `rroMulti` 注记行
+
+- App：`SecurityProbes.overlayReading` 的 `firstOverlayCodename` 折叠改成 `rroAll`
+  distinct 列表；裁决值仍取第一个（channels / conflicts 语义不变）；多于一个时
+  rro 行后补 `rroMulti:a,b`。单代号时不出现——存量报告证据串形状逐字节不变。
+- Go：`overlayEvidenceChannels` 加 `rroMulti`（紧跟 rro，严格递增序）；
+  `score_overlay_paths` 的 ReadablePaths **不计** rroMulti——它是注记不是路径，
+  计进去单路径报告会凭空多出第二条路径、uncorroborated 缺口悄悄消失。
+- 测试：Kotlin `overlayReadingListsEveryFrameworkRroCodenameAsRroMulti`；
+  Go `TestOverlayEvidenceRroMultiIsAnnotationNotPath`（协议三断言 + ReadablePaths + gap）。
+- 发布按 INSTALL-ORDER：服务端先行（`docker compose up -d --build api`，readyz ready）
+  → APK **1.43.2(93)** → `import-apk --publish` 三项核对（sha256 `fbc7703…ae5`
+  与构建产物一致，signerSha256 不变故 `install -r` 覆盖）→ 走查脚本 gen 875 报告
+  `8b92d8dd`：`rro:lemonadep / rroMulti:lemonadep,ym / vendor_dir:unknown /
+  product_dir:ym / conflict:rro:lemonadep!=product_dir:ym`。
+- **真机裁决**：maps 里同时 loaded lemonadep（画像 RRO）与 **ym**（ROM 自己的
+  framework RRO——ym 目录名泄漏进代号通道），旧代码把 ym 静默丢掉。
+- 顺带的校准观察（喂 W3）：同画像两次采集 72→78。`a7e80f99` 读 `rro:oriole`，
+  吃一条 OVERLAY_CODENAME_MISMATCH（lemonadep vs oriole）；`8b92d8dd` 读
+  `rro=lemonadep` 与 system.device 一致、该扣分消失。**rro 裁决 = maps 顺序第一个
+  = 跨进程不稳定**，rroMulti 是第一次让这个不稳定在报告里现形。
+- 未验证残余：samsung 画像的第二代号场景没走；rroMulti 撞 200 预算被截的路径
+  只有单测没有真机；72→78 的 6 分差是从扣分清单 diff 推的，不是逐守卫实测。

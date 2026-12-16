@@ -411,6 +411,25 @@ class SecurityProbesTest {
         assertEquals("rro:oriole / vendor_dir:oriole / product_dir:oriole / sku:gr1yh / soc:gs101",
             reading.evidence)
     }
+
+    @Test fun overlayReadingListsEveryFrameworkRroCodenameAsRroMulti() {
+        // V3-W2：画像切换没跟回激活层——maps 里 oriole 与 lemonadep 同时 loaded。
+        // 裁决值仍取第一个（channels / conflicts 语义不变），rroMulti 行记全部；
+        // 同代号重复 loaded 不算多值（distinct 后只有一个）。
+        val multi = overlayReading(mapsOf(
+            "/data/resource-cache/product@overlay@framework-res__oriole_user__auto_generated_rro_product.apk@idmap",
+            "/data/resource-cache/vendor@overlay@framework-res__lemonadep_user__auto_generated_rro_vendor.apk@idmap",
+        ))
+        assertEquals("oriole", multi.codename)
+        assertTrue(multi.evidence!!.startsWith("rro:oriole / rroMulti:oriole,lemonadep"))
+
+        val repeated = overlayReading(mapsOf(
+            "/data/resource-cache/product@overlay@framework-res__oriole_user__auto_generated_rro_product.apk@idmap",
+            "/data/resource-cache/vendor@overlay@framework-res__oriole_user__auto_generated_rro_vendor.apk@idmap",
+        ))
+        assertEquals("rro:oriole", repeated.evidence!!.split(" / ").first())
+        assertFalse(repeated.evidence!!.contains("rroMulti"))
+    }
 }
 
 class PropertyPartitionTest {

@@ -283,7 +283,17 @@ internal fun overlayReading(
     if (maps == null) denied += "maps"
 
     // A: the framework RRO, in both its direct and its @idmap escaped form.
-    val rro = firstOverlayCodename(frameworkRro.findAll(text).map { it.groupValues[1] }.toList())
+    //
+    // 2026-12-16：maps 里同时 loaded 多个 framework RRO 代号时（画像切换没跟回激活层
+    // 的现场：oriole 与 lemonadep 并存），旧代码把全部候选折叠成第一个，第二个静默
+    // 丢失——同通道多值连 conflict 行都不留（conflict 只记通道间差异）。现在裁决值
+    // 仍取第一个（channels / conflicts 的语义不变），多于一个时补一条 rroMulti 行
+    // 把全部代号记进证据串：报告自己会说「这个进程 loaded 了两个代号」。
+    val rroAll = frameworkRro.findAll(text)
+        .mapNotNull { overlayCodenameCandidate(it.groupValues[1]) }
+        .distinct()
+        .toList()
+    val rro = rroAll.firstOrNull()
     // B: any other per-target RRO idmap that happens to be loaded in this process.
     val idmap = firstOverlayCodename(
         idmapPath.findAll(text).map { it.groupValues[1].substringAfterLast('@') }
@@ -338,6 +348,9 @@ internal fun overlayReading(
     // （设计文档 §3.2 明确说它们「不进代号」），最后才允许硬截。
     val channelParts = mutableListOf<String>()
     if (rro != null) channelParts += "rro:$rro"
+    // rroMulti 紧跟 rro 行：渠道序与 Go 侧 overlayEvidenceChannels 对齐。
+    // 单代号时不出现——存量报告的证据串形状逐字节不变。
+    if (rroAll.size > 1) channelParts += "rroMulti:" + rroAll.joinToString(",")
     if (idmap != null) channelParts += "idmap:$idmap"
     for (dir in OverlayDir.entries) {
         when {

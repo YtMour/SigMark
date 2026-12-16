@@ -439,3 +439,32 @@ func TestOverlayEvidenceLimitMatchesTheTruncationCheck(t *testing.T) {
 		t.Fatal("超过上限一个字符的串不该通过")
 	}
 }
+
+// V3-W2：rroMulti 是 rro 通道的注记行（maps 里同通道多代号），不是独立路径。两条边界：
+//  1. 协议：渠道表认 rroMulti，且必须紧跟 rro（严格递增序）；payload 仍只小写字母数字
+//     下划线逗号——`+` 不进字符集；
+//  2. 读取：rroMulti 不计进 ReadablePaths——否则单路径报告凭空多出第二条路径，
+//     OVERLAY_PATHS_UNCORROBORATED 缺口悄悄消失。
+func TestOverlayEvidenceRroMultiIsAnnotationNotPath(t *testing.T) {
+	value := "rro:oriole / rroMulti:oriole,lemonadep / vendor_dir:unknown / product_dir:unknown"
+	if !overlayEvidenceText(value) {
+		t.Fatalf("%q 应通过协议校验（rroMulti 在渠道表里）", value)
+	}
+	if overlayEvidenceText("rroMulti:oriole,lemonadep / rro:oriole") {
+		t.Fatal("rroMulti 排在 rro 前面是乱序，应被拒")
+	}
+	if overlayEvidenceText("rro:oriole / rroMulti:oriole+lemonadep") {
+		t.Fatal("payload 只许小写字母数字下划线逗号，+ 应被拒")
+	}
+
+	reading := overlayEvidenceReadingOf([]Parameter{
+		{Group: "environment", Key: "overlayEvidence", Status: "AVAILABLE", Value: &value},
+	})
+	if reading.ReadablePaths != 1 {
+		t.Fatalf("ReadablePaths = %d，想要 1（rroMulti 是注记不是路径）", reading.ReadablePaths)
+	}
+	gap := reading.gap()
+	if gap == nil || gap.Reason != overlayPathsUncorroborated {
+		t.Fatalf("gap = %+v，想要 OVERLAY_PATHS_UNCORROBORATED", gap)
+	}
+}

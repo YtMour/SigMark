@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"regexp"
@@ -178,10 +178,15 @@ func overlayEvidenceReadingOf(parameters []Parameter) overlayEvidenceReading {
 		if strings.HasPrefix(row, "conflict:") {
 			continue
 		}
-		_, payload, ok := strings.Cut(row, ":")
+		channel, payload, ok := strings.Cut(row, ":")
 		if !ok || payload == "unknown" || payload == "denied" {
 			// `unknown` 是「目录可读但没有 AOSP 命名的文件」，`denied` 是「列举被拒」。
 			// 两者都不是「一条路径回答了」。
+			continue
+		}
+		if channel == "rroMulti" {
+			// rroMulti 是 rro 通道的注记（同通道多代号），不是独立路径：
+			// 计进去会给单路径报告凭空造出第二条路径，uncorroborated 缺口消失。
 			continue
 		}
 		reading.ReadablePaths++

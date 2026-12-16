@@ -76,7 +76,9 @@ var overlayEvidenceConflict = regexp.MustCompile(
 	`^conflict:(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+!=(rro|idmap|vendor_dir|product_dir|system_ext_dir|odm_dir|sku|soc):[a-z0-9_,]+$`)
 
 // Channel order is fixed by the collector, so a reordered string is a contract break.
-var overlayEvidenceChannels = []string{"rro", "idmap", "vendor_dir", "product_dir", "system_ext_dir", "odm_dir", "sku", "soc"}
+// rroMulti（2026-12-16，V3-W2）紧跟 rro：maps 里同时 loaded 多个 framework RRO 代号时
+// 采集端补的注记行，payload 是逗号并列的代号列表（与 sku / soc 的多值约定同形）。
+var overlayEvidenceChannels = []string{"rro", "rroMulti", "idmap", "vendor_dir", "product_dir", "system_ext_dir", "odm_dir", "sku", "soc"}
 
 // overlayEvidenceText 判 environment.overlayEvidence：渠道有序、payload 只用小写字母
 // 数字下划线逗号、冲突行必须全排在最后（采集端先写完正常渠道才发现冲突）。长度上限

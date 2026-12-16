@@ -8,7 +8,7 @@
   "decisive": false,
   "evidenceTier": "SELF_REPORTED",
   "evidenceTierLabel": "仅设备自述",
-  "evidenceTierNote": "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。",
+  "evidenceTierNote": "本次采集没有提交可用于验签的证书链，认证结论只能算设备自述。内核侧口径：核集与声明同族且没有链替它们背书——S 板把内核三条降为 no-reference（G2）。",
   "attestationState": "NOT_SUBMITTED",
   "authenticity": {
     "state": "consistent",

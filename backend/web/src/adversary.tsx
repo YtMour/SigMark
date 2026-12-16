@@ -74,7 +74,7 @@ type TrendPoint = {
   blindSetStatus?:string;
 };
 
-const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE','device-hal':'器件层',time:'时序层'};
+const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE','device-hal':'器件层',time:'时序层',firmware:'固件层'};
 const stateNames:Record<string,string>={agree:'一致',conflict:'冲突',unread:'未读到','no-reference':'无参照',missing:'还没做'};
 
 /**

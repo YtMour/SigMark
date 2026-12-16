@@ -131,7 +131,12 @@ var hardwareFieldDescriptions = map[string]fieldDescription{
 	"battery.cycleCount":  {ValueKind: "integer_text", MinAPI: 34},
 	"cpu.processBitness":  {ValueKind: "integer_text"},
 	"cpu.coresConfigured": {ValueKind: "integer_text", Unit: "count"},
-	"cpu.cpuCapacity":     {ValueKind: "enum_text", Unit: "capacity_profile", Observer: "APP_SYSFS"},
+	// cpuParts 的观察者写 KERNEL_TEXT 而不是某个通道名：G3 的两档词表
+	// （kernel-register / kernel-text）。/proc/cpuinfo 是内核**写出来的文本**，
+	// R-001 之后红方内核可以整篇改写它；「寄存器」那一档要等真的读 MIDR 的路径
+	// 存在才配得上。无 MIDR 路径时一律文本档，通道 detail 里也带同一句。
+	"cpu.cpuParts":    {Observer: "KERNEL_TEXT"},
+	"cpu.cpuCapacity": {ValueKind: "enum_text", Unit: "capacity_profile", Observer: "APP_SYSFS"},
 	// The OPP table is a sysfs read like the two CPU lists above, but it is not a CPU list:
 	// each block is a cluster's frequency ladder, so it gets its own kind rather than
 	// inheriting kernel_cpu_list from the sysfsFields branch.

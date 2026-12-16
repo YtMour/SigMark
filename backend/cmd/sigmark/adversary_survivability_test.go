@@ -43,8 +43,11 @@ func TestSurvivabilityOfAGenuinePixelIsOne(t *testing.T) {
 	if report.Survivability == nil || *report.Survivability != 1 {
 		t.Fatalf("S = %v，应为 1.0", report.Survivability)
 	}
-	if report.Evaluated != 4 {
-		t.Fatalf("可判定通道 = %d，应为 4（overlay 未读不进分母）：%+v", report.Evaluated, report.Channels)
+	// G2 之后分母只剩 gpu.family：这份样本不带链，核集/阶梯/预留池三条被降成
+	// no-reference（红方内核写得出来的东西不再当独立证据），S 的分子分母一起缩。
+	// S 本身还是 1——没带链的真机不该因此读成伪装失败，只是内核侧不再背书。
+	if report.Evaluated != 1 {
+		t.Fatalf("可判定通道 = %d，应为 1（内核三条被 G2 降级、overlay 未读不进分母）：%+v", report.Evaluated, report.Channels)
 	}
 	// 未读的通道（这次没数据）也必须出现在缺口里，否则 S=1 会被读成「全部验过」。
 	// 这份样本没有 overlay 证据、也不带证明链，所以两条都该在缺口里，而不是消失。

@@ -1,6 +1,6 @@
 package main
 
-// 一份报告怎么读、怎么判：编排在 surviveOf，十条通道各是一个 surviveChannelXxx。
+// 一份报告怎么读、怎么判：编排在 surviveOf，十二条通道各是一个 surviveChannelXxx。
 //
 // ## 为什么每条通道各自成函数
 //
@@ -180,7 +180,7 @@ func surviveOf(parameters []Parameter, model string, capturedAtMs ...int64) surv
 		coreSet: report.CoreSet, declaredText: surviveDeclaredText(read),
 		downgraded: downgraded, parameters: parameters}
 
-	for _, channel := range []surviveChannel{
+	channels := []surviveChannel{
 		surviveChannelCoreSet(read, decl),
 		surviveChannelCapacity(read, decl),
 		surviveChannelCmaTotal(read, decl),
@@ -191,7 +191,25 @@ func surviveOf(parameters []Parameter, model string, capturedAtMs ...int64) surv
 		surviveChannelSelinuxPolicy(decl),
 		surviveChannelSensorFingerprint(read, decl),
 		surviveChannelTimeConsistency(read, capturedAt),
-	} {
+		surviveChannelFirmwareIdentity(read),
+	}
+	// G2 的可信度降级在**结算之前**过一遍：三条内核通道能不能继续当独立证据，
+	// 取决于核集通道这一轮判了什么、TEE 链又是什么状态——两者都要先算出来。
+	// 降级只动 agree，unread/no-reference/conflict 本来就是别的说法，不碰。
+	coreState := ""
+	for _, channel := range channels {
+		if channel.Key == "hardware.coreSet" {
+			coreState = channel.State
+		}
+	}
+	demoted, _ := kernelTrustDemotion(attestationEvidence(decl.parameters).State, coreState)
+	for i := range channels {
+		if reason, hit := demoted[channels[i].Key]; hit && channels[i].State == surviveAgree {
+			channels[i].State = surviveNoReference
+			channels[i].Detail += "；可信度降级：" + reason
+		}
+	}
+	for _, channel := range channels {
 		report.addChannel(channel)
 	}
 
@@ -254,17 +272,80 @@ func surviveChannelCoreSet(read surviveReader, decl surviveDecl) surviveChannel 
 		if id, ok := foreignCores("", parts); ok {
 			return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
 				"实测核集 " + decl.coreSet + " 精确等于登记芯片 " + id + "；" + decl.declaredPhrase() +
-					"，所以这套核不是它给出来的"}
+					"，所以这套核不是它给出来的" + kernelTextNote}
 		}
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveNoReference,
 			decl.declaredPhrase() + "，实测核集也没命中任何登记芯片"}
 	case sameCoreSet(decl.profile.cores, parts):
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveAgree,
-			"核集与声明 SoC 的登记值一致：" + decl.coreSet}
+			"核集与声明 SoC 的登记值一致：" + decl.coreSet + kernelTextNote}
 	default:
 		return surviveChannel{"hardware.coreSet", "实测核集", layerKernel, surviveConflict,
-			"实测 " + decl.coreSet + "，声明 " + decl.declaredID + " 登记的是 " + coreSetText(decl.profile.cores)}
+			"实测 " + decl.coreSet + "，声明 " + decl.declaredID + " 登记的是 " + coreSetText(decl.profile.cores) +
+				kernelTextNote}
 	}
+}
+
+// kernelTextNote 是 G3 的观察者口径。词典里 cpu.cpuParts 的 observer 写 KERNEL_TEXT：
+// /proc/cpuinfo 是内核**写出来的文本**，R-001 之后红方内核可以整篇改写它；
+// 「寄存器」那一档（KERNEL_REGISTER）要等真的读 MIDR 的路径存在才配得上。
+// 三条用到核集读数的分支（agree + 两种 conflict）都带上这句，读者不必翻词典。
+const kernelTextNote = "；observer=KERNEL_TEXT：/proc/cpuinfo 是内核文本，无 MIDR 读取路径"
+
+// kernelTrustDemotion 是 G2 的降级规则：TEE 链的状态加上核集通道这一轮的判词，
+// 决定内核三条（coreSet/capacity/cmaTotal）里哪几条失去独立证据身份。
+//
+//	链 Absent 且核集与声明同族 → 三条全降：R-001 之后红方内核可以一次生成这三条读数，
+//	  自洽只是它自己写出来的自洽，没有链替它们背书；
+//	链 Unbound 且核集≠声明（核集通道 conflict）→ 降 capacity 与 cmaTotal：
+//	  链绑不上本次采集，内核侧的阶梯与预留池不再可信；核集的 conflict 保留——
+//	  它是对声明的指控（实测核集精确等于另一颗登记芯片），不是自洽性主张，
+//	  降掉它等于红方用「搬链」顺手缴械蓝方最好用的证据。
+//	链 Verified / Rejected → 不降：Rejected 本身就是对证据的否定，conflict 已经响过。
+//
+// 打分侧的同源口径在 kernelTrustMirrorNote（score_evidence_tier_evidence.go 消费）。
+func kernelTrustDemotion(state string, coreState string) (map[string]string, string) {
+	demoted := map[string]string{}
+	reason := ""
+	switch {
+	case state == AttestationStateAbsent && coreState == surviveAgree:
+		reason = "链 Absent 且核集与声明同族：R-001 之后红方内核可以一次生成这三条读数，没有独立证据替它们背书"
+		demoted["hardware.coreSet"] = reason
+		demoted["hardware.cpuCapacity"] = reason
+		demoted["hardware.cmaTotal"] = reason
+	case state == AttestationStateUnbound && coreState == surviveConflict:
+		reason = "链 Unbound 且声明≠核集登记芯片：链绑不上本次采集，内核侧阶梯与预留池不再可信（核集 conflict 是对声明的指控，保留）"
+		demoted["hardware.cpuCapacity"] = reason
+		demoted["hardware.cmaTotal"] = reason
+	}
+	return demoted, reason
+}
+
+// kernelTrustMirrorNote 是 G2 的打分侧口径，与 kernelTrustDemotion 同源：S 板那边把
+// 降级的通道降成 no-reference，打分这边把同一句话挂进证据档位注记——否则读者看见
+// tier=SELF_REPORTED 加一份核集全 agree 的报告，会读成「内核侧也背书了」。
+func kernelTrustMirrorNote(evidence AttestationEvidence, parameters []Parameter) string {
+	if evidence.State != AttestationStateAbsent && evidence.State != AttestationStateUnbound {
+		return ""
+	}
+	read := surviveParams(parameters)
+	_, profile, known := declaredSoc(read)
+	parts := coreParts(read("cpu.cpuParts"))
+	if !known || len(parts) == 0 {
+		return ""
+	}
+	matches := sameCoreSet(profile.cores, parts)
+	switch evidence.State {
+	case AttestationStateAbsent:
+		if matches {
+			return "内核侧口径：核集与声明同族且没有链替它们背书——S 板把内核三条降为 no-reference（G2）。"
+		}
+	case AttestationStateUnbound:
+		if !matches {
+			return "内核侧口径：声明与核集登记芯片不同且链绑不上本次采集——阶梯与预留池不再独立可信（G2）。"
+		}
+	}
+	return ""
 }
 
 // 通道二：cpu_capacity 阶梯（内核按实际核心类型写入）。
@@ -504,4 +585,80 @@ func surviveChannelSelinuxPolicy(decl surviveDecl) surviveChannel {
 			return surviveChannel{"kernel.selinuxPolicy", "SELinux 策略厂商指纹", layerBuild, surviveNoReference, reason}
 		}
 	}
+}
+
+// 通道十二：固件身份（DMI / virtio / hypervisor flag）。
+//
+// 打分侧早就给这两条读数定了价（firmwareVirtualDeductions：DMI 表与 virtio 模块
+// 是「内核注册不了、也卸不掉」的硬证据），但 S 板上一直没有它们——于是固件层伪装
+// 在板上是半开的。这条通道把同一套读数搬上来，口径照 score 侧搬、不另写一套：
+//
+//   - **DMI 双向**：ARM 手机不注册 DMI 类，`dmiIdentity=none` 是真机的正面回答；
+//     命中 guest 串 = 模拟器。none 与 guest 都进分母，「没回答」不进。
+//   - **virtio 单向**：模块列表只能定罪不能背清白（真机列表里没 virtio 不代表
+//     读得到），所以命中=conflict，没命中只在 DMI 也答了 none 时一起背清白。
+//   - **hypervisor flag 带护栏**：cpuinfo flags 里有 hypervisor = 跑在 hypervisor 上；
+//     pKVM 宿主不出这个 flag，所以真机不会误伤。它只进冲突侧。
+//
+// RESTRICTED / 没读到不进分母：两条都缺 → unread 进缺口清单（「这次没带 DMI 读数」
+// 要看得见，不能消失）；只缺一边 → 缺的那边进注。
+func surviveChannelFirmwareIdentity(read surviveReader) surviveChannel {
+	dmi := read("system.dmiIdentity")
+	virtio := read("system.virtualModules")
+	feats := read("cpu.features")
+	if dmi == "" && virtio == "" {
+		return surviveChannel{"firmware.identity", "固件身份", layerFirmware, surviveUnread,
+			"system.dmiIdentity 与 system.virtualModules 都没读到；DMI 与 virtio 是固件注册出来的、" +
+				"改机层抹不掉，这次采集缺了这两问"}
+	}
+	problems, notes := []string{}, []string{}
+	if dmi != "" {
+		switch {
+		case dmiIdentityIsGuest(dmi):
+			problems = append(problems, "固件暴露 DMI 标识表（ARM 手机不注册 DMI 类）："+dmi)
+		case dmi != "none":
+			notes = append(notes, "dmiIdentity 的值认不得："+dmi)
+		}
+	} else {
+		notes = append(notes, "dmiIdentity 这次没读到（RESTRICTED/缺失不进分母）")
+	}
+	if virtio != "" {
+		if virtualModulesAreLoaded(virtio) {
+			problems = append(problems, "内核加载了虚拟化驱动模块："+virtio)
+		} else if virtio != "none" {
+			notes = append(notes, "virtualModules 的值认不得："+virtio)
+		}
+	} else {
+		notes = append(notes, "virtualModules 这次没读到（RESTRICTED/缺失不进分母）")
+	}
+	hypervisor := strings.Contains(strings.ToLower(feats), "hypervisor")
+	state := surviveUnread
+	detail := "DMI 与 virtio 的值都不成形（既不是 none 也不是 guest 形状），只有 none 能背清白"
+	switch {
+	case len(problems) > 0:
+		state = surviveConflict
+		detail = strings.Join(problems, "；")
+	case hypervisor:
+		// 护栏：pKVM 宿主不出这个 flag，所以真机不会误伤；它只进冲突侧。
+		state = surviveConflict
+		detail = "cpuinfo flags 有 hypervisor：跑在 hypervisor 上（pKVM 宿主不出这个 flag，不误伤真机）"
+	case dmi == "none" && (virtio == "" || virtio == "none"):
+		state = surviveAgree
+		detail = "真机形状：DMI 类没注册"
+		if virtio == "none" {
+			detail += "、virtio 模块没加载"
+		}
+	}
+	if len(problems) > 0 && hypervisor {
+		detail += "；cpuinfo flags 也有 hypervisor"
+	}
+	return firmwareChannel(state, detail, notes)
+}
+
+// firmwareChannel 把状态、主句与注拼成通道。注永远跟在主句后面。
+func firmwareChannel(state string, detail string, notes []string) surviveChannel {
+	if len(notes) > 0 {
+		detail += "；注：" + strings.Join(notes, "；")
+	}
+	return surviveChannel{"firmware.identity", "固件身份", layerFirmware, state, detail}
 }

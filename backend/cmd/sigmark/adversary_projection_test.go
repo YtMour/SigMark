@@ -81,8 +81,14 @@ func TestSurviveKernelChannelsKeepHonestWording(t *testing.T) {
 	}), "Pixel 6")
 	for _, key := range []string{"hardware.coreSet", "hardware.cpuCapacity", "hardware.cmaTotal"} {
 		channel := surviveChannelOf(t, report, key)
-		if channel.State != surviveAgree {
-			t.Fatalf("%s 在诚实采集上 = %s，应为 agree：%+v", key, channel.State, channel)
+		// G2：诚实采集但没带链 → 链 Absent + 核集与声明同族 → 三条降成
+		// no-reference（红方内核写得出来的东西不再当独立证据）。文案不变量照旧：
+		// 降级文案不许是投影文案。
+		if channel.State != surviveNoReference {
+			t.Fatalf("%s 在诚实采集上 = %s，应为 no-reference（G2 降级）：%+v", key, channel.State, channel)
+		}
+		if !strings.Contains(channel.Detail, "可信度降级") {
+			t.Fatalf("%s 的降级没带原因：%q", key, channel.Detail)
 		}
 		if strings.Contains(channel.Detail, "投影") {
 			t.Fatalf("%s 把诚实采集说成了投影：%q", key, channel.Detail)

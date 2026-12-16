@@ -43,6 +43,10 @@ func scoreAttachEvidenceAndOrder(out *deviceScore, parameters []Parameter, gate 
 	attestation := attestationEvidence(parameters)
 	out.EvidenceTier, out.EvidenceTierLabel = evidenceTier(parameters)
 	out.EvidenceTierNote = attestation.Detail
+	// G2 的打分侧口径：链 Absent/Unbound 而内核侧事实正落在降级形状上时，档位注记里
+	// 跟着同一句话——否则读者看见 tier=SELF_REPORTED 加一份核集全 agree 的报告，
+	// 会读成「内核侧也背书了」。同源口径在 kernelTrustDemotion（S 板侧）。
+	out.EvidenceTierNote += kernelTrustMirrorNote(attestation, parameters)
 	out.AttestationState = attestation.State
 	// 真伪轴与证据层级并列、也与 band 并列：同一份参数的第二遍阅读，只产出结论，不产出分数。
 	// 它在这里（而不是在 R8/R10 的早退分支之后）计算，因为那些分支会直接 return：

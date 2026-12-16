@@ -139,6 +139,8 @@
 > `a7e80f99`（oneplus_10_pro 经 UI 回基线，九条 undetermined 台架形状、无 R1③，72/B）。
 > 新观察：清除→重apply 一圈后 rro 通道不跟画像切回（a7e80f99 的 NE2213 画像下读 rro:oriole，
 > 广播路径同画像读 rro:lemonadep）——「rro 跟画像走」加限定：跟的是首次激活。
+> 路线见 [ROADMAP-V3](ROADMAP-V3.md)：W1 台架走查脚本 → W2 rro 多代号折叠 → W3 评分校准
+> （三份真机扣分盘点已落总账）→ W4 积压分诊 → W5 第二 OEM（硬件门控）。
 >
 > 已修的性能债：`/api/admin/core-families` 从 **793 ms 降到 23 ms**（物化 CTE，`shared hit` 58 315 → 571，
 > 结果 md5 一致）。前端：导航按任务分组、7 个分析页路由级分包（首屏 597 kB → 413 kB / gzip 137 kB）、

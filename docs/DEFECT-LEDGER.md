@@ -3091,3 +3091,23 @@ R1③ 的出声靠画像矩阵换机型。
   **首次激活**，切回这一圈它跟丢了。
 - **代际算术**：864（基线）→ 866（pixel_6 经 UI）→ 清除 → 868（oneplus_10_pro 经 UI）。
   865 被上午那通误触吃掉。
+
+### 校准盘点（2026-12-16，三份真机报告的扣分清单）
+
+路线 V3 的 L2 输入（[ROADMAP-V3](ROADMAP-V3.md)）：三份报告的 `/device-profile` 扣分逐条盘点。
+
+- `8642a78a`（诚实真机，清除画像）：**只有一条扣分** `OVERLAY_PATH_CONFLICT`
+  （rro=oriole vs product_dir=ym）→ R11「任何扣分都不许戴 A」把 94/A 压成 94/B。
+  而 product_dir=ym 是 ROM 的 /product/overlay **目录名**，不是代号声明——
+  「目录名 vs 代号」这一对在跑定制 ROM 的真机上结构性必报。候选裁法：冲突对定义
+  （product_dir 目录名与 rro 代号是否同类声明）或 R11 作用域（哪几类扣分压 A）。
+- `a7e80f99`（台架基线）：四条扣分。`MODEL_CODENAME_MISMATCH` 原文「NE2213 的代号应为
+  ovaltine，实测却报 lemonadep」——矩阵画像 `oneplus_10_pro` 发布 NE2213+lemonadep
+  （lemonadep 属 le2123），**画像数据自己就不自洽**，台架基线本身是一台半伪装件；
+  `OVERLAY_CODENAME_MISMATCH`（lemonadep vs oriole）是 rro 跟回缺失的上屏形状；
+  `HARDWARE_CHANNEL_CONFLICT`（ram_dispersion：totalRam 12.00 GiB vs physicalRam 7.44 GiB）
+  说明画像改了 totalRam 没改 physicalRam。
+- `e8029606`（pixel_6 画像）：两条——`HARDWARE_CHANNEL_CONFLICT`（cpu_capacity_mismatch，
+  画像 capacity 列 vs 登记表 gs101 列）+ `OVERLAY_PATH_CONFLICT`（同上 ym）。
+- 去向：扣分分类表（分歧类 / 缺口类 / 观察类）+ R11 作用域 + 矩阵数据修单；
+  三份报告进 golden fixture。决策在 V3-W3，盘点先落账。

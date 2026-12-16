@@ -6,6 +6,8 @@ package com.sigmark.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,10 +176,12 @@ internal fun DeviceOverview(
             if (state.captureSecurityReady && !busy) {
                 CaptureSecuritySummary(snapshot, onDetails = onSecurity)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Xs)) {
-                if (!state.captureSecurityReady) TextButton(onClick = onSecurity) { Text("指纹安全") }
+            // 工具入口做成药丸：裸 TextButton 在深色舞台上看是两行浮字，
+            // 没有可点的边界，观感像没排完版的链接。药丸给它们边界和高度。
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.Sm)) {
+                if (!state.captureSecurityReady) ToolChip("指纹安全", onSecurity)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = { showTools = true }) { Text("更多工具") }
+                    ToolChip("更多工具", onClick = { showTools = true })
                     DropdownMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
                         DropdownMenuItem(text = { Text("权限与复测") }, enabled = !busy,
                             onClick = { showTools = false; onRecheck() })
@@ -209,5 +214,20 @@ internal fun DeviceOverview(
                 Text("处理采集所需权限")
             }
         }
+    }
+}
+
+/** 工具药丸：与网页 `.chip` 同高同圆角。裸 TextButton 在深色舞台上没有边界，
+ *  看起来像两行浮着的链接；药丸给它高度、底色的药丸层和一圈比卡片亮一级的描边。 */
+@Composable
+private fun ToolChip(label: String, onClick: () -> Unit) {
+    Box(Modifier
+        .height(ChipHeight)
+        .clip(RoundedCornerShape(RadiusSmall))
+        .background(MintClover.Chip)
+        .border(1.dp, Stroke, RoundedCornerShape(RadiusSmall))
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = Teal, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = Space.Lg))
     }
 }

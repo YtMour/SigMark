@@ -11,11 +11,13 @@
  * 写成 var() 它就量不到了。除这一块和 tone-* 之外，本文件**不许再出现十六进制**，
  * 组件规则一律引用变量。 */
 :root {
-  --canvas: #070809;            /* = --mc-stage */
-  --panel: #151719;             /* = --mc-card */
-  --border: #2D3034;            /* = --mc-hairline */
-  --muted: #8D9196;             /* = --mc-secondary */
-  --mint: #4CE09D;              /* = --mc-primary */
+  /* EVO 暗面落地值：a11y 守卫要直接从这个文件读 hex 算 WCAG，所以写字面量。
+     亮面那套由 design-tokens.css 的 light 媒体块换（它的 --mc-* 别名在后面生效）。 */
+  --canvas: #0A0B0D;            /* = --mc-stage */
+  --panel: #16181D;             /* = --mc-card */
+  --border: #404246;            /* = --mc-hairline 的 rgba(.18) 混到暗卡片底 */
+  --muted: #A8B3C4;             /* = --mc-secondary */
+  --mint: #6B98F2;              /* = --mc-primary（暗底高亮蓝） */
   --frame: var(--mc-stage);     /* 侧栏与舞台同色，靠发丝线分开 */
   --alt: var(--mc-chip);
   --surface-recessed: var(--mc-stage); /* 卡片里的「凹槽」退回舞台色 */
@@ -40,20 +42,22 @@
    新页面一律用 `class="state <tone>"`，不再自己写颜色。
    --------------------------------------------------------------------------- */
 :root {
-  /* 四档语气：ok 走薄荷（品牌唯一强调色），warn 走琥珀，error 走低饱和砖红，
-     muted 走中性灰。都是 Mint Clover 色阶里的取值，不再是另一套青绿。 */
-  --tone-ok-bg: #0F2A1E;        /* = --mc-primary-deep */
-  --tone-ok-fg: #8EEDB4;        /* = --mc-primary-high */
-  --tone-ok-line: #2EB878;      /* = --mc-primary-low */
-  --tone-warn-bg: #3A2E17;
-  --tone-warn-fg: #F5CA96;      /* = --mc-hint（语义别名 --amber） */
-  --tone-warn-line: #6D5526;
-  --tone-error-bg: #3A1E20;
-  --tone-error-fg: #F5A3A3;     /* 与 design-tokens 里 .error 同值 */
-  --tone-error-line: #7A3439;
-  --tone-muted-bg: #1D2024;     /* = --mc-chip */
-  --tone-muted-fg: #8D9196;     /* = --mc-secondary */
-  --tone-muted-line: #2D3034;   /* = --mc-hairline */
+   /* 四档语气（EVO 语义色）：fg 直接取语义令牌 hex，bg 是它兑 14% 卡片底。
+      a11y 守卫（test/a11y-contrast）只认六位 hex，color-mix 与 var() 都解析不了，
+      所以这里写死两主题各一组——暗面四档 5.6~7.9:1，亮面四档 4.5~7.3:1，全过 4.5。
+      亮面那组在文件尾的 light 媒体块里换值。 */
+   --tone-ok-bg: #203430;
+   --tone-ok-fg: #5CE0A6;
+   --tone-ok-line: #2F6B52;
+   --tone-warn-bg: #353027;
+   --tone-warn-fg: #F4C464;
+   --tone-warn-line: #7A5C24;
+   --tone-error-bg: #372525;
+   --tone-error-fg: #FF7878;
+   --tone-error-line: #8A4343;
+   --tone-muted-bg: #1E222B;
+   --tone-muted-fg: #A8B3C4;
+   --tone-muted-line: #3A404B;
   --space-1: var(--mc-web-space-1);
   --space-2: var(--mc-web-space-2);
   --space-3: var(--mc-web-space-3);
@@ -665,3 +669,75 @@
 /* 5. 参考指纹 / 通道覆盖 / 报告对比共用的查询表单：输入框顶满整行时
       一行 UUID 要横跨半屏眼睛才能扫到头。收到 26rem，按钮留在行尾。 */
 .console-shell .reference-filters label input { max-inline-size: 26rem; }
+
+/* ---------------------------------------------------------------------------
+   EVO 皮层（2026-12-16，规范 EVO_DESIGN_SYSTEM）：顶栏吸附 + 下划线导航 +
+   斜切标题 + 3px 左accent。令牌换骨在 design-tokens.css，这一层只改结构件：
+   导航从「一块选中底」换成「下划线 + 行hover」，因为顶栏吸顶之后，
+   选中态若还是一块药丸底，滚动时它会跟内容抢注意力。
+   --------------------------------------------------------------------------- */
+.console-shell .workspace-rail {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  min-block-size: 60px;
+  padding: 0 var(--space-page);
+  background: var(--mc-stage);
+  border-block-end: 1px solid var(--mc-hairline-strong);
+}
+.rail-brand img { border-radius: 0; }
+.rail-brand strong { font-family: var(--mc-latin); font-weight: 700; letter-spacing: 0; }
+.rail-brand strong span { color: var(--mc-secondary); }
+.rail-group a {
+  min-block-size: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--mc-secondary);
+  font-family: var(--mc-latin);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.rail-group a:hover { color: var(--mc-text); background: var(--mc-row-hover); }
+.rail-group a[aria-current=page] {
+  color: var(--mc-primary);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--mc-primary);
+}
+.rail-group + .rail-group { padding-inline-start: 12px; border-inline-start: 1px solid var(--mc-hairline); }
+
+/* 域页签同款下划线语言：选中不再是一枚药丸。 */
+.console-shell .workspace-tabs { border: 0; border-block-end: 1px solid var(--mc-hairline); background: transparent; border-radius: 0; }
+.console-shell .workspace-tabs a { border-radius: 0; color: var(--mc-secondary); box-shadow: inset 0 -2px 0 transparent; }
+.console-shell .workspace-tabs a[aria-current=page] { background: transparent; border-color: transparent; color: var(--mc-primary); box-shadow: inset 0 -2px 0 var(--mc-primary); font-weight: 600; }
+
+/* 档案行左accent：4px 薄荷柱换 3px 蓝柱（规范 section-accent 的宽度）。 */
+.console-shell .report-row { border-inline-start-width: 3px; }
+.console-shell .archive-browse .report-row:hover,
+.console-shell .report-row[aria-current=page] { border-inline-start-color: var(--mc-primary); }
+
+/* 指标数字：Chakra Petch + tabular，列才对得齐。 */
+.console-shell .metric-card strong,
+.console-shell .metric-card .value,
+.console-shell .metric-card b { font-family: var(--mc-latin); font-variant-numeric: tabular-nums; }
+
+@media (prefers-color-scheme: light) {
+  :root {
+    /* 亮面四档：fg 用规范 light 语义色（bad 压到 #B32020 才过 4.5），
+       bg 是 fg 兑 14% 的 #F3F5F8；bad 那档兑 14% 只有 4.26，
+       所以 bg 用 fg 兑出来的 #ECD8DA 而不是反过来。 */
+    --tone-ok-bg: #D3E1DF;
+    --tone-ok-fg: #0E6B43;
+    --tone-ok-line: #0E6B43;
+    --tone-warn-bg: #E4DDD5;
+    --tone-warn-fg: #8A4E00;
+    --tone-warn-line: #8A4E00;
+    --tone-error-bg: #ECD8DA;
+    --tone-error-fg: #B32020;
+    --tone-error-line: #B32020;
+    --tone-muted-bg: #E6EAF0;
+    --tone-muted-fg: #3F4B5E;
+    --tone-muted-line: #C9CFDA;
+  }
+}

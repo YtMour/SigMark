@@ -4,6 +4,7 @@ package com.sigmark.app.ui
 // 拆出来的理由：这几样被骨架、概览、筛选、卡片同时引用，
 // 无论塞进哪一块，那一块都会变成所有文件都得依赖的中心。
 
+import android.graphics.Insets as InsetsPx
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import android.view.WindowInsets as ViewWindowInsets
+import android.view.WindowManager
 import com.sigmark.app.CollectionAccess
 import com.sigmark.app.AccessAction
 import com.sigmark.app.collectionAction
@@ -55,24 +59,45 @@ internal val RadiusHair = MintClover.RadiusHair
 internal val ChipHeight = MintClover.ChipHeight
 internal val Space = MintClover.Spacing
 
+// BL26（V3-W4）：边距文本的纯格式化。真机上系统栏占 254 px，报告却 75 份全 0——
+// 旧读法拿 Compose 的 insets holder 直接取值，holder 没被窗口派发时就是全零。
+// 现在平台路径（currentWindowMetrics）优先，这条格式化两边共用，单测钉形状。
+internal fun insetMarginsText(left: Int, top: Int, right: Int, bottom: Int): String =
+    "左 $left · 上 $top · 右 $right · 下 $bottom px"
+
+// 来源标签必须指着真正读过的那个 API：平台路径读的是窗口度量，不是 Compose holder。
+internal const val insetSourceWindowMetrics = "WindowManager.currentWindowMetrics.windowInsets"
+
 @Composable
 internal fun windowDecorator(): (DeviceSnapshot) -> DeviceSnapshot {
     val size = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
+    val view = LocalView.current
     fun margins(insets: WindowInsets): String =
         "左 ${insets.getLeft(density, direction)} · 上 ${insets.getTop(density)} · " +
             "右 ${insets.getRight(density, direction)} · 下 ${insets.getBottom(density)} px"
-    val bars = margins(WindowInsets.systemBars)
-    val cutout = margins(WindowInsets.displayCutout)
+    // 平台路径：currentWindowMetrics.windowInsets 挂在真实窗口上，取值是 px。
+    // API 30 以下或窗口度量读不到时落回 Compose holder——有总比全零强。
+    fun platformMargins(type: Int): String? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val windowInsets = runCatching {
+            view.context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.windowInsets
+        }.getOrNull() ?: return null
+        val px: InsetsPx = runCatching { windowInsets.getInsetsIgnoringVisibility(type) }.getOrNull()
+            ?: return null
+        return insetMarginsText(px.left, px.top, px.right, px.bottom)
+    }
+    val bars = platformMargins(ViewWindowInsets.Type.systemBars()) ?: margins(WindowInsets.systemBars)
+    val cutout = platformMargins(ViewWindowInsets.Type.displayCutout()) ?: margins(WindowInsets.displayCutout)
     return remember(size, bars, cutout) { { snapshot: DeviceSnapshot ->
         snapshot.copy(sections = snapshot.sections.map { section ->
             if (section.key != "display" || size.width <= 0 || size.height <= 0) section else section.copy(items =
                 section.items.filterNot { it.key in setOf("windowSize", "systemBarInsets", "cutoutInsets") } + listOf(
                     DeviceInfoItem("windowSize", "当前应用窗口尺寸", "${size.width} × ${size.height} px",
                         "Compose LocalWindowInfo.containerSize", note = "由当前页面布局提供。物理分辨率见显示模式字段。"),
-                    DeviceInfoItem("systemBarInsets", "系统栏边距", bars, "WindowInsets.systemBars"),
-                    DeviceInfoItem("cutoutInsets", "刘海 / 挖孔安全边距", cutout, "WindowInsets.displayCutout",
+                    DeviceInfoItem("systemBarInsets", "系统栏边距", bars, insetSourceWindowMetrics),
+                    DeviceInfoItem("cutoutInsets", "刘海 / 挖孔安全边距", cutout, insetSourceWindowMetrics,
                         note = "0 表示窗口当前未收到该方向的边距，不代表硬件一定没有挖孔。"),
                 ))
         })

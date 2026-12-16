@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +101,50 @@ func TestGoldenV3RealReportsRescore(t *testing.T) {
 		}
 		if score.Band != want.band {
 			t.Errorf("%s：band = %s，想要 %s", short, score.Band, want.band)
+		}
+	}
+}
+
+// TestDeductionClassReviewCoversEveryEmittingCode 是复核表的守卫（V3-W4）：
+// 扫源码里所有 scoreDeduction 字面量（Code 是字符串字面量的），每个编码必须
+// 在复核表里；表里除条件式 OVERLAY_PATH_CONFLICT 外必须是 disagreement。
+// 新长出一个扣分编码而没进表 → 红 → 逼着复核的人给一个类。
+func TestDeductionClassReviewCoversEveryEmittingCode(t *testing.T) {
+	literal := regexp.MustCompile(`scoreDeduction\{[^}]*Code:\s*"([A-Z_]+)"`)
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	emitted := map[string]bool{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(entry.Name())
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		for _, match := range literal.FindAllSubmatch(raw, -1) {
+			emitted[string(match[1])] = true
+		}
+	}
+	if len(emitted) == 0 {
+		t.Fatal("源码扫描一个扣分编码都没找到：模式失效，这条守卫在空转")
+	}
+	for code := range emitted {
+		if _, ok := deductionClassesReviewed[code]; !ok {
+			t.Errorf("扣分编码 %s 不在复核表 deductionClassesReviewed 里：给它一个类", code)
+		}
+	}
+	for code, class := range deductionClassesReviewed {
+		if code == "OVERLAY_PATH_CONFLICT" {
+			if class != "" {
+				t.Errorf("OVERLAY_PATH_CONFLICT 应当是条件式（空类，逐实例判），实际 %q", class)
+			}
+			continue
+		}
+		if class != classDisagreement {
+			t.Errorf("%s 的复核类 = %q，想要 disagreement：改它要在分诊里说清理由", code, class)
 		}
 	}
 }

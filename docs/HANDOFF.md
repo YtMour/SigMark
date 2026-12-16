@@ -349,3 +349,17 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   只有 key/status/reason 三字段，没有 value)/coverage；body 必须按 **UTF-8 字节**发
   （pwsh 5.1 字符串 body 会把 " · " 编坏，值被投影降级成 INVALID_VALUE 而报告仍 200）；
   资产键要 GUID 形状。清理用 `POST /api/admin/reports/{id}/trash` + `X-SigMark-Admin: 1`。
+
+## 迭代二（2026-12-16 深夜）
+
+- **通道十的 `capturedAtMs` 是变长参数**：`surviveOf(parameters, model, capturedAtMs...)`。
+  加第十一条通道时如果需要采集时刻，直接传；不需要就别碰这张签名。生产调用点在
+  `adversary_survivability.go` 的 captures 循环，`capturedAt` 变量已有（receivedAt 兜底）。
+- **补丁窗双常量** `timePatchAheadSlack=45d / timePatchBehindSlack=180d`：前者放 Google
+  内部补丁级，后者放一年没更新的真机。改任何一个方向之前先看 Pixel 6 实验台那条误报。
+- **uptime 解析只认采集器格式** `^(\d+) 天 (\d+) 小时 (\d+) 分钟$`（SystemCollector 三单位全写）。
+  坏形状进注不冒充违反。将来采集器改格式，解析器要跟着改，否则启动窗静默跳过。
+- **合成报告探针脚本**留在 `output/post-time-verify.ps1`（pwsh 内联函数会被解析器咬，
+  写文件跑；`powershell.exe -ExecutionPolicy Bypass -File` 执行）。
+- **资产键默认不关联是设计不是 bug**：勾选框在 LanReportDialog，后果文案在勾选框下面。
+  翻默认值 = 隐私决定，要动先过 AGENTS 6。

@@ -262,6 +262,28 @@ vendor 签名单独**永远不定罪**。lemonadep 行的 digest 来自 f650cd7f
 - G4：11 颗「登记了核集但阶梯空着」的芯片全部**命名沉默**（`capacitySilenceReasons`），
   通道 detail 从一句「没有登记 capacities」变成点名三种沉默里的哪一种；
   `TestCapacitySilenceIsNamed` 双向钉住。
+
+### 迭代二（2026-12-16 深夜）：通道十与资产键洞
+
+- **G9 时序通道落地**（`time_consistency.go`，零字段集抬升）：四条交叉——分区窗 30 天、
+  补丁窗 ±45/180 天双窗、启动窗（构建 ≤ 最后启动 + 1h）、bootCount 量级。
+  `surviveOf` 加可选变长参数 `capturedAtMs`（只有启动窗需要采集时刻）。
+- **补丁窗的第一版被真机看板打回**：月份粒度「补丁月 ≤ 构建月」第一次响就打在 Pixel 6
+  实验台上——补丁 2024-09、构建 2024-08，**误报**。Google 内部补丁级比公布早两到四周，
+  八月底构建带九月补丁级是合法形状。改日粒度双窗：超 45 天 = 回溯，超 180 天 = 旧补丁
+  配新构建日期（§2.2 那条向量）。改完 Pixel 6 在看板上回 agree。
+  **G9 的验收口径随之修正**：41 份红方样本只改属性层、时间字段全是真的，所以那条向量
+  在未来红方改构建日期之前不会响；第一响是误报，误报被双窗吃掉——验收记「向量已上膛、
+  误报已修」，不记「翻出矛盾」。
+- **资产键洞**（迭代一残余）：「全部上传」路径 `attempt.associate` 跟着草稿的勾选框走，
+  勾选框默认 `AssetIdentity.optedIn` = false → 报告不带 `X-SigMark-Asset-Key` →
+  assetId=null → S 板看不见它。回执那句「独立报告」只在上完之后才出现，太迟。
+  修法是**后果前置**：勾选框下面加一句「不带安装标记：报告进报告库，但 S 板设备聚合
+  看不见它」（勾选时换另一句）。默认仍是不关联——隐私优先，不翻默认值。
+  真机 1.43.8 勾上勾选框上传 → 报告 `8e0555f8` 带资产键进 S 板，回执「已关联设备档案」。
+- **web 层名补齐**：`layerNames` 加 `device-hal`=器件层、`time`=时序层（迭代一漏的）。
+- **活体证明**：四份合成报告打补丁窗双方向 + 启动窗 + agree，证明完进回收站；
+  真机资产 `6bbfb1ed` 上 S 板十条通道齐全：sensor.fingerprint agree + time.consistency agree，S=1 5/5。
 - G11：ADVERSARY-LOOP §6 的 Unbound 条目划掉（代码走读推翻，注明与第一条教训方向相反）；
   §6 第 4 条标注传感器半闭合；`qa_device_profile.py` 加 fs35 正例 + fs34 反例探针。
 - 投影上限：`sensors.fingerprint` 双侧 4096（`LanFieldLimitTest` + `limit_pairs_test.go` 成对钉住）。

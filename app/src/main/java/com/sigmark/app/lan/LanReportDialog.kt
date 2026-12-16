@@ -72,6 +72,16 @@ internal fun LanReportDialog(upload: SampleUpload, onAssociate: (Boolean) -> Uni
                             Text("关联到同一设备档案")
                         }
                     }
+                    // 勾选框的后果要在勾选之前就说清楚：不关联的报告照样进报告库，
+                    // 但 S 板的漂移通道按资产聚合，看不见没有安装标记的报告——
+                    // 「独立报告」这句回执只在上完之后出现，太迟了。
+                    item {
+                        Text(
+                            if (upload.associate) "带安装标记：上传后 S 板按设备聚合漂移通道。"
+                            else "不带安装标记：报告进报告库，但 S 板设备聚合看不见它。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     if (upload.error.isNotEmpty()) item { Text(upload.error, color = MaterialTheme.colorScheme.error) }
                     item {
                         TextButton(onClick = { options = !options }) { Text(if (options) "收起上传选项" else "上传选项与隐私") }

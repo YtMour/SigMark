@@ -29,8 +29,8 @@ android {
         applicationId = "com.sigmark.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 101
-        versionName = "1.43.7"
+        versionCode = 102
+        versionName = "1.43.8"
         testInstrumentationRunner = "com.sigmark.app.CapabilitySmoke"
     }
 

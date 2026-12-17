@@ -1,8 +1,10 @@
 package com.sigmark.app
 
 import com.sigmark.app.lan.RomArtifact
+import com.sigmark.app.model.ReadReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -49,6 +51,26 @@ class RomArtifactTest {
             assertEquals("INVALID_VALUE", declaration.reason)
             assertNull(declaration.value)
         }
+    }
+
+    @Test
+    fun `report reason is null when a value is present`() {
+        // 2026-12-17 的 400 现场：AVAILABLE 配 OPTIONAL_UNSET 的自相矛盾对被后台契约拒收。
+        // 这张表是 collector 唯一允许的 reason 来源，AVAILABLE 那一支必须 null。
+        val available = RomArtifact.declare(sha)
+        assertEquals(null, RomArtifact.reportReason(available))
+        assertEquals("AVAILABLE", available.status)
+        val unset = RomArtifact.declare(null)
+        assertEquals(ReadReason.OPTIONAL_UNSET, RomArtifact.reportReason(unset))
+        val invalid = RomArtifact.declare(sha.uppercase())
+        assertEquals(ReadReason.INVALID_VALUE, RomArtifact.reportReason(invalid))
+    }
+
+    @Test
+    fun `report detail follows the same table as reason`() {
+        assertTrue(RomArtifact.reportDetail(RomArtifact.declare(sha)).contains("构建期注入"))
+        assertTrue(RomArtifact.reportDetail(RomArtifact.declare(null)).contains("未注入"))
+        assertTrue(RomArtifact.reportDetail(RomArtifact.declare(sha.uppercase())).contains("无效值"))
     }
 
     @Test

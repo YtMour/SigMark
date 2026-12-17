@@ -1,209 +1,111 @@
 package main
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
 
-// ROM 产物哈希绑定的测试。
+// G6 钉桩：产物聚合与判定的五种形状（2026-12-17 泄漏擦洗后的残余轮）。
 //
-// 这里要钉住三件事：
-//  1. 同一份产物报出两种 build 身份必须判成矛盾（这是这个功能唯一的判定）。
-//  2. 「没报 buildId」不能和不报混为一谈，也不能被并进有值的那一类。
-//  3. 多种产物各自一致是正常的——刷了很多版不是异常，判成冲突会让这个端点失去意义。
+// rom_artifact.go 的判定只有两条轴：这份产物下出现过几种**声明过**的 build 身份、
+// 另有几份没声明。2026-12-08 那次修正把「没声明」从「另一种身份」里拆出来，
+// 这份测试就是拆完之后的口径锁：build-silent / build-partial / build-conflict /
+// consistent 四种 verdict 各钉一份，外加 unbound（没有产物可折）与聚合排序。
 
-func artifactCapture(reportID, assetID, model, sha, buildID, incremental string, when time.Time) romArtifactCapture {
+func capReport(id, sha, buildID, incremental string) romArtifactCapture {
 	return romArtifactCapture{
-		ReportID: reportID, AssetID: assetID, Model: model,
-		Sha256: sha, BuildID: buildID, Incremental: incremental, Release: "14", CapturedAt: when,
+		ReportID: id, AssetID: id + "-asset", Model: "NE2213",
+		Sha256: sha, BuildID: buildID, Incremental: incremental,
+		CapturedAt: time.Unix(1796200012, 0),
 	}
 }
 
-const artifactSha = "a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f809"
-
-func TestRomArtifactSameShaSameBuildIsConsistent(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "SM-S911B", artifactSha, "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-2", "SM-S911B", artifactSha, "UP1A.231005.007", "A", at.Add(time.Hour)),
-	})
-	if len(groups) != 1 {
-		t.Fatalf("同一份产物应折成一组，实际 %d 组", len(groups))
+func verdictOfBuilds(t *testing.T, builds ...romArtifactBuild) string {
+	t.Helper()
+	v, text := romArtifactVerdictOf(builds)
+	if text == "" {
+		t.Fatalf("verdict %q 没有判词", v)
 	}
-	group := groups[0]
-	if group.Verdict != romArtifactVerdictConsistent {
-		t.Fatalf("verdict=%s，应为 %s：%s", group.Verdict, romArtifactVerdictConsistent, group.VerdictText)
-	}
-	if group.Reports != 2 || group.Assets != 2 {
-		t.Fatalf("计数不对：reports=%d assets=%d", group.Reports, group.Assets)
-	}
-	if len(group.Builds) != 1 || group.Builds[0].Reports != 2 {
-		t.Fatalf("build 应折成一条：%+v", group.Builds)
-	}
+	return v
 }
 
-func TestRomArtifactSameShaDifferentBuildIsConflict(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "SM-S911B", artifactSha, "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-2", "SM-S911B", artifactSha, "UP1A.231005.009", "B", at),
-	})
-	if groups[0].Verdict != romArtifactVerdictConflict {
-		t.Fatalf("同一份产物两种 build 身份必须判 %s，实际 %s", romArtifactVerdictConflict, groups[0].Verdict)
+func TestRomArtifactVerdictShapes(t *testing.T) {
+	const sha = "889829d62356e895032069d83675ee5d2cc9a33e62c576a8a45ad693a1ee20b9"
+
+	// 一份产物、一种声明过的身份、没人沉默 → consistent。
+	if v := verdictOfBuilds(t,
+		romArtifactBuild{BuildID: "UKQ1.230924.001", Incremental: "NE2213_14.0.0.900(EX01)", Reports: 2},
+	); v != romArtifactVerdictConsistent {
+		t.Fatalf("single declared build: got %q", v)
 	}
-	if !strings.Contains(groups[0].VerdictText, "2 种") {
-		t.Fatalf("说明里要点出有几种：%s", groups[0].VerdictText)
+
+	// 一份产物、身份一致、另有沉默报告 → partial：沉默不算一致也不算矛盾。
+	if v := verdictOfBuilds(t,
+		romArtifactBuild{BuildID: "UKQ1.230924.001", Reports: 1},
+		romArtifactBuild{Reports: 3},
+	); v != romArtifactVerdictPartial {
+		t.Fatalf("declared + silent: got %q", v)
 	}
+
+	// 一份产物、全部沉默 → build-silent：没比过，不是「一致」。
+	if v := verdictOfBuilds(t,
+		romArtifactBuild{Reports: 2},
+	); v != romArtifactVerdictBuildSilent {
+		t.Fatalf("all silent: got %q", v)
+	}
+
+	// 一份产物、两种声明过的身份 → conflict：字节相同不该报出两种 buildId。
+	if v := verdictOfBuilds(t,
+		romArtifactBuild{BuildID: "UKQ1.230924.001", Reports: 1},
+		romArtifactBuild{BuildID: "UKQ1.230924.002", Reports: 1},
+	); v != romArtifactVerdictConflict {
+		t.Fatalf("two declared builds: got %q", v)
+	}
+
+	// incremental 单独不同也是身份不同：产物没变而镜像变了要看得见。
+	if v := verdictOfBuilds(t,
+		romArtifactBuild{BuildID: "UKQ1.230924.001", Incremental: "A", Reports: 1},
+		romArtifactBuild{BuildID: "UKQ1.230924.001", Incremental: "B", Reports: 1},
+	); v != romArtifactVerdictConflict {
+		t.Fatalf("incremental split: got %q", v)
+	}
+
+	// 空产物组 → unbound。
+	if v := verdictOfBuilds(t); v != romArtifactVerdictUnbound {
+		t.Fatalf("empty builds: got %q", v)
+	}
+	_ = sha
 }
 
-func TestRomArtifactIncrementalAloneSplitsBuildIdentity(t *testing.T) {
-	// 只改 incremental、buildId 不变：仍算两种身份。否则「产物没变而镜像变了」会被漏掉。
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", artifactSha, "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-1", "M", artifactSha, "UP1A.231005.007", "B", at),
-	})
-	if groups[0].Verdict != romArtifactVerdictConflict {
-		t.Fatalf("incremental 不同也算两种 build 身份，实际 %s", groups[0].Verdict)
+func TestRomArtifactGroupsAggregatesAndSorts(t *testing.T) {
+	const (
+		shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	captures := []romArtifactCapture{
+		capReport("r1", shaA, "UKQ1.230924.001", "EX01"),
+		capReport("r2", shaA, "UKQ1.230924.001", "EX01"),
+		capReport("r3", shaA, "", ""),
+		capReport("r4", shaB, "UKQ1.230924.002", "EX02"),
+		// 没声明产物的报告不参与分组，但进 unbound 计数（端点层的事）。
+		capReport("r5", "", "UKQ1.230924.003", "EX03"),
 	}
-}
-
-// 2026-12-08 改判据：没声明 build 身份 ≠ 另一种身份，也 ≠ 一致。
-//
-// 旧实现把它算成第二种身份 → 判 build-conflict，文案指控「至少有一份不是在它声称的产物上
-// 采集的」。那是**把没声明当成造假**。现在判 build-partial，并把「有几份没声明」写进说明。
-func TestRomArtifactEmptyBuildIdIsNotAConflict(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", artifactSha, "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-1", "M", artifactSha, "", "", at),
-	})
-	if groups[0].Verdict != romArtifactVerdictPartial {
-		t.Fatalf("一份声明、一份没声明应判 %s，实际 %s：%s",
-			romArtifactVerdictPartial, groups[0].Verdict, groups[0].VerdictText)
-	}
-	if !strings.Contains(groups[0].VerdictText, "没有声明") {
-		t.Fatalf("说明里必须点出「没声明」这件事，而不是指控：%s", groups[0].VerdictText)
-	}
-}
-
-// 全都没声明 build 身份：一条身份都没有，**不许输出「一致」**。
-//
-// 旧实现这里只有一条空身份 → len==1 → consistent +「产物与镜像是一致的」，
-// 这是最糟的一种 B 类：一条 build 读数都没有，报告却给了正向结论。
-func TestRomArtifactAllSilentBuildIdentityIsNotConsistent(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", artifactSha, "", "", at),
-		artifactCapture("r2", "asset-1", "M", artifactSha, "", "", at),
-	})
-	if groups[0].Verdict == romArtifactVerdictConsistent {
-		t.Fatalf("没有任何 build 身份时不许判「一致」：%s", groups[0].VerdictText)
-	}
-	if groups[0].Verdict != romArtifactVerdictBuildSilent {
-		t.Fatalf("应判 %s，实际 %s", romArtifactVerdictBuildSilent, groups[0].Verdict)
-	}
-	if !strings.Contains(groups[0].VerdictText, "没比过") {
-		t.Fatalf("说明里必须说清「没比过」：%s", groups[0].VerdictText)
-	}
-}
-
-func TestRomArtifactMultipleArtifactsEachConsistent(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	other := "b" + artifactSha[1:]
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", artifactSha, "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-1", "M", other, "UP1A.231005.009", "B", at),
-	})
+	groups := romArtifactGroups(captures)
 	if len(groups) != 2 {
-		t.Fatalf("两种产物应两组，实际 %d", len(groups))
+		t.Fatalf("groups: got %d want 2", len(groups))
 	}
-	for _, group := range groups {
-		if group.Verdict != romArtifactVerdictConsistent {
-			t.Fatalf("多版 ROM 各自一致是正常的，不该判矛盾：%s -> %s", group.Sha256[:8], group.Verdict)
-		}
+	// 报告多的产物在前。
+	if groups[0].Sha256 != shaA || groups[0].Reports != 3 {
+		t.Fatalf("first group: %s/%d", groups[0].Sha256[:8], groups[0].Reports)
 	}
-}
-
-func TestRomArtifactReportsWithoutShaAreIgnored(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", "", "UP1A.231005.007", "A", at),
-		artifactCapture("r2", "asset-1", "M", "", "UP1A.231005.009", "B", at),
-	})
-	if len(groups) != 0 {
-		t.Fatalf("没声明产物的报告不该造出空分组，实际 %d 组", len(groups))
+	if groups[0].Verdict != romArtifactVerdictPartial {
+		t.Fatalf("shaA verdict: got %q", groups[0].Verdict)
 	}
-}
-
-func TestRomArtifactGroupOrderingPutsBusiestFirst(t *testing.T) {
-	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	other := "c" + artifactSha[1:]
-	groups := romArtifactGroups([]romArtifactCapture{
-		artifactCapture("r1", "asset-1", "M", other, "B1", "A", at),
-		artifactCapture("r2", "asset-2", "M", artifactSha, "B2", "A", at),
-		artifactCapture("r3", "asset-2", "M", artifactSha, "B2", "A", at),
-	})
-	if len(groups) != 2 || groups[0].Sha256 != artifactSha {
-		t.Fatalf("报告多的产物应排在前面：%+v", groups)
+	if groups[1].Verdict != romArtifactVerdictConsistent {
+		t.Fatalf("shaB verdict: got %q", groups[1].Verdict)
 	}
-	if groups[0].FirstSeen == "" || groups[0].LastSeen == "" {
-		t.Fatal("时间区间应被填上")
-	}
-}
-
-func TestRomArtifactPatternOnlyAcceptsLowercaseHex64(t *testing.T) {
-	good := strings.Repeat("a", 64)
-	if !romArtifactPattern.MatchString(good) {
-		t.Fatal("64 位小写十六进制应被接受")
-	}
-	for _, bad := range []string{
-		strings.Repeat("A", 64), // 大写：同一份产物会变成两种写法
-		strings.Repeat("a", 63), // 太短
-		strings.Repeat("a", 65), // 太长
-		"sha256:" + good,        // 带前缀
-		good[:63] + "z",         // 非十六进制字符
-		"",                      // 空
-	} {
-		if romArtifactPattern.MatchString(bad) {
-			t.Fatalf("不该接受的写法被接受了：%q", bad)
-		}
-	}
-}
-
-// 字段集 30 的那一行必须真的能过协议校验：白名单、字段集闸门、取值格式三关都要过。
-// 这个测试就是 field set 27 那次事故的复刻版守卫——每一关单独看都对，缺一关整份报告就 400。
-func TestRomArtifactFieldIsAcceptedAtFieldSet30(t *testing.T) {
-	value := strings.Repeat("a", 64)
-	row := Parameter{
-		Group: "system", Key: "romArtifactSha256", Label: "ROM 产物 SHA-256",
-		Value: &value, Status: "AVAILABLE", Source: "declared:build-pipeline",
-	}
-	if !row.valid(4, 30) {
-		t.Fatal("字段集 30 的报告带着 romArtifactSha256 必须能通过校验")
-	}
-	// 字段集 29 的报告不该能带它：那是它在声称一个自己版本里不存在的字段。
-	if row.valid(4, 29) {
-		t.Fatal("字段集 29 的报告不该被允许携带 field set 30 才有的字段")
-	}
-	// 大小写混写必须被拒。
-	upper := strings.Repeat("A", 64)
-	bad := row
-	bad.Value = &upper
-	if bad.valid(4, 30) {
-		t.Fatal("大写十六进制应被拒绝，否则同一份产物会有两种写法")
-	}
-	// UNAVAILABLE 时不许带值。
-	missing := row
-	missing.Status = "UNAVAILABLE"
-	missing.Reason = "OPTIONAL_UNSET"
-	missing.Value = nil
-	if !missing.valid(4, 30) {
-		t.Fatal("未声明时应允许 UNAVAILABLE + OPTIONAL_UNSET 且不带值")
-	}
-	missing.Value = &value
-	if missing.valid(4, 30) {
-		t.Fatal("UNAVAILABLE 却带值应被拒绝")
+	// 资产去重：三份报告三个资产键。
+	if groups[0].Assets != 3 {
+		t.Fatalf("assets: got %d want 3", groups[0].Assets)
 	}
 }

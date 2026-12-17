@@ -3531,3 +3531,25 @@ G6 真哈希伪声明 = originSplit + 记名边界（登记处建设成本 > 攻
 
 **记名残余**：MI 8 回归等爸爸回场（kit 就绪，基线 FAIL 已录）；oriole digest 轴等
 第一份 fs35 oriole 报告；rom-artifacts 分显无 web 消费者；产物登记处进蓝图残余表。
+
+## 2026-12-17 MI 8 闪退：WindowInsets.Type 的参数在调用点求值（波1 kit 第一份现场教材）
+
+**现场**：MI 8（Android 10 / API 29）装 1.43.10/104，点图标闪退。logcat：FATAL 前一行
+`Accessing hidden method WindowInsets$Type->systemBars()I (blacklist, linking, denied)`，
+然后 `NoSuchMethodError: No static method systemBars()I`，栈顶
+`CommonKt.windowDecorator(Common.kt:91)` ← `MainActivity.onCreate`。
+
+**根因**：`platformMargins(ViewWindowInsets.Type.systemBars())`——Type.systemBars() 与
+displayCutout() 都是 API 30 方法，Kotlin 在**调用点**求值再进函数体。函数体里的
+`SDK_INT < 30` 守卫永远慢一步：它拦得住「进不进函数」，拦不住「求不求值参数」。
+之前 75 份报告没炸，因为采集全在 ≥ API 30 的机器上；MI 8 是第一台 API 29 实机进 kit。
+
+**修**：typeProvider 传 lambda，求值搬进守卫（runCatching 双保险）。1.43.11/105。
+
+**钉桩**：`InsetMarginsTest.insetTypeConstantsAreEvaluatedLazily`——源码扫描，
+`platformMargins(ViewWindowInsets.Type.` 形态即红。与 web readdirSync 守卫、Go 源码
+扫描守卫同一条纪律：形态错误由测试抓，不由下一台实机用闪退来教。
+
+**推广**：minSdk 26 + targetSdk 34 的 App 调 API 30+ 方法、守卫在函数体、参数在调用点
+求值——这个形状在任何 ≥30 的机器上都不炸，在第一台 26–29 的机器上炸。全仓审计：
+WindowInsets.Type 调用点仅 Common.kt:91/92 两处，无第三处。

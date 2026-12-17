@@ -79,8 +79,16 @@ internal fun windowDecorator(): (DeviceSnapshot) -> DeviceSnapshot {
             "右 ${insets.getRight(density, direction)} · 下 ${insets.getBottom(density)} px"
     // 平台路径：currentWindowMetrics.windowInsets 挂在真实窗口上，取值是 px。
     // API 30 以下或窗口度量读不到时落回 Compose holder——有总比全零强。
-    fun platformMargins(type: Int): String? {
+    //
+    // type 必须**惰性求值**（传 lambda 不传 Int）：WindowInsets.Type.systemBars() 与
+    // displayCutout() 都是 API 30 方法。直接传 Int 的话 Kotlin 在**调用点**先求值再进
+    // 函数体——API 29 的机器上函数体里那句 SDK_INT 守卫永远轮不到执行，实机炸的是
+    // NoSuchMethodError（MI 8 / Android 10 现场：Common.kt:91 参数求值即崩，
+    // MainActivity.onCreate 后整页闪退，logcat 里先一行 hidden-API denied 再 FATAL）。
+    // 守卫拦得住「进不进函数」，拦不住「求不求值参数」——参数求值要一起搬进守卫后面。
+    fun platformMargins(typeProvider: () -> Int): String? {
         if (Build.VERSION.SDK_INT < 30) return null
+        val type = runCatching { typeProvider() }.getOrNull() ?: return null
         val windowInsets = runCatching {
             view.context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.windowInsets
         }.getOrNull() ?: return null
@@ -88,8 +96,8 @@ internal fun windowDecorator(): (DeviceSnapshot) -> DeviceSnapshot {
             ?: return null
         return insetMarginsText(px.left, px.top, px.right, px.bottom)
     }
-    val bars = platformMargins(ViewWindowInsets.Type.systemBars()) ?: margins(WindowInsets.systemBars)
-    val cutout = platformMargins(ViewWindowInsets.Type.displayCutout()) ?: margins(WindowInsets.displayCutout)
+    val bars = platformMargins { ViewWindowInsets.Type.systemBars() } ?: margins(WindowInsets.systemBars)
+    val cutout = platformMargins { ViewWindowInsets.Type.displayCutout() } ?: margins(WindowInsets.displayCutout)
     return remember(size, bars, cutout) { { snapshot: DeviceSnapshot ->
         snapshot.copy(sections = snapshot.sections.map { section ->
             if (section.key != "display" || size.width <= 0 || size.height <= 0) section else section.copy(items =

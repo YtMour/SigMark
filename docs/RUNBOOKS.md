@@ -97,6 +97,14 @@ overlay 通道状态可读（pending-retest 时缺口清单有它）；S 在 [0,
 - G8 左半：MI 8 是盲测对照组，它的行 + 这份 diff 就是 AGENTS 14 双机门禁的左半；
   右半（Pixel 6 实验台）已在 G7 轮记过。
 
+### kit 的第一份现场教材（2026-12-17 闪退轮）
+
+第一次上机：1.43.10/104 在 MI 8（API 29）点图标即闪退——`WindowInsets.Type.systemBars()`
+是 API 30 方法，调用点求值，函数体的 SDK_INT 守卫慢一步，NoSuchMethodError。
+修在 1.43.11/105（Common.kt 参数求值搬进守卫 + InsetMarginsTest 源码扫描钉桩）。
+教训进 kit：**回归测试的第一价值是替 API 29 机器把 ≥30 的 API 调用筛出来**——
+以后每次发版，最低档机器至少要开一次 App。
+
 ### oriole digest 轴（同一趟回场，若 Pixel 6 台也上线）
 
 Pixel 6 台采一份 fs35 报告 → `sensors.fingerprint` 进库 →

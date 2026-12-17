@@ -445,3 +445,14 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   （fleet.ruleVersion=g7-20261217、history 12-17 行 direction 空串、originSplit forge=1）。
 - **残余**：MI 8 回归（kit 就绪）、oriole digest 轴、rom-artifacts web 消费者、
   产物登记处（边界记名）。
+
+## MI 8 闪退轮（2026-12-17）
+
+- 现场：MI 8（API 29）1.43.10 闪退 → logcat FATAL NoSuchMethodError
+  `WindowInsets$Type.systemBars()`，Common.kt:91 调用点参数求值，函数体 SDK_INT 守卫慢一步。
+- 修：platformMargins 收 lambda，求值搬进守卫；1.43.11/105；
+  InsetMarginsTest 源码扫描钉桩（形态错即红）。
+- adb 现场注记：四设备并行（`<SERIAL-MI8>` / `<SERIAL-PIXEL6>` / 实验台 127.0.0.1:5555
+  与 emulator-5554 双身份）；MI 8 中途 offline 一次，`adb reconnect offline` 救回；
+  `am start -W` 在崩溃启动时会挂住，改用不带 -W 的 am start + pidof 判活。
+- kit 状态：1.43.11 装好后照 RUNBOOKS §3 走采集-上传-qa。

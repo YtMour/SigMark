@@ -545,3 +545,12 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - `trendEraNotes`：报告数裁半 = 时代边界，趋势条加「不可直接比」注记。
 - RUNBOOKS §3 motionevent + §4 版本漂移 + §5 noreply 署名。
 - 下一手：R4 ROADMAP-V4 草稿。
+
+## R4 ROADMAP-V4 轮（2026-12-17 第十一场）
+
+- `docs/ROADMAP-V4.md`：五条线索（L1 digest 轴闭合 / L2 attestation 根×声明
+  交叉 / L3 核集第二观察者 / L4 版本漂移清偿 / L5 overlaySoc+G6+tee），
+  波次顺序（W1 漂移清偿∥W3 代码活 → W2 真机轮 → W4 App 发版 → W5 裁决），
+  记名残余表（V3 移交 10 条）。
+- 元教训：看板的可信度也是判定对象——登记面/分母/采集面/判据/趋势五面审计。
+- R0–R4 全轮收工：54ad8c4 → 62a40f3 → 09e4f52 → 991bf5b → ea47c62 → R4。

@@ -1,7 +1,7 @@
 {
   "fleet": {
     "version": "sigmark-survivability/1",
-    "ruleVersion": "g7-20261217",
+    "ruleVersion": "time-drift-20261217",
     "reports": 5,
     "assets": 3,
     "disguised": 5,

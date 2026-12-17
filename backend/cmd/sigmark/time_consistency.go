@@ -13,7 +13,9 @@ package main
 //   - **分区窗**：每个分区构建日期 ≤ 构建日期 + 30 天（蓝图 §G9 拍的滑窗宽度，
 //     没有实测分布，等真机样本再定）。分区比整包晚一个月以上 = 有人事后塞了分区。
 //   - **补丁窗**：补丁与构建之间 ±45/180 天双窗（Pixel 6 真机误报改出来的形状，
-//     见交叉二注释）。超前者 = 时间轴回溯，超后者 = 旧补丁配新构建日期。
+//     见交叉二注释）。超前者 = 时间轴回溯，**定罪级**；超后者 = 旧补丁配新构建日期，
+//     2026-12-17 MI 8 盲测误报后降**注记级**（EOL 停更设备是它的合法形状，
+//     窗口单独分不出「ROM 换了」与「补丁停更了」，定罪要别的交叉佐证）。
 //   - **启动窗**：构建时刻 ≤ 最后一次启动时刻 + 1 小时偏移。设备启动了一个「未来才建成」的
 //     ROM，只有两种解释：时钟被拨回去做证据，或构建日期是编的。
 //   - **量级**：bootCount 至少为 1。186 次开机配 0 次开机计数 impossible；读不出或 0
@@ -143,8 +145,15 @@ func surviveChannelTimeConsistency(read surviveReader, capturedAtMs int64) survi
 	// 第一版写的是「补丁月 ≤ 构建月」，真机看板第一次响就打在 Pixel 6 实验台上：
 	// 补丁 2024-09、构建 2024-08——**误报**。Google 的内部补丁级比公布早两到四周，
 	// 八月底的构建带九月补丁级是完全合法的形状；月份粒度把这种合法形状判成了罪。
-	// 改成日粒度双窗：补丁晚于构建 45 天以上 = 时间轴回溯或构建日期是编的；
-	// 构建晚于补丁 180 天以上 = 旧补丁配新构建日期（蓝图 §2.2 那条向量）。
+	// 改成日粒度双窗：补丁晚于构建 45 天以上 = 时间轴回溯或构建日期是编的。
+	//
+	// 第二幕（2026-12-17，MI 8 盲测集第一份误报）：behind 窗（构建晚于补丁 180 天以上）
+	// 判了一台 **stock 未改装的 MI 8**——构建 2021-10-28 配补丁 2020-12-01。MI 8 最后一枚
+	// 安全补丁就是 2020-12-01（EOL 设备），停更之后构建怎么漂都是合法形状。180 天窗隐含
+	// 假设「设备持续更新补丁」，而这个假设窗口自己验证不了：「ROM 换了」与「补丁停更了」
+	// 在这一个读数上长得一模一样。于是 behind 窗降**注记级**——漂移照印（读者有权看见），
+	// 但单独不定罪；定罪要别的交叉佐证（分区窗 / 启动窗 / 量级）。ahead 窗不动：
+	// EOL 形状把补丁冻在过去，永远不会触发它。
 	if patchText := read("system.patch"); patchText != "" {
 		patch, ok := parseTimeDate(patchText)
 		if !ok {
@@ -156,8 +165,9 @@ func surviveChannelTimeConsistency(read surviveReader, capturedAtMs int64) survi
 				problems = append(problems, "补丁 "+patch.Format("2006-01-02")+
 					" 晚于构建 "+build.Format("2006-01-02")+" 超过 45 天（时间轴回溯或构建日期是编的）")
 			case buildDay.Sub(patch) > timePatchBehindSlack:
-				problems = append(problems, "构建 "+build.Format("2006-01-02")+
-					" 晚于补丁 "+patch.Format("2006-01-02")+" 超过 180 天（旧补丁配新构建日期）")
+				notes = append(notes, "构建 "+build.Format("2006-01-02")+" 晚于补丁 "+
+					patch.Format("2006-01-02")+" 超过 180 天——两种形状：ROM 换了或补丁停更（EOL 设备）；"+
+					"这一扇窗单独分不出，降注记级不定罪，定罪要别的交叉佐证")
 			}
 		}
 	}
@@ -200,7 +210,7 @@ func surviveChannelTimeConsistency(read surviveReader, capturedAtMs int64) survi
 			timeDetail(strings.Join(problems, "；"), notes)}
 	}
 	return surviveChannel{"time.consistency", "时序一致性", layerTime, surviveAgree,
-		timeDetail(strconv.Itoa(checked)+" 条时序交叉全部自洽（分区窗 30 天 / 补丁窗 ±45·180 天 / 启动窗 / 量级）", notes)}
+		timeDetail(strconv.Itoa(checked)+" 条时序交叉全部自洽（分区窗 30 天 / 补丁窗 ahead 45 天定罪、behind 180 天注记 / 启动窗 / 量级）", notes)}
 }
 
 // timeDetail 把主句与注拼成一条 detail。注永远跟在后面，任何状态都印。

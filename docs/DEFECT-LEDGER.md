@@ -3775,3 +3775,40 @@ environment.kernelProvenance / selinuxVendorEvidence / attestationChain 全在�
 - 其余 6 份 trash（d3edce2e/7927fd7e/18968144/f6c73a2d/834c92d8/cafa378e）
   ——语料裁剪残余，未 restore。
 - overlaySoc pending-retest 解法：restore e81b58de 的 overlay 样本或等新采集。
+
+## 2026-12-17 R2 rom-artifacts web 面板：波2 的记名残余接上消费者
+
+波2 给 `/api/admin/rom-artifacts` 加了 `originSplit` 分显，记名残余写着
+「端点仍无 web 消费者，分显给管理员与 QA 脚本读」。这一轮把它接进
+对抗攻防页。
+
+**新文件** `backend/web/src/rom-artifact-panel.tsx`：
+
+- `romArtifactVerdict` 纯函数四态：untested（全零 =「没测」不是「正常」，
+  不显示任何 0）/ split（闸内 0 但闸门外有 forge——分显自己说话）/
+  measured（计数 + forge 注记）/ conflict（冲突优先于一切）。
+- 面板拦的三种读法与诚实基准同族：withArtifact=0 不许读成「没人用过」
+  （forge 声明在闸门外排队不抬计数）；全零不许当结论；conflicts 不许
+  藏在 artifacts=1 里。
+- 分显行：real/forge 各一枚 tag，forge 的 title 说「闸门外排队的来源」。
+- 产物表：sha256 截 12 位 + 报告/资产/机型/build/判定。
+
+**接线**：adversary.tsx 在 AccuracyPanel 之后挂 `<RomArtifactPanel/>`；
+render-harness.mjs 加 RomArtifactPanel 入口。
+
+**测试**：`rom-artifact-panel.test.mjs` 六条（untested/split/measured/
+conflict 四态 + 渲染断言 + 文案断言）。**全量 web 套件 299/299 绿**，
+tsc --noEmit 干净。
+
+**部署**：`docker compose up -d --build api`。活体看板：对抗攻防页
+「ROM 产物（G6 真哈希伪声明边界）」——41 份 real 声明、1 份绑到产物、
+1 个产物身份、闸门外 1 份 forge 声明；产物表点名 UKQ1.230924.001 / NE2213。
+
+**观感走查**（shoot-console.cjs，1440×900 light + 390×844）：
+
+- 12 页 + 阅读页全幅截图落 output/r2-web/。对抗攻防页面板渲染正确
+  （headline/计数/分显/产物表全在）。
+- 窄屏三页（reports/assets/security）：导航收成「工作区」菜单、统计卡
+  2×2、资产卡竖排、按钮全宽——无溢出。
+- **顺手发现**：资产管理窄屏页里 MI 8 资产的机型显示「MI 8 ??????」
+  ——CJK 乱码（早期 ingest 的模型名带问号占位）。记名：R3 别名卫生素材。

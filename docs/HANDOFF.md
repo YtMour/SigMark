@@ -527,3 +527,13 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   MODEL_CODENAME_CONFLICT（NE2213/SM8450/taro 三代不一致）；
   ATTESTATION_CONFLICT（verifiedBoot 去掉清码）。
 - 下一手：R2 rom-artifacts web panel + 浅色主题/窄屏走查。
+
+## R2 rom-artifacts 面板轮（2026-12-17 第九场）
+
+- `rom-artifact-panel.tsx`：四态 verdict（untested/split/measured/conflict）
+  + originSplit 分显行 + 产物表。挂在对抗攻防页 AccuracyPanel 之后。
+- 波2 记名残余「端点无 web 消费者」接上。web 套件 299/299，tsc 干净。
+- 观感走查：12 页 + 3 窄屏截图（output/r2-web/）。窄屏无溢出。
+- **顺手发现**：MI 8 资产机型「MI 8 ??????」CJK 乱码——R3 别名卫生素材。
+- 下一手：R3 运维自动化（版本漂移审计脚本 + RUNBOOKS noreply + trend
+  era note + motionevent 注记）。

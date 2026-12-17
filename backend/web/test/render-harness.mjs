@@ -26,6 +26,7 @@ import {TruthLabeller} from './src/truth-labeller.tsx';
 import {CounterfactualPanel, CounterfactualResult} from './src/counterfactual-panel.tsx';
 import {CounterfactualRankPanel, CounterfactualRankView} from './src/counterfactual-rank-panel.tsx';
 import {BlindspotPanel, BlindspotView} from './src/blindspot-panel.tsx';
+import {RomArtifactPanel} from './src/rom-artifact-panel.tsx';
 import {ProfileLabelCard} from './src/device-profile.tsx';
 export function render(name, props){
   const C = name === 'ScorePanel' ? ScorePanel
@@ -39,6 +40,7 @@ export function render(name, props){
     : name === 'CounterfactualRankView' ? CounterfactualRankView
     : name === 'BlindspotPanel' ? BlindspotPanel
     : name === 'BlindspotView' ? BlindspotView
+    : name === 'RomArtifactPanel' ? RomArtifactPanel
     : name === 'ProfileLabelCard' ? ProfileLabelCard
     : null;
   if (!C) throw Error('unknown component: ' + name);

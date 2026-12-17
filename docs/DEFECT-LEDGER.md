@@ -3725,3 +3725,53 @@ c49b703e dipper agree、dm1q 无指纹字段）。
 
 **残余**：真 lemonadep digest 轴命名沉默（等真 NE2213 fs35）；oriole 诚实
 资产（9ce43551）也等 fs35（Pixel 6 解除伪装后再采一份）。
+
+## 2026-12-17 R1 dm1q 深挖：12-08 语料裁剪留错了报告，restore 916f5143 翻板
+
+R1 从「dm1q 缺形取证」开始——资产行 latest 是 916f5143（12-04，fs34），
+environment.kernelProvenance / selinuxVendorEvidence / attestationChain 全在，
+看板却说 missing/unread。追下去：
+
+- **dm1q 资产 8 份报告，7 份被 trash**（12-08 11:00:54 批量 trash），
+  只有 e81b58de（11-27，fs25，SM-S911B|dm1q）活着。
+- **看板 latest = e81b58de**——12-08 裁剪留了最老最薄的一份。
+- **missing 通道全是 fs25 时代缺口**：provenance（fs32+）、selinux（fs33+）、
+  attestation/fingerprint/dmi（fs31+）——那份报告当时就没有这些字段，
+  missing 理由是诚实的。
+
+**916f5143 restore**（POST /api/admin/reports/manage action=restore，affected 1）：
+
+- latest 翻成 fs34 NE2213|lemonadep 壳；S 0.667→0.800（4/5），eval 3→5；
+  fleet 17→18，avgS 0.9132→0.9069。
+- **三条内核通道投影降级**：/proc/cpuinfo、cpu_capacity、/proc/meminfo 全
+  fd_stat_disagree——红方换了内核伪文件，coreSet/capacity/cma 读数
+  「不进判定，不是设备没回答」。
+- **gpu.family conflict**：实测 mali-g78 vs 声明 adreno——**红方伪得了文件
+  漏了 GPU 驱动的 GL_RENDERER**——Mali-G78 是 gs101/Tensor 的 GPU，
+  实验台 Pixel 6 的真 GPU。
+- **tee.attestation agree**：链验签 GOOGLE_HARDWARE + TRUSTED_ENVIRONMENT——
+  **TEE 根是 Google**——真 OnePlus 该是 Qualcomm 根。通道只查验签+绑定，
+  不查根 vs 声明（残余）。
+- **kernel.provenance agree**：fd 侧是 open 层缓存小文件，内容未被替换。
+- **kernel.selinuxPolicy no-reference**：厂商词低于指认下限
+  （exynos=9 gs101=4，指认阈值每词 5）。
+- **firmware.identity agree**：DMI 没注册 = 真机正面回答。
+- **overlaySoc unread**：916f5143 的 overlayEvidence 没有 soc: 段
+  （e81b58de 的 gs101 overlay 样本留在 trash 里）。
+
+**反事实 rank**（base S=78 band D，225 行逐行试「改成读不到」）：
+
+- **Band 翻转键**：glesRenderer + socModel——两个把 band 钉在 D 的键。
+- **MODEL_CODENAME_CONFLICT**：device/model 去掉清码——NE2213（sm8475）+
+  socModel SM8450 + boardPlatform taro（sm8250），三代不一致。
+- **ATTESTATION_CONFLICT**：verifiedBoot 去掉清码——报告级判定抓到了证明
+  冲突（GOOGLE_HARDWARE 根 vs 声明），survive 通道只查验签+绑定 → agree
+  （残余：根 vs 声明交叉核对）。
+
+**残余**：
+
+- Attestation RootKind vs 声明厂商交叉核对（GOOGLE_HARDWARE 根 + Qualcomm
+  声明 = conflict？）——R4 候选。
+- 其余 6 份 trash（d3edce2e/7927fd7e/18968144/f6c73a2d/834c92d8/cafa378e）
+  ——语料裁剪残余，未 restore。
+- overlaySoc pending-retest 解法：restore e81b58de 的 overlay 样本或等新采集。

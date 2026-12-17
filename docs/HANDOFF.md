@@ -513,3 +513,17 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   avgS 0.9353→0.9132。登记表第一次活体定罪。
 - 下一手：R1 dm1q 深挖（缺形取证 + coreSet conflict 细节 + overlaySoc
   pending-retest）。
+
+## R1 dm1q 深挖轮（2026-12-17 第八场）
+
+- **12-08 语料裁剪留错报告**：dm1q 资产 8 份 7 trash，看板 latest 停在
+  e81b58de（fs25 最薄）。restore 916f5143（fs34 最富）→ S 0.667→0.800，
+  fleet 17→18。
+- **红方的漏**：伪文件全换（fd_stat_disagree 三通道降级）但 GL_RENDERER
+  漏了 Mali-G78（gs101 真 GPU）→ gpu conflict；SELinux 策略漏了
+  exynos/gs101 词（低于指认下限）；TEE 根是 GOOGLE_HARDWARE（通道只查
+  验签+绑定，根 vs 声明是残余）。
+- **反事实 rank**：band 翻转键 = glesRenderer + socModel；
+  MODEL_CODENAME_CONFLICT（NE2213/SM8450/taro 三代不一致）；
+  ATTESTATION_CONFLICT（verifiedBoot 去掉清码）。
+- 下一手：R2 rom-artifacts web panel + 浅色主题/窄屏走查。

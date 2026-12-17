@@ -43,6 +43,9 @@ type surviveBucket struct {
 	latestAt   time.Time
 	values     []float64
 	disguised  int
+	// overlaySamples 是这份资产里 build.overlaySoc 出过结论（agree/conflict）的样本数。
+	// G7 的双样本阈值拿它比：不足两份，overlay 的结论在行层降为 pending-retest。
+	overlaySamples int
 }
 
 // surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
@@ -98,6 +101,13 @@ func surviveFold(item *surviveBucket, capture assetSurviveCapture) {
 	if capture.Report.Status == surviveVerdictDisguised {
 		item.disguised++
 	}
+	for _, channel := range capture.Report.Channels {
+		if channel.Key == overlaySocChannelKey &&
+			(channel.State == surviveAgree || channel.State == surviveConflict) {
+			item.overlaySamples++
+			break
+		}
+	}
 	if item.latestAt.IsZero() || capture.CapturedAt.After(item.latestAt) {
 		item.latestAt = capture.CapturedAt
 		item.latest = capture.Report
@@ -117,15 +127,19 @@ func surviveRows(buckets map[string]*surviveBucket, order []string, blind surviv
 // surviveRowOf 把一台机器的桶折成一行：身份与核集**取并集**（历史折叠），
 // 结论与 S 取「最新一份」——红方每改一次，看板要动。
 func surviveRowOf(assetID string, item *surviveBucket, blind bool) surviveAsset {
+	// G7 改写发生在建行之前：VerdictText 与 S 都要读改写后的通道表，
+	// 否则行上会出现「pending-retest 的通道却还计在分母里」的自相矛盾行。
+	latest := item.latest
+	overlayPendingRetest(&latest, item)
 	row := surviveAsset{
 		AssetID:     assetID,
 		Reports:     item.reports,
 		Disguised:   item.disguised,
 		Identities:  sortedSet(item.identities),
 		CoreSets:    sortedSet(item.coreSets),
-		Latest:      item.latest,
+		Latest:      latest,
 		BlindSet:    blind,
-		VerdictText: surviveVerdictText(item.latest, len(item.identities), len(item.coreSets)),
+		VerdictText: surviveVerdictText(latest, len(item.identities), len(item.coreSets)),
 	}
 	if len(item.values) > 0 {
 		row.Worst, row.Mean = surviveRange(item.values)
@@ -134,6 +148,61 @@ func surviveRowOf(assetID string, item *surviveBucket, blind bool) surviveAsset 
 		row.LastCapture = item.latestAt.UTC().Format(time.RFC3339)
 	}
 	return row
+}
+
+// overlayPendingRetest 是 G7 的双样本改写：同资产 overlay 样本不足两份时，
+// 最新行里 build.overlaySoc 的 agree/conflict 降为 pending-retest。
+//
+// rro 判定在部分 ROM 上不稳定，单样本结论会翻——没复测过的翻面不该背结论。
+// 三条口径一起动，少一条就是一行自相矛盾：
+//
+//   - 状态降档；判词尾巴写清「样本 N/2」，读的人知道差什么；
+//   - 分母重算（S / evaluated / agree / conflicts）：pending 不进分母，
+//     否则是一个贴在还计着它的数字上的标签；
+//   - 缺口单列一行：pending 不是「没这条通道」，是「有通道、等第二份样本」。
+//
+// 没出过结论的样本（unread/no-reference）不算样本：读不到 overlay 的报告
+// 本来就没投过票，不该把阈值垫高。
+func overlayPendingRetest(report *surviveReport, item *surviveBucket) {
+	if item.overlaySamples >= 2 {
+		return
+	}
+	found := false
+	for i, channel := range report.Channels {
+		if channel.Key == overlaySocChannelKey &&
+			(channel.State == surviveAgree || channel.State == surviveConflict) {
+			channel.State = survivePendingRetest
+			channel.Detail = channel.Detail + "；同资产 overlay 样本 " +
+				strconv.Itoa(item.overlaySamples) + "/2：rro 判定在部分 ROM 上不稳定，" +
+				"单样本不出结论，记待复测（不进分母）"
+			report.Channels[i] = channel
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
+	agree, evaluated := 0, 0
+	for _, channel := range report.Channels {
+		switch channel.State {
+		case surviveAgree:
+			agree++
+			evaluated++
+		case surviveConflict:
+			evaluated++
+		}
+	}
+	report.Agree = agree
+	report.Evaluated = evaluated
+	report.Conflicts = evaluated - agree
+	if evaluated == 0 {
+		report.Survivability = nil
+	} else {
+		value := float64(agree) / float64(evaluated)
+		report.Survivability = &value
+	}
+	report.Gaps = append(report.Gaps, overlaySocChannelKey+
+		"：待复测（overlay 样本 "+strconv.Itoa(item.overlaySamples)+"/2）")
 }
 
 // surviveRange 返回最差与均值。最差的那一份才是这台机器的真实战绩：只报告最新一份，

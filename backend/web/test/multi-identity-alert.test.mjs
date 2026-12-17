@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {multiIdentityAlert} from '../src/multi-identity-alert.mjs';
 
 // G10 · 同资产身份分裂告警：判据两条轴（身份数 > 1 且核集数 === 1），
@@ -39,7 +39,12 @@ test('degenerate shapes stay silent',()=>{
 });
 
 test('the render layer asks the same predicate in all three places',()=>{
-  const src=readFileSync(new URL('../src/adversary.tsx',import.meta.url),'utf8');
+  // 枚举一类文件而不是写死文件名：source_scan_guard 的同一条纪律跨语言——
+  // 下一次 adversary 页拆文件时，这条测试跟着枚举走，而不是读死一个名字。
+  const dir=new URL('../src/',import.meta.url);
+  const candidates=readdirSync(dir).filter(name=>name.startsWith('adversary')&&name.endsWith('.tsx'));
+  assert.equal(candidates.length,1,`adversary*.tsx 应恰有一份：${candidates.join(',')}`);
+  const src=readFileSync(new URL(candidates[0],dir),'utf8');
   const uses=src.split('multiIdentityAlert').length-1;
   // import 1 + 一页纸 1 + markdown 表 1 + 屏幕表 2（徽章与 title）= 5 处引用。
   assert.ok(uses>=5,`adversary.tsx 引用 multiIdentityAlert 应至少 5 处，实际 ${uses}`);

@@ -48,6 +48,33 @@ func TestAdversaryTrendSummaryOfNoHistoryIsEmpty(t *testing.T) {
 	}
 }
 
+// 波0 ①：规则换版那天趋势列不能替规则撒谎。legacy（空串）与盖章行不互比，
+// 盖章与盖章照比，legacy 与 legacy 照比——空串自成一版。
+func TestTrendSummaryRuleVersionChangeSuppressesDirection(t *testing.T) {
+	rows := []adversarySnapshot{
+		{Day: snapshotDay(t, "2026-12-14"), AverageS: snapshotS(0.5), RuleVersion: ""},
+		{Day: snapshotDay(t, "2026-12-15"), AverageS: snapshotS(0.6), RuleVersion: ""},
+		{Day: snapshotDay(t, "2026-12-16"), AverageS: snapshotS(0.55), RuleVersion: survivabilityRuleVersion},
+		{Day: snapshotDay(t, "2026-12-17"), AverageS: snapshotS(0.7), RuleVersion: survivabilityRuleVersion},
+	}
+	points := adversaryTrendSummary(rows)
+	if len(points) != 4 {
+		t.Fatalf("points: got %d want 4", len(points))
+	}
+	if points[1].Direction != adversaryTrendUp {
+		t.Fatalf("legacy→legacy 应照比 up，实得 %q", points[1].Direction)
+	}
+	if points[2].Direction != "" || points[2].Delta != nil {
+		t.Fatalf("legacy→盖章应不互比，实得 %q delta=%v", points[2].Direction, points[2].Delta)
+	}
+	if points[2].RuleVersion != survivabilityRuleVersion {
+		t.Fatalf("ruleVersion 没随行走：%q", points[2].RuleVersion)
+	}
+	if points[3].Direction != adversaryTrendUp {
+		t.Fatalf("盖章→盖章应照比 up，实得 %q", points[3].Direction)
+	}
+}
+
 func TestAdversaryTrendSummaryOfASinglePointHasNoDirection(t *testing.T) {
 	points := adversaryTrendSummary([]adversarySnapshot{{
 		Day: snapshotDay(t, "2026-11-28"), Reports: 12, Assets: 3, Disguised: 7,

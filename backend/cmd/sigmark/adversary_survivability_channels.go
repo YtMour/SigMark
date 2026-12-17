@@ -449,20 +449,45 @@ func surviveChannelOverlaySoc(read surviveReader, decl surviveDecl) surviveChann
 	overlaySoc := overlaySocToken(overlay)
 	switch {
 	case overlay == "":
-		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+		return surviveChannel{overlaySocChannelKey, "overlay 构建产物代号", layerBuild, surviveUnread,
 			"environment.overlayEvidence 没读到"}
 	case overlaySoc == "":
-		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveUnread,
+		return surviveChannel{overlaySocChannelKey, "overlay 构建产物代号", layerBuild, surviveUnread,
 			"overlay 串里没有 soc: 段"}
 	case decl.declaredID == "":
-		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveNoReference,
+		return surviveChannel{overlaySocChannelKey, "overlay 构建产物代号", layerBuild, surviveNoReference,
 			"没有可对照的声明 SoC"}
 	case strings.Contains(overlaySoc, decl.declaredID) || strings.Contains(decl.declaredID, overlaySoc):
-		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveAgree, overlaySoc}
+		return surviveChannel{overlaySocChannelKey, "overlay 构建产物代号", layerBuild, surviveAgree, overlaySoc}
 	default:
-		return surviveChannel{"build.overlaySoc", "overlay 构建产物代号", layerBuild, surviveConflict,
+		return surviveChannel{overlaySocChannelKey, "overlay 构建产物代号", layerBuild, surviveConflict,
 			"overlay 说 " + overlaySoc + "，声明说 " + decl.declaredID}
 	}
+}
+
+// overlayTokenFromVerdictChannel 从出过结论的 overlay 通道里取回构建产物代号。
+//
+// 代号搭在 Detail 里：agree 的 Detail 就是代号本身；conflict 的 Detail 是
+// 「overlay 说 X，声明说 Y」。两个生产者都是上面 surviveChannelOverlaySoc 的
+// 两个分支，格式由聚合黄金钉住——不另开一个 Token 字段，是因为通道表的结构体
+// 位置字面量有四十多处，为这一个通道全改成键式字面量是给整张表收税。
+// 改判词格式的人记得这里：黄金会红，红就是提醒。
+func overlayTokenFromVerdictChannel(channel surviveChannel) string {
+	switch channel.State {
+	case surviveAgree:
+		return channel.Detail
+	case surviveConflict:
+		rest, ok := strings.CutPrefix(channel.Detail, "overlay 说 ")
+		if !ok {
+			return ""
+		}
+		token, _, found := strings.Cut(rest, "，声明说 ")
+		if !found {
+			return ""
+		}
+		return token
+	}
+	return ""
 }
 
 // 通道六：TEE 证明。判定不在这里重写，直接取 score.go 的 attestationEvidence ——

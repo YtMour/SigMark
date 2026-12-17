@@ -19,6 +19,19 @@
  * @param {{identities: string[], coreSets: string[]}} asset
  * @returns {string|null} 告警判词；不成立返回 null。
  */
+// 波3 红队边界的另一半（G10 的告警盲区）：多身份但核集一套都没读到。
+// 主告警的两条轴是「身份>1 且核集===1」——核集全空时第二条轴不成立，告警沉默；
+// 沉默不等于没嫌疑，等于没有证据。这一条把盲区本身说出来，而不是装看不见。
+export function noCoreEvidenceNote(asset) {
+  const identities = asset?.identities?.length ?? 0;
+  const coreSets = asset?.coreSets?.length ?? 0;
+  if (identities > 1 && coreSets === 0) {
+    return '无核集证据：' + identities + ' 个声明身份共用这台资产，却一套实测核集都没读到——'
+      + '主告警的两条轴在这里是盲的（核集轴不成立），不是没嫌疑，是没有证据。';
+  }
+  return null;
+}
+
 export function multiIdentityAlert(asset) {
   if (!asset) return null;
   const identities = asset.identities ?? [];

@@ -239,6 +239,12 @@ CREATE TABLE IF NOT EXISTS adversary_snapshots (
 -- 落状态而不是落布尔：状态词与 /adversary 看板的 blindSetStatus 同一套词汇
 -- （excluded / unavailable），空串是这一列存在之前写的行，归一成 excluded。
 ALTER TABLE adversary_snapshots ADD COLUMN IF NOT EXISTS blindset_status text NOT NULL DEFAULT '';
+-- 规则版本戳（2026-12-17 波0 口径补丁）：这一行的 S 出自哪一版汇总规则。
+-- G7 双样本改写动了汇总口径：规则换版那天同一台资产的 S 会跳一格（实测 0.5→0.667），
+-- 趋势列若照比，会把规则的功劳记到机器头上。与 blindset_status 同族：
+-- 相邻两天规则版本不同就不互比。空串是这一列存在之前写的行，空串自成一版
+-- （空 ≠ 新版本），legacy→新版那一天不互比，legacy→legacy 照比。
+ALTER TABLE adversary_snapshots ADD COLUMN IF NOT EXISTS rule_version text NOT NULL DEFAULT '';
 
 -- 服务端下发的证明挑战值（一次性）。
 -- 为什么落库而不是放内存：容器重启会让内存里的挑战值静默失效，

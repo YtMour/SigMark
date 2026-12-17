@@ -189,6 +189,17 @@ test('趋势方向：读不懂的方向不许画成「打平」，也不许报 d
   assert.equal(none.state, 'none');
   assert.equal(none.text, '没有可比的上一轮');
 
+  // 波0：规则换版不互比。空串自成一版——legacy 与 legacy 照比，legacy 与盖章不照比。
+  const ruleSwap = trendComparison(
+    {direction: '', delta: null, ruleVersion: 'g7-20261217'},
+    {direction: '', delta: null, ruleVersion: ''});
+  assert.equal(ruleSwap.state, 'none');
+  assert.match(ruleSwap.text, /判定规则换版（旧版 → g7-20261217）/);
+  const sameRule = trendComparison(
+    {direction: 'up', delta: 0.01, ruleVersion: 'g7-20261217'},
+    {direction: 'up', delta: 0.01, ruleVersion: 'g7-20261217'});
+  assert.equal(sameRule.state, 'compared');
+
   // 读不懂的方向：旧实现 `trendArrows[direction] ?? '→'` 把它画成打平，还报具体 delta。
   const sideways = trendComparison({direction: 'sideways', delta: 0.2});
   assert.equal(sideways.state, 'unknown');

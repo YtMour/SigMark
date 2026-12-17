@@ -317,6 +317,14 @@ func (s server) romArtifacts(w http.ResponseWriter, r *http.Request) {
 			conflicts++
 		}
 	}
+	// 波2：real/forge 分显。上面的 reportsTotal 只数 origin='real' 的声明（G6 记名残余：
+	// 实验台的 forge 声明不抬计数）——不分显的话，「withArtifact=0」读起来像没人用过，
+	// 实际可能是一堆 forge 声明在闸门外排队。分显让残余自己说话。
+	originSplit, splitErr := s.romArtifactOriginSplit(ctx)
+	if splitErr != nil {
+		log.Printf("rom-artifacts origin split failed: %v", splitErr)
+		originSplit = map[string]int{"error": 1}
+	}
 	send(w, 200, map[string]any{
 		"schema":              "sigmark-rom-artifacts/1",
 		"field":               romArtifactFieldKey,
@@ -325,11 +333,49 @@ func (s server) romArtifacts(w http.ResponseWriter, r *http.Request) {
 		"reportsWithout":      len(unbound),
 		"artifacts":           len(groups),
 		"conflicts":           conflicts,
+		"originSplit":         originSplit,
 		"items":               groups,
 		"note": "romArtifactSha256 是声明值，不是 App 读到的。" +
 			"它能绑住「结论属于哪份产物」，也能抓「同一份产物报出不同 buildId」这种自相矛盾，" +
-			"但它证明不了采集者真的用了那份产物。",
+			"但它证明不了采集者真的用了那份产物。" +
+			"originSplit 按报告簇来源分显声明数（一份报告簇跨来源时两边都计）：" +
+			"real 进上面的计数与 verdict，其余在闸门外。",
 	})
+}
+
+// romArtifactOriginSplit 数「声明过产物哈希」的报告按簇来源的分布。
+// 与主查询同一口径（未删除、AVAILABLE、值非空），只是不挂 origin='real' 闸。
+func (s server) romArtifactOriginSplit(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.Query(ctx, `
+		WITH src AS MATERIALIZED (
+			SELECT r.id AS rid,
+			       coalesce(r.body->'parameters','[]'::jsonb) AS docs
+			  FROM reports r
+			 WHERE r.trashed_at IS NULL
+		)
+		SELECT coalesce(nullif(dcr.origin,''),'unknown') AS origin, count(DISTINCT src.rid)
+		  FROM src
+		 CROSS JOIN LATERAL jsonb_array_elements(src.docs) p
+		 LEFT JOIN device_cluster_reports dcr ON dcr.report_id = src.rid
+		 WHERE jsonb_typeof(p) = 'object'
+		   AND p->>'group' = 'system' AND p->>'key' = $1
+		   AND coalesce(p->>'status','') = 'AVAILABLE'
+		   AND coalesce(p->>'value','') <> ''
+		 GROUP BY 1`, strings.TrimPrefix(romArtifactFieldKey, "system."))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var origin string
+		var count int
+		if err := rows.Scan(&origin, &count); err != nil {
+			return nil, err
+		}
+		out[origin] = count
+	}
+	return out, rows.Err()
 }
 
 func (s server) mountRomArtifactRoutes(r chi.Router) {

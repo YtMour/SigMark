@@ -18,7 +18,7 @@ import {
   trendUnknownText,
 } from './unknown-states.mjs';
 // G10 同资产身份分裂告警：判词只有一份，表、一页纸、markdown 导出共用。
-import {multiIdentityAlert} from './multi-identity-alert.mjs';
+import {multiIdentityAlert,noCoreEvidenceNote} from './multi-identity-alert.mjs';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -100,9 +100,16 @@ function assetOnePager(asset: Asset): string {
   lines.push('- 声明身份：**' + asset.identities.length + '** 个；实测核集：**' + asset.coreSets.length + '** 套');
   const identityAlert = multiIdentityAlert(asset);
   if (identityAlert) lines.push('- ⚠ **' + identityAlert + '**');
+  const noCore = noCoreEvidenceNote(asset);
+  if (noCore) lines.push('- ⚠ **' + noCore + '**');
   lines.push('- 身份存活率 S：最近 ' + percent(latest.survivability)
     + '，最差 ' + percent(asset.worstSurvivability) + '，均值 ' + percent(asset.meanSurvivability));
   lines.push('- 判定：' + asset.verdictText);
+  const pending = latest.channels.filter(channel => channel.state === 'pending-retest');
+  if (pending.length) {
+    lines.push('- ⏳ **待复测**：' + pending.map(channel => channel.label).join('、')
+      + ' —— 单样本不出结论，样本数写在通道明细里；这一行不背结论。');
+  }
   lines.push('');
   lines.push('## 它演过哪些身份');
   lines.push('');

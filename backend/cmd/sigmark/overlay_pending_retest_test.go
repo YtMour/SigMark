@@ -112,6 +112,52 @@ func TestOverlayTwoSamplesKeepVerdict(t *testing.T) {
 	}
 }
 
+// 双口径钉桩（波0 ②）：latest 的 S 是改写后口径，worst/mean 吃采集时刻的 values——
+// 同一行两个口径并排挂着，这是有意的：新规则不追溯改写历史。
+// 没有这枚测试，下一个人读到 0.667 与 0.5 同框会当 bug 修。
+func TestOverlayDualCaliberDivergenceIsPinned(t *testing.T) {
+	base := time.Unix(1796200012, 0)
+	row := rowOfCapture(t, overlayCapture("asset-1", base, surviveConflict, 1))
+	if row.Latest.Survivability == nil || *row.Latest.Survivability != 1 {
+		t.Fatalf("latest S（改写后口径）: %v want 1", row.Latest.Survivability)
+	}
+	if row.Worst == nil || *row.Worst != 0.5 {
+		t.Fatalf("worst（采集时刻口径）: %v want 0.5", row.Worst)
+	}
+	if row.Mean == nil || *row.Mean != 0.5 {
+		t.Fatalf("mean（采集时刻口径）: %v want 0.5", row.Mean)
+	}
+}
+
+// 最弱通道看的是改写后的状态（波0 ③）：pending 不再计 conflict，
+// 规则日之后最弱通道清单会自己变一格——口径，不是 bug，钉住它。
+func TestWeakestChannelSeesRewrittenState(t *testing.T) {
+	base := time.Unix(1796200012, 0)
+	row := rowOfCapture(t, overlayCapture("asset-1", base, surviveConflict, 0))
+	if got := weakestChannelOf([]surviveAsset{row}); got != "" {
+		t.Fatalf("weakest: got %q want \"\"（pending 退出最弱通道计数）", got)
+	}
+}
+
+// 波3 红队边界的软件侧：双样本满足后两份样本各读到一个不同代号 → 行层注记分歧。
+func TestOverlayTokenSpreadNotesTwoSamples(t *testing.T) {
+	base := time.Unix(1796200012, 0)
+	first := overlayCapture("asset-1", base, surviveConflict, 0)
+	first.Report.Channels[0].Detail = "overlay 说 gs101，声明说 sm8450"
+	second := overlayCapture("asset-1", base.Add(time.Hour), surviveConflict, 0)
+	second.Report.Channels[0].Detail = "overlay 说 corot，声明说 sm8450"
+	row := rowOfCapture(t, first, second)
+	channel := channelState(t, row, overlaySocChannelKey)
+	if channel.State != surviveConflict {
+		t.Fatalf("state: got %q want conflict（双样本满足不降档）", channel.State)
+	}
+	for _, needle := range []string{"gs101", "corot", "代号不一致"} {
+		if !strings.Contains(channel.Detail, needle) {
+			t.Fatalf("detail missing %q: %q", needle, channel.Detail)
+		}
+	}
+}
+
 func TestOverlayUnreadSampleDoesNotRaiseThreshold(t *testing.T) {
 	base := time.Unix(1796200012, 0)
 	unread := overlayCapture("asset-1", base, surviveUnread, 0)

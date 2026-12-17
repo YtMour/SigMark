@@ -3812,3 +3812,34 @@ tsc --noEmit 干净。
   2×2、资产卡竖排、按钮全宽——无溢出。
 - **顺手发现**：资产管理窄屏页里 MI 8 资产的机型显示「MI 8 ??????」
   ——CJK 乱码（早期 ingest 的模型名带问号占位）。记名：R3 别名卫生素材。
+
+## 2026-12-17 R3 运维自动化轮
+
+**① 版本漂移审计脚本** `backend/scripts/qa_version_drift.py`：
+
+- 24 个 App 版本共存（1.21.2→1.43.11）。旧版 = 旧字段集 = 新通道成片
+  missing/unread，看板把「App 旧」读成「机器可疑」——dm1q 现场是教材
+  （fs25 报告当 latest，provenance/selinux/attestation 全 missing）。
+- 口径：活报告 + 绑资产；每资产最新一份的 app.version；漂移 =
+  versionCode < 舰队最大；未绑资产单独普查。
+- 活体：5 个资产行 3 个漂移（8f2ff9ec 1.27.1 / 00e18d1c 1.27.5 /
+  9ce43551 1.28.2，舰队最大 1.43.11）。
+
+**② 趋势时代边界注记**（trendEraNotes）：
+
+- 相邻两天报告数掉一半以上 = 语料裁过一次（12-08 的 65→4 是现场）。
+  裁剪前后分母不是一个量级，趋势条会被读成「S 掉到 40%，机器变差了」。
+- 纯函数 + TrendPanel 渲染 + 测试（adversary-trend.test.mjs 加一条）。
+  方向列已按 ruleVersion 抑制规则换版（§1738），时代边界是同一族纪律的
+  语料版：数字变了，先问分母变没变。
+
+**③ RUNBOOKS 三节**：
+
+- §3 追加「adb 驱动：Compose 对话框要 motionevent」——`input tap` 打不中
+  Compose 对话框按钮，`motionevent DOWN`+`UP` 分开打就中；run-as 拉库在
+  Android 14 死了（能 ls 不能 open）；adb backup 撞 allowBackup=false；
+  pwsh `>` 重定向写 UTF-16 的坑。
+- §3 oriole digest 轴节更新：digest 已填（f650cd7f 搬回），守卫改钉
+  lemonadep 空轴；残余 = oriole 诚实 fs35 报告（解除伪装后再采）。
+- §4 版本漂移审计 + §5 git push noreply 署名（repo-local config、
+  NativeCommandError 红字不等于失败、443 抖动重推）。

@@ -226,6 +226,25 @@ export function trendSentence(points:TrendPoint[]){
   return '这一轮（'+latest.day+'）和上一轮（'+previous.day+'）打平：平均 S 都是 '+to+'，红蓝两边这一轮谁也没推进一步。';
 }
 
+// 时代边界：相邻两天的报告数掉一半以上 = 语料被裁过一次（12-08 的 65→4 就是现场）。
+//
+// 为什么要有这一块：裁剪前后「报告数」与「平均 S」的分母不是一个量级——裁剪前
+// 51 份报告里大半是旧红队语料，裁剪后只剩活体。没有这句注记，趋势会被读成
+// 「S 从 88% 掉到 40%，机器变差了」，而实际发生的是语料换了一个时代。
+// 方向列已经按 ruleVersion 抑制了规则换版（§1738），时代边界是同一族纪律的
+// 语料版：数字变了，先问分母变没变。
+export function trendEraNotes(points:TrendPoint[]):string[]{
+  const notes:string[]=[];
+  for(let index=1;index<points.length;index++){
+    const previous=points[index-1].reports;
+    const current=points[index].reports;
+    if(previous>0&&current>0&&current<previous/2){
+      notes.push(points[index].day+'：报告数 '+previous+'→'+current+'（裁掉一半以上）——语料换了一个时代，边界两侧的趋势条不可直接比。');
+    }
+  }
+  return notes;
+}
+
 const LEDGER='/api/admin/adversary';
 
 // 文件名与文件内日期都用本地时区：晚上八点以后 toISOString 已经是 UTC 的第二天，
@@ -469,6 +488,7 @@ export function TrendPanel({points,loading}:{points:TrendPoint[];loading:boolean
     <div className="pane-title"><h2 id="survive-trend">趋势</h2>
       <p className="muted">一天一行：同一天谁来刷几次看板都只留一行——采样频率该由人定，不该由按 F5 的次数决定。</p></div>
     {summary&&<p className="muted">{summary}</p>}
+    {trendEraNotes(points).map(note=><p key={note} className="muted">时代边界：{note}</p>)}
     {points.length?<div className="table-wrap"><table>
       <thead><tr><th>日期</th><th>平均 S</th><th>比上一轮</th><th>报告</th><th>最弱通道</th></tr></thead>
       <tbody>{points.map((point,index)=><tr key={point.day}>

@@ -126,3 +126,56 @@ Pixel 6 台采一份 fs35 报告 → `sensors.fingerprint` 进库 →
 `sha256(整串)` 填进 `sensor_fingerprint.go` 的 oriole 行 digest，
 **同一提交**：删 `sensor_registry_axis_test.go` 的空串钉、注释写源报告 id。
 三步缺一步，钉桩测试会红。
+
+**2026-12-17 更新**：oriole 的 digest 轴**已经填了**——报告 f650cd7f 的串
+（sha256 `17cdde33…`）当年按声明层记成了 lemonadep 家族，5aaaa50e 拆穿后
+搬回 oriole 名下；守卫改钉 `TestLemonadepDigestAxis…`（lemonadep 的空轴
+成为新的命名沉默：谁先填 lemonadep 的 digest，谁给出第一份真 NE2213 的
+fs35 报告 id）。**残余**：oriole 诚实资产的 fs35 报告还是没有——Pixel 6
+现在披着 NE2213 壳，解除伪装后再采一份，让 9ce43551 那条行的
+sensor.fingerprint 从 unread 变成可判定。
+
+### adb 驱动：Compose 对话框要 motionevent（2026-12-17 Pixel 6 轮）
+
+`input tap x y`（瞬时 down+up）**打不中 Compose 对话框里的按钮**——主窗口
+按钮（整体获取/上传报告）能中，对话框里的（选择这份报告/全部上传/关闭）
+全灭，无 logcat、无服务端报告。**`input motionevent DOWN x y` +
+`input motionevent UP x y` 分开打就中**。坐标用 display space（Pixel 6
+1:1，touch range 0..1079×0..2399 = viewport 逻辑=物理 1080×2400）。
+`mOverrideDisplayInfo` 的「app 1080x2146」是红鲱鱼。附带两条：
+
+- **run-as 拉库在 Android 14 死了**：shell uid 能 `ls` 不能 open
+  （app_data_file SELinux 域收紧），cat/cp/base64 全 0 字节；
+  `adb backup` 撞 `allowBackup="false"` 也是 0 字节。要库就走 SAF 导出
+  或上传接口，别在 run-as 上耗。
+- **pwsh 重定向写 UTF-16**：`psql -t -A -c … > file` 落盘带 0xff BOM，
+  python utf-8 解码炸。用 `Set-Content -Encoding utf8` 或 python
+  `encoding='utf-16'` 读。
+
+## 4. 版本漂移审计
+
+哪些机器还在跑旧版 App：旧版 = 旧字段集 = 新通道成片 missing/unread，
+看板把「App 旧」读成「机器可疑」（dm1q 现场：fs25 的报告当 latest，
+provenance/selinux/attestation 全 missing——不是设备没回答，是 App 没问）。
+
+```
+python -B backend/scripts/qa_version_drift.py
+```
+
+口径：只数活报告且绑了资产的；每资产取最新一份活报告的 app.version；
+漂移 = versionCode < 舰队最大。未绑资产的报告单独普查（不判漂移但抬分母）。
+在服务器宿主上跑（docker exec 进 psql）；`SIGMARK_PSQL` 换前缀。
+2026-12-17 活体：24 个版本共存，5 个资产行里 3 个漂移
+（8f2ff9ec 1.27.1 / 00e18d1c 1.27.5 / 9ce43551 1.28.2，舰队最大 1.43.11）。
+
+## 5. git push 的 noreply 署名
+
+仓库本地的 `user.email` 是 GitHub noreply（`<id>+<user>@users.noreply.github.com`），
+只进 `.git/config`（repo-local），不进版本库——**泄漏纪律的署名面**：
+真邮箱进提交消息的 author/committer 就是个人邮箱进公共历史。两条注意：
+
+- **新克隆/新 worktree 不带 repo-local config**：push 前 `git config user.email`
+  核一眼是 noreply；`git log --format='%ae %ce' -5` 核最近五份的两侧署名。
+- **push 报 `NativeCommandError` / stderr 红字不一定是失败**：pwsh 把 git 的
+  stderr 进度当错误流；看最后一行 `old..new main -> main` 才算数，
+  `git log origin/main -1` 复核。443 连不上是网络抖动，重推即可。

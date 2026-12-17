@@ -537,3 +537,11 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - **顺手发现**：MI 8 资产机型「MI 8 ??????」CJK 乱码——R3 别名卫生素材。
 - 下一手：R3 运维自动化（版本漂移审计脚本 + RUNBOOKS noreply + trend
   era note + motionevent 注记）。
+
+## R3 运维自动化轮（2026-12-17 第十场）
+
+- `qa_version_drift.py`：24 版本共存，3/5 资产漂移（8f2ff9ec 1.27.1 /
+  00e18d1c 1.27.5 / 9ce43551 1.28.2）。
+- `trendEraNotes`：报告数裁半 = 时代边界，趋势条加「不可直接比」注记。
+- RUNBOOKS §3 motionevent + §4 版本漂移 + §5 noreply 署名。
+- 下一手：R4 ROADMAP-V4 草稿。

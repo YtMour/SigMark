@@ -3,6 +3,7 @@ import {invalidateApi,useApi} from './api-cache';
 import {errorMessage,request,RequestError} from './console-api';
 import {EmptyState,MetricCards,PageHead} from './workspace-ui';
 import {AccuracyPanel,HonestBaselinePanel} from './honest-baseline';
+import {RomArtifactPanel} from './rom-artifact-panel';
 // 盲测集口径的三句话全部来自后端的状态字段，不在这里硬编码：
 // 后端读不到清单时会把保留样本算进平均 S 并改口，前端若还印着「已剔除」，
 // 那就是一句在有错的那一版里已经为假的话（缺陷总账「路二」）。
@@ -411,6 +412,11 @@ export function AdversaryPage(){
 
     {/* 判准程度：伪装有没有抓到、诚实有没有放过。两块合起来才是准确率的样子。 */}
     <AccuracyPanel/>
+
+    {/* G6 边界：产物声明是分显的（real 进计数，forge 在闸门外排队）。
+        没有这一块时 withArtifact=0 读起来像没人用过这条通道，
+        实际可能是一堆 forge 声明在排队——残余自己说话。 */}
+    <RomArtifactPanel/>
 
     <section className="panel" aria-labelledby="survive-table">
       <div className="pane-title"><h2 id="survive-table">按机器看存活率</h2>

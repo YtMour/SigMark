@@ -62,6 +62,10 @@ type adversarySnapshot struct {
 	// unavailable=清单没读到、平均 S 把保留样本也算了进去，空串=这一列存在之前的行。
 	// 它不进分母也不进 S，只回答一件事：**这一行的数字和邻居比，还是同一个总体吗**。
 	BlindSetStatus string
+	// RuleVersion 是这一行的 S 出自哪一版汇总规则（波0 口径补丁）：
+	// 规则换版那天同一台资产的 S 会跳一格，趋势列照比就会把规则的功劳记到机器头上。
+	// 与 BlindSetStatus 同族，只是换的总体是「规则」而不是「样本」。
+	RuleVersion string
 }
 
 // adversaryTrendPoint 是趋势块的每一行，也是 /history 的 item。
@@ -80,6 +84,9 @@ type adversaryTrendPoint struct {
 	// BlindSetStatus 随行走（omitempty：excluded 之前的行不印）：趋势图上一天
 	// 「清单没读到」的行，平均 S 换一个总体，没有这个字段读者无从分辨。
 	BlindSetStatus string `json:"blindSetStatus,omitempty"`
+	// RuleVersion 同理（波0）：规则换版前后的两行不互比，读者要能分辨
+	// 「没有上一轮」「总体换了」「规则换了」这三种空方向。
+	RuleVersion string `json:"ruleVersion,omitempty"`
 }
 
 // roundS 把 S 归一到 3 位小数。
@@ -111,6 +118,7 @@ func adversaryTrendSummary(rows []adversarySnapshot) []adversaryTrendPoint {
 			Disguised:      row.Disguised,
 			WeakestChannel: strings.TrimSpace(row.WeakestChannel),
 			BlindSetStatus: blindSetStatusNorm(row.BlindSetStatus),
+			RuleVersion:    strings.TrimSpace(row.RuleVersion),
 		}
 		if row.AverageS != nil {
 			value := roundS(*row.AverageS)
@@ -137,6 +145,11 @@ func adversaryTrendSummary(rows []adversarySnapshot) []adversaryTrendPoint {
 		// 和邻居比 delta 等于把总体的变化读成红蓝的推进。空串归一成 excluded
 		// （这一列存在之前的行走的就是正常路径），所以 legacy→excluded 不算换总体。
 		if points[i-1].BlindSetStatus != points[i].BlindSetStatus {
+			continue
+		}
+		// 波0：规则换版的那道缝不互比。空串自成一版——legacy 行与 legacy 行照比，
+		// legacy 与盖章行不互比，盖章行与盖章行照比。
+		if points[i-1].RuleVersion != points[i].RuleVersion {
 			continue
 		}
 		delta := roundS(*current - *previous)
@@ -193,8 +206,10 @@ func (s server) recordAdversarySnapshot(ctx context.Context, fleet surviveFleet)
 	// 日期在 SQL 里算：应用进程的本地时区各不相同，两个实例会把同一天写成两天。
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO adversary_snapshots (day, reports, assets, disguised, consistent,
-		                                 insufficient, average_s, weakest_channel, blindset_status, captured_at)
-		VALUES ((now() AT TIME ZONE 'utc')::date, $1,$2,$3,$4,$5,$6,nullif($7,''), nullif($8,''), now())
+		                                 insufficient, average_s, weakest_channel, blindset_status,
+		                                 rule_version, captured_at)
+		VALUES ((now() AT TIME ZONE 'utc')::date, $1,$2,$3,$4,$5,$6,nullif($7,''), nullif($8,''),
+		        coalesce(nullif($9,''),''), now())
 		ON CONFLICT (day) DO UPDATE SET
 			reports         = excluded.reports,
 			assets          = excluded.assets,
@@ -204,9 +219,10 @@ func (s server) recordAdversarySnapshot(ctx context.Context, fleet surviveFleet)
 			average_s       = excluded.average_s,
 			weakest_channel = excluded.weakest_channel,
 			blindset_status = excluded.blindset_status,
+			rule_version    = excluded.rule_version,
 			captured_at     = excluded.captured_at`,
 		fleet.Reports, fleet.Assets, fleet.Disguised, fleet.Consistent,
-		fleet.Insufficient, average, fleet.WeakestChannel, fleet.BlindSetStatus)
+		fleet.Insufficient, average, fleet.WeakestChannel, fleet.BlindSetStatus, fleet.RuleVersion)
 	if err != nil {
 		log.Printf("adversary snapshot upsert failed: %v", err)
 	}
@@ -221,7 +237,8 @@ func (s server) loadAdversarySnapshots(ctx context.Context, days int) ([]adversa
 	// 换一次 pgx 就悄悄改掉回读语义的话，症状会是「趋势某天开始天天变」，没人查得到类型上。
 	rows, err := s.db.Query(ctx, `
 		SELECT day, reports, assets, disguised, consistent, insufficient,
-		       average_s::float8, coalesce(weakest_channel,''), coalesce(blindset_status,'')
+		       average_s::float8, coalesce(weakest_channel,''), coalesce(blindset_status,''),
+		       coalesce(rule_version,'')
 		  FROM adversary_snapshots
 		 WHERE day > (now() AT TIME ZONE 'utc')::date - ($1::int)
 		 ORDER BY day`, days)
@@ -234,7 +251,7 @@ func (s server) loadAdversarySnapshots(ctx context.Context, days int) ([]adversa
 		var item adversarySnapshot
 		if err := rows.Scan(&item.Day, &item.Reports, &item.Assets, &item.Disguised,
 			&item.Consistent, &item.Insufficient, &item.AverageS, &item.WeakestChannel,
-			&item.BlindSetStatus); err != nil {
+			&item.BlindSetStatus, &item.RuleVersion); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

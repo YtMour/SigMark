@@ -86,6 +86,13 @@ const (
 	surviveVerdictInsufficient = "insufficient"
 )
 
+// survivabilityRuleVersion 是汇总层规则版本戳（波0 口径补丁，2026-12-17）。
+// 汇总层每次改判定口径就 bump 一次（G7 双样本是第一次）：趋势历史按它比相邻两天，
+// 换版那天两侧不互比——否则趋势列会把规则的功劳记到机器的功绩上。
+// 它进快照行、进 /history 的点、也进 /survivability 的 payload：
+// 看板自己也要能说「这行数字是哪一版规则算的」。
+const survivabilityRuleVersion = "g7-20261217"
+
 type surviveChannel struct {
 	Key    string `json:"key"`
 	Label  string `json:"label"`
@@ -162,6 +169,7 @@ func (b surviveBlindSet) excludes(assetID string) bool {
 // surviveFleet 是看板顶部的总数。平均 S 剔除盲测集——这是纪律的执行点，不是注释。
 type surviveFleet struct {
 	Version              string   `json:"version"`
+	RuleVersion          string   `json:"ruleVersion,omitempty"`
 	Reports              int      `json:"reports"`
 	Assets               int      `json:"assets"`
 	Disguised            int      `json:"disguised"`

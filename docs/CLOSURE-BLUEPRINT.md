@@ -378,3 +378,56 @@ P1 剩下的三条一次清完，全是服务端，零字段集抬升、零 App 
   `sensors.fingerprint` 计数 0。`sensor_registry_axis_test.go` 钉空串：
   谁先填 digest 谁必须同时给源报告 id 与改钉测试，三步同一提交。
 - **MI 8 盲测登记**：表行在、样本无（同上）；登记状态进路线残余表，不再只说「已登记」。
+
+## 8. 波0/2/3 闭合记录（2026-12-17，自审轮）
+
+自审七条发现后的三波：波0 口径补丁、波2 运维产品、波3 红队边界轮。
+决议出处：爸爸定「0、2 随意推进；1 完善后跑 MI 8 回归；3 做好文档，
+软件能推的推，要系统建设的做建设」。
+
+### 波0：口径补丁（七条发现逐条结）
+
+- **① 趋势列替规则撒谎**：`adversary_snapshots` 加 `rule_version` 列（与 blindset_status
+  同族的 ALTER 进 schema.sql）；`survivabilityRuleVersion = "g7-20261217"` 进
+  surviveFleet（`ruleVersion` json）→ 快照行 → `/history` 点；相邻两天规则版本不同
+  不互比（空串自成一版）。前端 trendComparison 第三种「不可比」：
+  「判定规则换版（旧版 → g7-20261217），不可比」。活体：12-17 行 rv=g7-20261217、
+  direction 空串，12-15/16 legacy 行照比 up。
+- **② 双口径（latest 改写后 / values 采集时刻）**：定案**保留双口径**——历史不追溯改写，
+  新规则不替旧样本说话。`TestOverlayDualCaliberDivergenceIsPinned` 钉住：
+  latest.S=1（改写后）与 worst/mean=0.5（采集时刻）同行并排是形状不是 bug。
+- **③ weakestChannelOf 读改写后状态**：pending 退出最弱通道计数。
+  `TestWeakestChannelSeesRewrittenState` 钉住。
+- **④ overlaySocChannelKey 常量 0/5 引用**：channels 文件五处字面量换常量。
+- **⑤ Channels/Gaps 切片别名**：overlayPendingRetest 先拷切片再写——
+  今天一个桶只出一行碰巧无害，「碰巧」不是结构。
+- **⑥ sensor pin 只钉「改测试」**：接受为纪律（RUNBOOKS §3 写明三步：digest、源报告 id、
+  改钉，同一提交）。
+- **⑦ G8 门只有活体一半**：补聚合黄金 `survive_golden_test.go`——固定 captures 喂
+  surviveAggregate，逐字节比行与舰队；`-update-survive-golden` 重写旗标与 score 黄金同纪律。
+  容器没起来的日子判定层也有门禁。
+
+### 波2：运维产品
+
+- **备份**：`backend/scripts/backup_db.ps1`——容器内 pg_dump -Fc → pg_restore -l 验目录
+  （空 dump 与活 dump 在 cp 之后长得一样）→ docker cp → 保留窗口 14。
+  活证：2.1 MB / 110 entries。AGENTS 9「JSON 下载 ≠ 备份」落到脚本。
+- **MI 8 回归 kit**：`backend/scripts/qa_mi8_regression.py`（四件事：盲测行在且
+  blindSet=true / 行不进舰队计数 / overlay 通道形状可读 / S 在界内）+
+  `docs/RUNBOOKS.md` 三节（备份恢复 / 令牌轮换 / MI 8 kit）。
+  基线：行不存在时 FAIL「资产行里没有 MI 8」——那是基线不是 bug。
+- **rom-artifacts real/forge 分显**：`originSplit` 按簇来源数声明数（一份报告簇跨来源
+  两边都计）。活体：forge=1（实验台注入构建）——闸门外排队的声明自己说话。
+  记名：端点仍无 web 消费者，分显给管理员与 QA 脚本读。
+
+### 波3：红队边界轮（ADVERSARY-LOOP §八）
+
+- **G10 盲区**：`noCoreEvidenceNote`——身份>1 且核集===0 时一页纸出「无核集证据」：
+  沉默不等于没嫌疑，等于没有证据。挡不住核集轴全瞎（要等核集通道变硬）。
+- **G7 双样本洗白**：桶存代号集合（代号搭在判词里，`overlayTokenFromVerdictChannel`），
+  双样本满足后集合>1 行层注记分歧（`overlayTokenSpreadNote`）；聚合黄金 golden-spread
+  资产钉住形状。挡不住同代号地翻（要物理分区哈希）。
+- **G6 真哈希伪声明**：软件侧 originSplit 分显（上）；真挡 = 服务端产物登记处
+  （真哈希白名单）——白名单维护成本大于攻击面，**记成边界**进残余表，等攻击面真实出现再建。
+- 共同教训：三手全是「阈值/轴/闸」形状——闭合一条轴，顺手问「这条轴瞎的时候看板长什么样」，
+  三个答案都是让盲区自己说话，不是替盲区下结论。

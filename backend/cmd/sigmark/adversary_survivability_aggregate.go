@@ -46,6 +46,10 @@ type surviveBucket struct {
 	// overlaySamples 是这份资产里 build.overlaySoc 出过结论（agree/conflict）的样本数。
 	// G7 的双样本阈值拿它比：不足两份，overlay 的结论在行层降为 pending-retest。
 	overlaySamples int
+	// overlayTokens 是出过结论的样本各自读到的构建产物代号集合。
+	// 双样本阈值只保证「两份样本」，不保证「同一颗芯片」——集合大于一就是
+	// 两份样本各说各的代号，洗白形状（波3 红队边界）在行层注记出来。
+	overlayTokens map[string]bool
 }
 
 // surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
@@ -74,7 +78,8 @@ func surviveBuckets(captures []assetSurviveCapture) (map[string]*surviveBucket, 
 		}
 		item, ok := buckets[capture.AssetID]
 		if !ok {
-			item = &surviveBucket{identities: map[string]bool{}, coreSets: map[string]bool{}}
+			item = &surviveBucket{identities: map[string]bool{}, coreSets: map[string]bool{},
+				overlayTokens: map[string]bool{}}
 			buckets[capture.AssetID] = item
 			order = append(order, capture.AssetID)
 		}
@@ -105,6 +110,9 @@ func surviveFold(item *surviveBucket, capture assetSurviveCapture) {
 		if channel.Key == overlaySocChannelKey &&
 			(channel.State == surviveAgree || channel.State == surviveConflict) {
 			item.overlaySamples++
+			if token := overlayTokenFromVerdictChannel(channel); token != "" {
+				item.overlayTokens[token] = true
+			}
 			break
 		}
 	}
@@ -131,6 +139,7 @@ func surviveRowOf(assetID string, item *surviveBucket, blind bool) surviveAsset 
 	// 否则行上会出现「pending-retest 的通道却还计在分母里」的自相矛盾行。
 	latest := item.latest
 	overlayPendingRetest(&latest, item)
+	overlayTokenSpreadNote(&latest, item)
 	row := surviveAsset{
 		AssetID:     assetID,
 		Reports:     item.reports,
@@ -164,6 +173,11 @@ func surviveRowOf(assetID string, item *surviveBucket, blind bool) surviveAsset 
 // 没出过结论的样本（unread/no-reference）不算样本：读不到 overlay 的报告
 // 本来就没投过票，不该把阈值垫高。
 func overlayPendingRetest(report *surviveReport, item *surviveBucket) {
+	// 先拷切片再写：report 是桶 latest 的结构体拷贝，Channels 与 Gaps 的后备数组
+	// 仍与 capture 共享——今天一个桶只出一行、一次请求只聚合一遍，写共享数组碰巧
+	// 无害；但「碰巧」不是结构，下一次有人缓存 captures 再聚合就会写穿。
+	report.Channels = append([]surviveChannel(nil), report.Channels...)
+	report.Gaps = append([]string(nil), report.Gaps...)
 	if item.overlaySamples >= 2 {
 		return
 	}
@@ -205,6 +219,32 @@ func overlayPendingRetest(report *surviveReport, item *surviveBucket) {
 		"：待复测（overlay 样本 "+strconv.Itoa(item.overlaySamples)+"/2）")
 }
 
+// overlayTokenSpreadNote 是波3 红队边界的软件侧：双样本阈值满足之后，
+// 两份样本若各读到一个不同的构建产物代号，就把分歧注记写进行层判词。
+//
+// 它防的形状：红方在两次采集之间翻 overlay，让两份样本「都 conflict」——
+// 阈值满足了，结论也成立了，但两份 conflict 说的不是同一颗芯片，
+// 看上去像「机器换了」而不是「ROM 换了」。阈值分不出这两种，Token 集合分得出。
+// 注记不改状态、不进分母：它是给读的人的线索，不是第二种判定。
+func overlayTokenSpreadNote(report *surviveReport, item *surviveBucket) {
+	if item.overlaySamples < 2 || len(item.overlayTokens) < 2 {
+		return
+	}
+	tokens := sortedSet(item.overlayTokens)
+	if len(tokens) < 2 {
+		return
+	}
+	note := "；两份样本的 overlay 代号不一致（" + strings.Join(tokens, " / ") +
+		"）：双样本阈值只保证两份样本，不保证同一颗芯片——看着像机器换了，其实是代号在换"
+	for i, channel := range report.Channels {
+		if channel.Key == overlaySocChannelKey &&
+			(channel.State == surviveAgree || channel.State == surviveConflict) {
+			channel.Detail = channel.Detail + note
+			report.Channels[i] = channel
+		}
+	}
+}
+
 // surviveRange 返回最差与均值。最差的那一份才是这台机器的真实战绩：只报告最新一份，
 // 红方换回「清白身份」就能把看板刷绿，而这恰恰是伪装实验台最常做的事。
 func surviveRange(values []float64) (*float64, *float64) {
@@ -242,6 +282,7 @@ func surviveSortRows(rows []surviveAsset) {
 func surviveFleetOf(rows []surviveAsset, captures []assetSurviveCapture, blind surviveBlindSet) surviveFleet {
 	fleet := surviveFleet{
 		Version:        adversarySurvivabilityVersion,
+		RuleVersion:    survivabilityRuleVersion,
 		Assets:         len(rows),
 		Gaps:           missingChannelGaps(rows),
 		BlindSetStatus: surviveBlindSetExcluded,

@@ -428,3 +428,20 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   跨语言同一条纪律）；改 readdirSync 枚举。
 - **注册**：oriole digest 轴空串钉在 `sensor_registry_axis_test.go`；MI 8 盲测
   「行在、样本无」进路线残余表。
+
+## 波0/2/3 自审轮（2026-12-17）
+
+决议：波0+波2 直接推；波1 备好 kit 等爸爸 MI 8 回归；波3 文档+软件能推的推。
+
+- **波0**：ruleVersion 戳（快照列→fleet→history→前端换版不可比）；双口径定案钉桩；
+  最弱通道口径钉桩；常量 0/5；切片别名拷贝；聚合黄金 `survive_golden_test.go`
+  （`-update-survive-golden` 旗标，testdata/golden_survivability/）。
+- **波2**：`backend/scripts/backup_db.ps1`（活证 2.1 MB/110 条）；
+  `backend/scripts/qa_mi8_regression.py`（基线 FAIL「资产行里没有 MI 8」已录）；
+  `docs/RUNBOOKS.md` 三节；rom-artifacts `originSplit`（活体 forge=1）。
+- **波3**：ADVERSARY-LOOP §八 三手（G10 盲区注记 / G7 代号分歧注记 / G6 真哈希边界）；
+  `noCoreEvidenceNote` 进一页纸；`overlayTokenSpreadNote` 进汇总层。
+- **验证**：go 全量绿（~13.4s）；web 293/293；tsc 0；活体三查
+  （fleet.ruleVersion=g7-20261217、history 12-17 行 direction 空串、originSplit forge=1）。
+- **残余**：MI 8 回归（kit 就绪）、oriole digest 轴、rom-artifacts web 消费者、
+  产物登记处（边界记名）。

@@ -1,0 +1,128 @@
+{
+  "fleet": {
+    "version": "sigmark-survivability/1",
+    "ruleVersion": "g7-20261217",
+    "reports": 5,
+    "assets": 3,
+    "disguised": 5,
+    "consistent": 0,
+    "insufficient": 0,
+    "blindSetAssets": 0,
+    "blindSetStatus": "excluded",
+    "averageSurvivability": 0.1,
+    "weakestChannel": "build.overlaySoc",
+    "gaps": [
+      "build.overlaySoc：待复测（overlay 样本 1/2）"
+    ],
+    "unreadableReports": 0,
+    "note": "S = 一致通道 / (一致 + 冲突)。未读与无参照的通道不进分母，单列为缺口。盲测集照常显示成资产行，但不进报告计数、也不计入平均——那是用来打分的，不是用来调规则的。"
+  },
+  "rows": [
+    {
+      "assetId": "golden-two",
+      "reports": 2,
+      "identities": [
+        "Pixel 6|oriole"
+      ],
+      "coreSets": [],
+      "lastCapturedAt": "2026-12-02T09:26:52Z",
+      "latest": {
+        "status": "disguised",
+        "model": "Pixel 6",
+        "device": "oriole",
+        "channels": [
+          {
+            "key": "build.overlaySoc",
+            "label": "overlay 构建产物代号",
+            "layer": "build-artifact",
+            "state": "conflict",
+            "detail": "overlay 说 gs101，声明说 sm8450"
+          }
+        ],
+        "survivability": 0,
+        "evaluated": 1,
+        "agree": 0,
+        "conflicts": 1
+      },
+      "blindSet": false,
+      "worstSurvivability": 0,
+      "meanSurvivability": 0,
+      "disguisedReports": 2,
+      "verdictText": "伪装没守住：1 条独立通道与声明冲突（声明 1 个身份，实测 0 套核集）"
+    },
+    {
+      "assetId": "golden-spread",
+      "reports": 2,
+      "identities": [
+        "Pixel 6|oriole"
+      ],
+      "coreSets": [],
+      "lastCapturedAt": "2026-12-02T09:26:52Z",
+      "latest": {
+        "status": "disguised",
+        "model": "Pixel 6",
+        "device": "oriole",
+        "channels": [
+          {
+            "key": "build.overlaySoc",
+            "label": "overlay 构建产物代号",
+            "layer": "build-artifact",
+            "state": "conflict",
+            "detail": "overlay 说 corot，声明说 sm8450；两份样本的 overlay 代号不一致（corot / gs101）：双样本阈值只保证两份样本，不保证同一颗芯片——看着像机器换了，其实是代号在换"
+          }
+        ],
+        "survivability": 0,
+        "evaluated": 1,
+        "agree": 0,
+        "conflicts": 1
+      },
+      "blindSet": false,
+      "worstSurvivability": 0,
+      "meanSurvivability": 0,
+      "disguisedReports": 2,
+      "verdictText": "伪装没守住：1 条独立通道与声明冲突（声明 1 个身份，实测 0 套核集）"
+    },
+    {
+      "assetId": "golden-single",
+      "reports": 1,
+      "identities": [
+        "Pixel 6|oriole"
+      ],
+      "coreSets": [],
+      "lastCapturedAt": "2026-12-02T08:26:52Z",
+      "latest": {
+        "status": "disguised",
+        "model": "Pixel 6",
+        "device": "oriole",
+        "channels": [
+          {
+            "key": "build.overlaySoc",
+            "label": "overlay 构建产物代号",
+            "layer": "build-artifact",
+            "state": "pending-retest",
+            "detail": "overlay 说 gs101，声明说 sm8450；同资产 overlay 样本 1/2：rro 判定在部分 ROM 上不稳定，单样本不出结论，记待复测（不进分母）"
+          },
+          {
+            "key": "kernel.trust",
+            "label": "内核伪文件身份",
+            "layer": "kernel",
+            "state": "agree",
+            "detail": "ok"
+          }
+        ],
+        "survivability": 1,
+        "evaluated": 1,
+        "agree": 1,
+        "conflicts": 0,
+        "gaps": [
+          "build.overlaySoc：待复测（overlay 样本 1/2）"
+        ]
+      },
+      "blindSet": false,
+      "worstSurvivability": 0.5,
+      "meanSurvivability": 0.5,
+      "disguisedReports": 1,
+      "verdictText": "伪装没守住：0 条独立通道与声明冲突（声明 1 个身份，实测 0 套核集）"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readdirSync, readFileSync} from 'node:fs';
-import {multiIdentityAlert} from '../src/multi-identity-alert.mjs';
+import {multiIdentityAlert,noCoreEvidenceNote} from '../src/multi-identity-alert.mjs';
 
 // G10 · 同资产身份分裂告警：判据两条轴（身份数 > 1 且核集数 === 1），
 // 判词一份，表 / 一页纸 / markdown 导出三处共用。
@@ -49,4 +49,13 @@ test('the render layer asks the same predicate in all three places',()=>{
   // import 1 + 一页纸 1 + markdown 表 1 + 屏幕表 2（徽章与 title）= 5 处引用。
   assert.ok(uses>=5,`adversary.tsx 引用 multiIdentityAlert 应至少 5 处，实际 ${uses}`);
   assert.ok(src.includes('multi-identity-alert.mjs'),'引用走模块而不是抄判词');
+});
+// 波3：G10 的告警盲区——多身份但核集全空。主告警沉默不等于没嫌疑。
+test('no core evidence is named instead of silently passing',()=>{
+  const blind={identities:['a','b'],coreSets:[]};
+  assert.match(noCoreEvidenceNote(blind),/无核集证据/);
+  assert.match(noCoreEvidenceNote(blind),/2 个声明身份/);
+  assert.equal(noCoreEvidenceNote({identities:['a'],coreSets:[]}),null);
+  assert.equal(noCoreEvidenceNote({identities:['a','b'],coreSets:['x']}),null);
+  assert.equal(noCoreEvidenceNote(undefined),null);
 });

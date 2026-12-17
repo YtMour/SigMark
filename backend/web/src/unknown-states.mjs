@@ -201,12 +201,19 @@ export function trendComparison(point, previous) {
   const direction = point ? point.direction : undefined;
   const delta = point ? point.delta : undefined;
   if (direction === '') {
-    // 空串的两种成因要分得开：没有可比的上一轮，与「两侧有一侧盲测集清单没读到、
-    // 平均 S 换了总体」（§1738）。后端对后者也不给 delta，但原因不同，读者该知道。
+    // 空串的三种成因要分得开：没有可比的上一轮；「两侧有一侧盲测集清单没读到、
+    // 平均 S 换了总体」（§1738）；以及「判定规则换版」（波0）——规则换版那天同一台
+    // 资产的 S 会跳一格，照比就会把规则的功劳记到机器头上。后端对前两者也不给 delta，
+    // 但原因不同，读者该知道。
     if (point && point.blindSetStatus === 'unavailable')
       return {state: 'none', arrow: '', reason: '', text: '盲测集清单没读到，不可比'};
     if (previous && previous.blindSetStatus === 'unavailable')
       return {state: 'none', arrow: '', reason: '', text: '盲测集清单没读到，不可比'};
+    const rvPoint = point && point.ruleVersion ? point.ruleVersion : '';
+    const rvPrev = previous && previous.ruleVersion ? previous.ruleVersion : '';
+    if (point && previous && rvPoint !== rvPrev)
+      return {state: 'none', arrow: '', reason: '',
+        text: '判定规则换版（' + (rvPrev || '旧版') + ' → ' + (rvPoint || '旧版') + '），不可比'};
     return {state: 'none', arrow: '', reason: '', text: TREND_NO_PREVIOUS};
   }
   if (direction === undefined || direction === null) {

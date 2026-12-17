@@ -3503,3 +3503,31 @@ id + 改钉，三步同一提交）；MI 8 登记状态进路线残余表。
 **⑤ 守卫交叉**：web 测试读死 `adversary.tsx` 撞了 `TestNoTestPinsASingleSourceFile`——
 改 readdirSync 枚举 `adversary*.tsx`。守卫抓的正是「读死单个源文件名」这种写法，
 跨 go/mjs 两语言同一条纪律。
+
+## 2026-12-17 自审轮：波0 口径补丁 + 波2 运维产品 + 波3 红队边界
+
+**① 趋势列替规则撒谎（已修·有守卫）**：G7 改写让 SM-S911B 行 S 0.5→0.667，趋势若照比
+会把规则功劳记到机器头上。`rule_version` 列进快照（schema.sql ALTER 与 blindset_status
+同族），`survivabilityRuleVersion` 进 fleet/history/前端；相邻两天版本不同不互比，
+空串自成一版。钉：`TestTrendSummaryRuleVersionChangeSuppressesDirection` +
+unknown-states.test 换版分支。活体：12-17 行 direction 空串。
+
+**② 双口径（定案·钉桩）**：latest.S 改写后、worst/mean 采集时刻——历史不追溯改写。
+`TestOverlayDualCaliberDivergenceIsPinned` 钉住同行 1.0 与 0.5 并排是形状。
+③ weakestChannelOf 读改写后状态：`TestWeakestChannelSeesRewrittenState` 钉住。
+④ 常量 0/5：五处字面量换 `overlaySocChannelKey`。
+⑤ 切片别名：overlayPendingRetest 先拷 Channels/Gaps 再写。
+⑥ sensor pin：接受为纪律，RUNBOOKS §3 写三步。
+⑦ G8 只有活体一半：`survive_golden_test.go` 聚合黄金 + `-update-survive-golden` 旗标，
+容器没起来的日子判定层也有门禁。
+
+**波2**：`backup_db.ps1`（容器内 dump→pg_restore -l 验目录→cp→保留 14；活证 2.1 MB/110 条）；
+`qa_mi8_regression.py` + `docs/RUNBOOKS.md`（备份/令牌轮换/MI 8 kit 三节）；
+rom-artifacts `originSplit` 分显（活体 forge=1；记名：仍无 web 消费者）。
+
+**波3**（ADVERSARY-LOOP §八，本地簇）：G10 盲区 `noCoreEvidenceNote`；
+G7 洗白 `overlayTokenSpreadNote`（代号集合，黄金 golden-spread 钉形状）；
+G6 真哈希伪声明 = originSplit + 记名边界（登记处建设成本 > 攻击面，等真实出现再建）。
+
+**记名残余**：MI 8 回归等爸爸回场（kit 就绪，基线 FAIL 已录）；oriole digest 轴等
+第一份 fs35 oriole 报告；rom-artifacts 分显无 web 消费者；产物登记处进蓝图残余表。

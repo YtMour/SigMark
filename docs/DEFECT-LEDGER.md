@@ -3480,3 +3480,26 @@ index.html 抓不到——curl 首页 grep 判词会得出「没部署」的假�
 要显式声明，否则 TS7016；容器内 `npm run build` 与本地 `node node_modules/typescript/bin/tsc`
 同口径。实验台 ps1 在 DSH 内层 shell 被执行策略挡，走
 `powershell.exe -ExecutionPolicy Bypass -File`。
+
+## 2026-12-17 G7 双样本 + G8 第一份门禁 diff
+
+**① 双样本改写**：桶里数 `build.overlaySoc` 出过结论的样本数，< 2 时行层把该通道
+降 `pending-retest`：状态降档 + 判词写样本 N/2 + 分母重算 + 缺口单列。
+没出过结论的样本不垫高阈值。改写发生在建行之前——VerdictText 与 S 读改写后的表，
+否则是一行「pending 的通道还计在分母里」的自相矛盾。
+
+**② 活体 diff（G8 第一份门禁）**：before/after 各存一份 survivability JSON，逐行 diff：
+SM-S911B 实验台（1 样本）conflict → pending-retest、S 0.5 → 0.667、eval 4 → 3、
+缺口多一行；Pixel 6 实验台（2 样本）沉默；NE2213（11 样本）沉默；
+1 样本但 overlay unread 的行不动。测试三枚（`overlay_pending_retest_test.go`）。
+
+**③ G8 门进 AGENTS 第 14 条**：判定层变更附 MI 8 + Pixel 6 双机复算 diff，
+before/after 落盘进总账。MI 8 侧：盲测行在（kind=model，2026-12-01）、活跃样本 0
+→ 「行在、样本无」记名残余；score 黄金文件同轮不变（go 全量绿）。
+
+**④ 注册轮**：oriole digest 轴钉空串（`sensor_registry_axis_test.go`：谁先填谁给源报告
+id + 改钉，三步同一提交）；MI 8 登记状态进路线残余表。
+
+**⑤ 守卫交叉**：web 测试读死 `adversary.tsx` 撞了 `TestNoTestPinsASingleSourceFile`——
+改 readdirSync 枚举 `adversary*.tsx`。守卫抓的正是「读死单个源文件名」这种写法，
+跨 go/mjs 两语言同一条纪律。

@@ -414,3 +414,17 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   核 chunk 清单或文件名哈希。容器重建：`docker compose up -d --build api`（web 在镜像里）。
 - **内层 shell 坑**：DSH pwsh 工具里再调 `& script.ps1` 被执行策略挡；
   走 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`。
+
+## G7 双样本 + G8 门禁轮（2026-12-17）
+
+- **闭合**：汇总层双样本改写（`overlayPendingRetest`）+ AGENTS 第 14 条门禁纪律。
+  活体 diff：1 样本资产行降 pending-retest（S 0.5→0.667、eval 4→3、缺口一行）；
+  2 样本与 11 样本行沉默；unread 样本不垫阈值。before/after JSON 在
+  output/g7-before.json / g7-after.json（未跟踪），diff 脚本 output/g7-diff.py。
+- **复算口径**：`/api/admin/adversary/survivability` 整份 ConvertTo-Json 落盘；
+  diff 按资产行比 S / evaluated / 通道状态 / 缺口四样。PowerShell 5 的
+  Set-Content -Encoding UTF8 带 BOM，python 读要 utf-8-sig。
+- **守卫**：web 测试读死源文件名会撞 `TestNoTestPinsASingleSourceFile`（go/mjs
+  跨语言同一条纪律）；改 readdirSync 枚举。
+- **注册**：oriole digest 轴空串钉在 `sensor_registry_axis_test.go`；MI 8 盲测
+  「行在、样本无」进路线残余表。

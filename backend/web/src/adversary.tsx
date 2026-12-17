@@ -77,7 +77,7 @@ type TrendPoint = {
 };
 
 const layerNames:Record<string,string>={declared:'声明层',kernel:'内核层','build-artifact':'构建产物','vendor-blob':'驱动层',tee:'TEE','device-hal':'器件层',time:'时序层',firmware:'固件层'};
-const stateNames:Record<string,string>={agree:'一致',conflict:'冲突',unread:'未读到','no-reference':'无参照',missing:'还没做'};
+const stateNames:Record<string,string>={agree:'一致',conflict:'冲突',unread:'未读到','no-reference':'无参照',missing:'还没做','pending-retest':'待复测'};
 
 /**
  * 一台机器的「一页纸」：把「这台机器一共演过多少个角色」印出来，给不打开控制台的人看。

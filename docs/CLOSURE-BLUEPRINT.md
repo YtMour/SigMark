@@ -350,3 +350,31 @@ P1 剩下的三条一次清完，全是服务端，零字段集抬升、零 App 
   Bundler 解析下要显式声明，否则 TS7016）。
 - **语料注记**：当前四行资产全 id=1——蓝图写「身份 41」的那代语料（Pixel 6 实验台
   41 份伪装报告）已不在活跃资产行里；活证因此走合成对，不指望现成语料。
+
+### G7 rro 判定双样本
+
+- **结掉**：汇总层双样本改写——桶里数 `build.overlaySoc` 出过结论（agree/conflict）
+  的样本数，不足两份时行层把该通道降 `pending-retest`：状态降档 + 判词写「样本 N/2」+
+  分母重算（S / evaluated / agree / conflicts）+ 缺口单列一行。没出过结论的样本
+  （unread / no-reference）不垫高阈值：没投过票的报告不算样本。
+- **活体 diff（也是 G8 的第一份门禁 diff）**：1 样本资产行（SM-S911B 实验台）
+  conflict → pending-retest、S 0.5 → 0.667、eval 4 → 3、缺口多一行；
+  Pixel 6 实验台两样本 → 规则沉默（行不变）；NE2213 十一样本 → 沉默；
+  1 样本但 overlay unread 的行 → 不动。测试三枚钉形状（`overlay_pending_retest_test.go`）。
+- **钉桩**：web stateNames 加「待复测」；tone 走默认中性色（不是 conflict 也不是 agree）。
+
+### G8 真机门禁（W5）
+
+- **结掉**：纪律进 AGENTS 第 14 条——判定层变更附双机复算 diff（MI 8 盲测 + Pixel 6
+  实验台），before/after 落盘逐行 diff 进总账。第一份真实门禁 diff 就是上面 G7 那份。
+- **MI 8 侧**：盲测行在（`adversary_blind_set` kind='model'，2026-12-01 登记），
+  活跃报告 0 份 → 「行在、样本无」记名残余；score 层黄金文件同轮不变（go 全量绿）。
+- **记名残余**：MI 8 复算 diff 要等盲测机回场采一份 fs35 报告才齐左半。
+
+### 注册轮：oriole digest 轴与 MI 8 盲测
+
+- **oriole digest 轴**：vendor 集合与 lemonadep 实测相同（弱证据轴）；digest 轴等
+  第一份真 oriole 的 fs35 报告——语料探针：活跃 Pixel 6 报告全在 fs34，
+  `sensors.fingerprint` 计数 0。`sensor_registry_axis_test.go` 钉空串：
+  谁先填 digest 谁必须同时给源报告 id 与改钉测试，三步同一提交。
+- **MI 8 盲测登记**：表行在、样本无（同上）；登记状态进路线残余表，不再只说「已登记」。

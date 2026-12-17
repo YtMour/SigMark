@@ -70,7 +70,15 @@ const (
 	surviveUnread      = "unread"
 	surviveNoReference = "no-reference"
 	surviveMissing     = "missing"
+	// G7 双样本（2026-12-17）：rro / overlay 的判定在部分 ROM 上不稳定，单样本结论会翻。
+	// 同资产 overlay 样本不足两份时，行层把 build.overlaySoc 的结论改写成这一态：
+	// 不进分母、缺口单列，等第二份样本来定 agree 还是 conflict。
+	survivePendingRetest = "pending-retest"
 )
+
+// overlaySocChannelKey 是通道五的键。写成常量：G7 的双样本改写要按键找通道，
+// 拼错的表现是「改写永远不触发」，而不是报错。
+const overlaySocChannelKey = "build.overlaySoc"
 
 const (
 	surviveVerdictConsistent   = "consistent"

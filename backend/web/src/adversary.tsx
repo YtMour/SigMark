@@ -17,6 +17,8 @@ import {
   trendDeltaText,
   trendUnknownText,
 } from './unknown-states.mjs';
+// G10 同资产身份分裂告警：判词只有一份，表、一页纸、markdown 导出共用。
+import {multiIdentityAlert} from './multi-identity-alert.mjs';
 
 // 对抗攻防页：红蓝双向攻坚共用的一块记分板。
 //
@@ -96,6 +98,8 @@ function assetOnePager(asset: Asset): string {
   lines.push('- 资产：`' + asset.assetId + '`' + (asset.blindSet ? '（盲测集：只打分，不调参）' : ''));
   lines.push('- 报告数：' + asset.reports + '；最近采集：' + (asset.lastCapturedAt || '未知'));
   lines.push('- 声明身份：**' + asset.identities.length + '** 个；实测核集：**' + asset.coreSets.length + '** 套');
+  const identityAlert = multiIdentityAlert(asset);
+  if (identityAlert) lines.push('- ⚠ **' + identityAlert + '**');
   lines.push('- 身份存活率 S：最近 ' + percent(latest.survivability)
     + '，最差 ' + percent(asset.worstSurvivability) + '，均值 ' + percent(asset.meanSurvivability));
   lines.push('- 判定：' + asset.verdictText);
@@ -289,7 +293,7 @@ export function survivabilityMarkdown(fleet:Fleet|null,assets:Asset[]){
     // 缺字段不再印 0：0 是「这台机器一份伪装报告都没有」这个确定结论，
     // 而缺字段只是「这一版没给这个数」。同一行的最差/均值 S 缺字段时已经印「—」。
     disguisedReportsText(asset.disguisedReports),
-    String(asset.identities.length),
+    String(asset.identities.length) + (multiIdentityAlert(asset) ? ' ⚠' : ''),
     String(asset.coreSets.length),
     percent(asset.latest.survivability),
     percent(asset.worstSurvivability),
@@ -415,7 +419,10 @@ export function AdversaryPage(){
               onClick={()=>saveText(assetOnePager(asset),'SigMark-一页纸-'+asset.assetId.slice(0,8)+'-'+dateStamp()+'.md','text/markdown')}>
               一页纸</button></td>
           <td>{asset.reports}</td>
-          <td>{asset.identities.length}</td>
+          <td>{asset.identities.length}
+            {/* G10：身份数 > 1 且核集唯一 = 一块主板在演多个角色；没有这一枚徽章时，
+                「身份 41」只是数字，读表的人得自己把它读成结论。 */}
+            {multiIdentityAlert(asset)&&<span className="tag warn" title={multiIdentityAlert(asset)!}>⚠ 多身份同器件</span>}</td>
           <td>{asset.coreSets.length}</td>
           <td><strong>{percent(asset.latest.survivability)}</strong><small className="muted">（{asset.latest.agree}/{asset.latest.evaluated}）</small></td>
           <td>{asset.verdictText}</td>

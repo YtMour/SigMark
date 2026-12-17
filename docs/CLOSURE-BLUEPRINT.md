@@ -335,3 +335,18 @@ P1 剩下的三条一次清完，全是服务端，零字段集抬升、零 App 
 - **记名残余**：端点 `/api/admin/rom-artifacts` 只聚合 origin='real'，实验台 NX789S 判
   forge → withArtifact 仍 0；下一份 real 源声明上传（NE2213 / Pixel 6 实验台复连）抬升。
 - **G8 门**：本轮动的是采集层与声明通道，不是判定层；G8 双机复算 diff 的第一份留给 G7。
+
+### G10 同资产身份分裂告警
+
+- **结掉**：判词一份 `backend/web/src/multi-identity-alert.mjs`（身份数 > 1 且核集数 === 1），
+  三处共用：屏幕表徽章「⚠ 多身份同器件」、一页纸告警行、markdown 导出表「⚠」后缀。
+  判词是渲染层的事，后端照旧给 identities / coreSets 两个数组。
+- **活证**：合成对（同资产键两份报告、model 不同、cpuParts 相同）打到实验台资产 →
+  端点出 `id=2 / core=1` → 渲染层踩中；部署核对走 chunk 字符串（adversary-*.js 含判词）
+  而不是 curl 首页（懒加载 chunk 不在 index.html 里）。证毕两份合成报告 trash 清掉，
+  资产行回到 4 行全 id=1（告警沉默 = MI 8 形状）。
+- **钉桩**：`test/multi-identity-alert.test.mjs` 五枚（两条轴各不单独成立、退化形状、
+  tsx 三处引用走模块不抄判词）。web 292/292；tsc 加 `allowJs`（.mjs 模块导入在
+  Bundler 解析下要显式声明，否则 TS7016）。
+- **语料注记**：当前四行资产全 id=1——蓝图写「身份 41」的那代语料（Pixel 6 实验台
+  41 份伪装报告）已不在活跃资产行里；活证因此走合成对，不指望现成语料。

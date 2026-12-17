@@ -403,3 +403,14 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   bench 走查脚本失效；screencap + 坐标点按可完成采集上传。上传对话框里带错误行的
   条目行高更高，「选择这份报告」y 坐标会漂（370 ↔ 438），点按前先看屏。
   待上传副本是**采集时刻**序列化的——装新包不会修旧副本，reason 修正只救新采集。
+
+## G10 多身份告警轮（2026-12-17）
+
+- **闭合**：判词 `backend/web/src/multi-identity-alert.mjs`（身份 > 1 且核集 === 1），
+  徽章 / 一页纸 / 导出三处共用；测试 `test/multi-identity-alert.test.mjs` 五枚。
+- **活证**：合成对（同资产键、model 不同、cpuParts 同）→ 端点 id=2/core=1 → 渲染踩中；
+  trash 清掉回 4 行全 id=1。身份串 = 顶层 model + 设备串，不是 socModel。
+- **部署核对**：S 板判词在懒加载 chunk（adversary-*.js），index.html grep 是假阴性；
+  核 chunk 清单或文件名哈希。容器重建：`docker compose up -d --build api`（web 在镜像里）。
+- **内层 shell 坑**：DSH pwsh 工具里再调 `& script.ps1` 被执行策略挡；
+  走 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`。

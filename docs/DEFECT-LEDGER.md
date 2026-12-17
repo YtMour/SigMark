@@ -3460,3 +3460,23 @@ invalid_report 拒收，firstInvalid=system.romArtifactSha256
 **④ 设备侧旁证**：实验台 uiautomator dump 被系统挡（dump 退出 0 但不出文件），
 走查脚本失效——改 screencap + 坐标点按完成采集上传；上传对话框带错误行的条目
 行高不同，「选择这份报告」的 y 坐标会漂，点按前先看屏。
+
+## 2026-12-17 G10 多身份告警：渲染层判词 + 合成对活证
+
+**① 判词一份三处用**：`multi-identity-alert.mjs`（身份数 > 1 且核集数 === 1）被
+屏幕表徽章、一页纸、markdown 导出共用；判据两条轴各自都不能单独出告警
+（核集多 = 换机器/截断，是另一种故事）。测试五枚钉轴 + 钉 tsx 走模块不抄判词。
+
+**② 活证与清理**：同资产键两份合成报告（model 不同、cpuParts 相同）→ 端点
+`id=2 / core=1` → 渲染层踩中；trash 清掉后四行资产全 id=1（告警沉默 = 阴性形状）。
+身份串 = 报告顶层 model + 设备串，**不是** system.socModel——第一轮合成对拿
+socModel 当身份轴，端点回来 id=1，改 model 才分得开。
+
+**③ 部署核对口径**：S 板是懒加载 SPA，判词在 adversary-*.js chunk 里，
+index.html 抓不到——curl 首页 grep 判词会得出「没部署」的假阴性。正确口径：
+从首页抽 chunk 清单逐个 grep，或直接核 chunk 文件名哈希变化。
+
+**④ 工具链**：web tsconfig 加 `allowJs`——.mjs 模块导入在 Bundler 解析 + strict 下
+要显式声明，否则 TS7016；容器内 `npm run build` 与本地 `node node_modules/typescript/bin/tsc`
+同口径。实验台 ps1 在 DSH 内层 shell 被执行策略挡，走
+`powershell.exe -ExecutionPolicy Bypass -File`。

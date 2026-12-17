@@ -232,3 +232,42 @@ test('adversary.tsx 里不许再出现那两处旧写法', () => {
   assert.match(source, /trendComparison\(/);
   assert.match(source, /disguisedReportsText\(/);
 });
+
+// ---------------------------------------------------------------- 时代边界
+
+test('报告数裁掉一半以上时渲染时代边界注记', async () => {
+  const mod = await panel();
+  if (!mod) {
+    assert.match(source, /trendEraNotes/, '渲染不可用时退回源码守卫');
+    return;
+  }
+  const notes = mod.trendEraNotes([
+    point({day: '2026-12-07', reports: 65}),
+    point({day: '2026-12-08', reports: 4}),
+    point({day: '2026-12-09', reports: 12}),
+  ]);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /2026-12-08/);
+  assert.match(notes[0], /65→4/);
+
+  // 平滑增长不是时代边界；单日翻倍再回落一半才算。
+  assert.deepEqual(mod.trendEraNotes([
+    point({day: '2026-12-01', reports: 10}),
+    point({day: '2026-12-02', reports: 12}),
+  ]), []);
+
+  // 渲染：注记在面板上，不是只算不画。
+  const html = mod.renderTrend([
+    point({day: '2026-12-07', reports: 65}),
+    point({day: '2026-12-08', reports: 4}),
+  ]);
+  assert.match(html, /时代边界/);
+  assert.match(html, /65→4/);
+
+  // 反向：没有边界时不许渲染注记行。
+  const smooth = mod.renderTrend([
+    point({day: '2026-12-01', reports: 10}),
+    point({day: '2026-12-02', reports: 12}),
+  ]);
+  assert.doesNotMatch(smooth, /时代边界/);
+});

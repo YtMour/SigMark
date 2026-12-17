@@ -58,20 +58,28 @@ func sensorFingerprintDigest(value string) string {
 
 var sensorFingerprintFamilies = []sensorFingerprintFamily{
 	{
-		// NE2213 / lemonadep（OnePlus 10 Pro，sm8475）。digest 来自真机报告 f650cd7f
-		// （1.43.7 的第一份 fs35 报告，2026-12-16）；由
-		// TestSensorFingerprintDigestMatchesRegistry 钉住，防止有人改摘要不改表。
+		// NE2213 / lemonadep（OnePlus 10 Pro，sm8475）。digest 轴空着——**命名沉默**：
+		// 真 lemonadep 还没进过 fs35。旧值 17cdde33… 在 2026-12-17 被证明是
+		// oriole 的串（见 oriole 那行），搬走了；vendor 集合也一起清空——
+		// 那组 stmicro/memsic/… 是 Pixel 6 的器件清单，真 OnePlus 10 Pro 的
+		// vendor 集合在拿到第一份真机 fs35 报告之前没有书面参照。
+		// 沉默方向：digest 未登记 + 别名命中 lemonadep + vendor 命中 0 →
+		// no-reference「没有登记」，等真机样本。
 		id:      "lemonadep",
-		digest:  "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1",
-		vendors: []string{"stmicro", "memsic", "ams", "invensense", "google"},
+		vendors: nil,
 		declared: []string{"lemonadep", "ne2213", "sm8475", "oneplus 10 pro"},
 	},
 	{
-		// oriole = Pixel 6 / Tensor gs101。vendor 集合来自评估文档 37 项清单，
-		// 但真机报告证明它与 lemonadep 的 vendor 集合相同——所以它只是弱证据轴。
-		// digest 轴等第一份真 oriole 报告。
-		id:       "oriole",
-		vendors:  []string{"stmicro", "memsic", "ams", "invensense", "google"},
+		// oriole = Pixel 6 / Tensor gs101。digest 17cdde33… 逐字来自报告 f650cd7f
+		// （2026-12-16，无资产绑定）——当年按声明层记成了 lemonadep 家族，
+		// 2026-12-17 被报告 5aaaa50e 拆穿：同一串摘要出现在 Pixel 6 实验台
+		// （伪装 NE2213）的上传里，串首 STMicro/MEMSIC/Google 是 Pixel 6 的
+		// 器件清单。摘要没错，**家族记错了主人**——搬回 oriole 名下。
+		// 此后 6bbfb1ed（Pixel 6 伪装资产）的三份报告全部 digest-hit oriole +
+		// 声明 lemonadep 族 → conflict，这是这张表第一次在活体语料上定罪。
+		id:      "oriole",
+		digest:  "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1",
+		vendors: []string{"stmicro", "memsic", "ams", "invensense", "google"},
 		declared: []string{"oriole", "pixel 6", "pixel_6", "gs101", "tensor"},
 	},
 	{

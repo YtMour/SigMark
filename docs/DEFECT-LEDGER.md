@@ -3436,3 +3436,27 @@ EINVAL），消息链手工重建，作者/提交者时间原样。三条消息�
 
 **③ 审计口径**：可达 blob 2532 个 0 命中；315 条消息 0 命中；HEAD 树与工作树
 diff 空。备份 bundle：output/leak-pre.bundle（重写前 --all 全量）。
+
+## 2026-12-17 G6 声明路径：闭合与 reason 矛盾对
+
+**① 活证**：声明数为 0 的真相不是装配没触发，是从没有构建注入过。
+`-PSIGMARK_ROM_ARTIFACT_SHA256` 注入构建 1.43.10/104，实验台采集上传，
+报告 `cea5384c` 的 `system.romArtifactSha256` AVAILABLE + 哈希、reason 空。
+发布核对三项（version / versionCode / sha256）全对。
+
+**② 矛盾对（新缺陷类型：有值配「缺失」reason）**：第一份注入构建被 400
+invalid_report 拒收，firstInvalid=system.romArtifactSha256
+（status=AVAILABLE, reason=OPTIONAL_UNSET）。collector 的
+`else -> OPTIONAL_UNSET` 罩住了 AVAILABLE 的 nil 分支——「有值 + reason 缺失」
+的自相矛盾对。历史上从没触发：声明数为零时 AVAILABLE 支根本不存在，
+**第一条带值报告就是它的触发器**。修：reason/detail 收进 `RomArtifact.reportReason`
+/ `reportDetail`（有值 ⇒ reason null），`RomArtifactTest` 加两枚钉表；
+`rom_artifact_test.go` 钉五种 verdict 形状 + 聚合排序。已修·有守卫。
+
+**③ 端点口径（记名残余）**：`/api/admin/rom-artifacts` 只聚合 origin='real'；
+实验台 NX789S 判 forge → withArtifact 仍 0。这不是缺陷是设计（forge 报告不给产物投票），
+但「声明数抬升」这件事要等下一份 real 源声明上传才看得见。
+
+**④ 设备侧旁证**：实验台 uiautomator dump 被系统挡（dump 退出 0 但不出文件），
+走查脚本失效——改 screencap + 坐标点按完成采集上传；上传对话框带错误行的条目
+行高不同，「选择这份报告」的 y 坐标会漂，点按前先看屏。

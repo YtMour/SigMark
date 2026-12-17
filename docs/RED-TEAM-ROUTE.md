@@ -1,4 +1,4 @@
-# 红队攻防路线：矩阵、反向索引、fixture 路线
+﻿# 红队攻防路线：矩阵、反向索引、fixture 路线
 
 > 状态：v1.0，2026-12-16。这份文档是**路线层**：把散在六份红队文档里的攻防事实
 > 收成一张矩阵（一条攻击向量 → 蓝方在哪看见 → 怎么判 → 谁守卫 → 闭合没有），
@@ -45,7 +45,7 @@
 | 7 | **传感器声明改写** | 属性/驱动层改传感器清单 | 器件名抹不掉：name+vendor 多重集 digest+alias 双轴 | `sensor.fingerprint` 通道九（字段集 35）+ 缺口清单双口径 | 半闭合（oriole digest 轴空） |
 | 8 | **时间轴回溯（旧补丁配新构建）** | 改 buildTime/patch/分区日期 | 四点交叉：分区窗 30 天、补丁窗 ±45/180 天、启动窗、量级 | `time.consistency` 通道十；`time_consistency_test` 九形状 + `post-time-verify.ps1` 合成活体 | 闭合 |
 | 9 | **SELinux 策略厂商指纹擦除** | 拒读或替换策略文件 | 策略类型名是编译产物，改了 init 起不来 | `kernel.selinuxPolicy`（字段集 33）通道上板 | 通道闭合；**G7** 双样本开着 |
-| 10 | **ROM 产物换绑** | 换 ROM 目录/产物 | `system.romArtifactSha256` 声明数 = 0 | 无消费方 | **G6** 开着 |
+| 10 | **ROM 产物换绑** | 换 ROM 目录/产物 | `system.romArtifactSha256` 声明路径活证（报告 `cea5384c` AVAILABLE+哈希；注入构建 1.43.10） | 端点聚合只认 origin=real，实验台 forge 不抬计数 | 闭合（端点计数抬升=记名残余） |
 | 11 | **模拟器 / 虚拟化** | x86 VM 装真机壳 | DMI + virtio + features + 虚拟判据矩阵 | VIRTUALIZATION-MATRIX + 通道十二固件侧 | 闭合 |
 | 12 | **纪律类：平均 S 调参 / 免死金牌 / 台账洗白** | 拿保留集调规则、只报最新一份、改台账 | 盲测集代码剔除、资产行最近/均值/最差三数、台账只追加 | `adversary_blind_set` 代码纪律 + 趋势三条不说谎规则 | 闭合 |
 
@@ -102,7 +102,7 @@ S 板十二条通道（口径见 [CLOSURE-BLUEPRINT §2](CLOSURE-BLUEPRINT.md)�
 | MI 8 盲测登记 | 未改装对照组已登记但报告数少 | 纪律尾 |
 | pKVM 宿主侧反例 | 「宿主内核不出 hypervisor flag」是推理+语料零命中，非真机实测 | G5 尾 |
 | MIDR 寄存器档 | KERNEL_REGISTER 档要 MIDR 读取路径存在才配得上 | G3 尾 |
-| G6 ROM 产物绑定 | `romArtifactSha256` 声明数 0，无消费方 | G6 |
+| G6 ROM 产物绑定 | 声明路径已活证；端点 origin=real 闸使实验台 forge 声明不抬计数——下一份 real 源声明上传才抬升 | 记名残余 |
 | G7 SELinux 双样本 | 通道上板，第二份真机样本没有 | G7 |
 | G8 真机门禁纪律 / G10 多身份告警 | 流程与告警面 | G8 / G10 |
 

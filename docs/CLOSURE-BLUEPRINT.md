@@ -314,3 +314,24 @@ P1 剩下的三条一次清完，全是服务端，零字段集抬升、零 App 
   §6 第 4 条标注传感器半闭合；`qa_device_profile.py` 加 fs35 正例 + fs34 反例探针。
 - 投影上限：`sensors.fingerprint` 双侧 4096（`LanFieldLimitTest` + `limit_pairs_test.go` 成对钉住）。
   它比 fileIntegrity 那次更隐蔽：截断后形状仍然合法，判定层会拿半份器件清单去对声明。
+
+## 7. 迭代四闭合记录（2026-12-17）
+
+### G6 ROM 产物声明率
+
+- **结掉**：声明路径活证。注入构建 1.43.10/104（`-PSIGMARK_ROM_ARTIFACT_SHA256` 64 位小写
+  十六进制，配置期校验）上实验台采集上传，报告 `cea5384c` 的 `system.romArtifactSha256`
+  AVAILABLE + 哈希、reason 空——声明通道第一份带值报告进库。
+- **声明数为 0 的真相**：不是装配没触发（`RomArtifact.kt` + `SystemCollector.kt` 一直在），
+  是从没有构建注入过；UNAVAILABLE+reason 路径早就进报告（fieldSet 31 的真机报告就是
+  OPTIONAL_UNSET 带 reason 的形状）。
+- **矛盾对缺陷**：第一份注入构建被 400 invalid_report 拒收，firstInvalid 正是这一行
+  （status=AVAILABLE, reason=OPTIONAL_UNSET）——collector 的 `else -> OPTIONAL_UNSET`
+  罩住了 nil 分支。历史上从没触发是因为声明数为零时 AVAILABLE 支不存在。
+  修：reason/detail 收进 `RomArtifact.reportReason` / `reportDetail`，有值 ⇒ reason null；
+  `RomArtifactTest` 加两枚（reason 表 + detail 表）。
+- **判定钉桩**：`rom_artifact_test.go` 钉五种 verdict 形状（consistent / partial /
+  build-silent / build-conflict / unbound）+ incremental 分身份 + 聚合排序与资产去重。
+- **记名残余**：端点 `/api/admin/rom-artifacts` 只聚合 origin='real'，实验台 NX789S 判
+  forge → withArtifact 仍 0；下一份 real 源声明上传（NE2213 / Pixel 6 实验台复连）抬升。
+- **G8 门**：本轮动的是采集层与声明通道，不是判定层；G8 双机复算 diff 的第一份留给 G7。

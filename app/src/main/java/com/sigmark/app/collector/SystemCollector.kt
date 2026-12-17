@@ -170,14 +170,8 @@ private fun SectionBuilder.romLayers() {
         artifact.value,
         if (artifact.value != null) ValueStatus.AVAILABLE else ValueStatus.UNAVAILABLE,
         "declared:build-pipeline",
-        detail = when (artifact.reason) {
-            "INVALID_VALUE" -> "构建期注入的 SIGMARK_ROM_ARTIFACT_SHA256 不是 64 位小写十六进制，已按无效值上报。"
-            else -> "构建时未注入 SIGMARK_ROM_ARTIFACT_SHA256；App 不读取 ROM 包本身，所以这里没有可报的值。"
-        },
-        reason = when (artifact.reason) {
-            "INVALID_VALUE" -> ReadReason.INVALID_VALUE
-            else -> ReadReason.OPTIONAL_UNSET
-        },
+        detail = RomArtifact.reportDetail(artifact),
+        reason = RomArtifact.reportReason(artifact),
     ))
 }
 

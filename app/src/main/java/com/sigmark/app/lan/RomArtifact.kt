@@ -46,4 +46,26 @@ internal object RomArtifact {
 
     /** 当前构建注入的值。生产代码只走这一条路径。 */
     internal fun injection(): String? = runCatching { BuildConfig.ROM_ARTIFACT_SHA256 }.getOrNull()
+
+    /**
+     * 上报 reason：有值就是 null。
+     *
+     * 2026-12-17 的现场：`else -> OPTIONAL_UNSET` 把 AVAILABLE 也罩了进去，于是第一份
+     * 注入构建报出 status=AVAILABLE + reason=OPTIONAL_UNSET 的自相矛盾对，后台契约
+     * 当场 400（firstInvalid=system.romArtifactSha256）。声明通道上线前没人触发过它——
+     * 声明数为零的历史里，AVAILABLE 这一支根本不存在。
+     */
+    internal fun reportReason(decl: Declaration): com.sigmark.app.model.ReadReason? = when {
+        decl.value != null -> null
+        decl.reason == "INVALID_VALUE" -> com.sigmark.app.model.ReadReason.INVALID_VALUE
+        else -> com.sigmark.app.model.ReadReason.OPTIONAL_UNSET
+    }
+
+    /** 上报 detail：跟 reason 同一张表，免得「有值」配着「未注入」的说明文字。 */
+    internal fun reportDetail(decl: Declaration): String = when {
+        decl.value != null -> "构建期注入的产物哈希；声明绑结论，不是读取值。"
+        decl.reason == "INVALID_VALUE" ->
+            "构建期注入的 SIGMARK_ROM_ARTIFACT_SHA256 不是 64 位小写十六进制，已按无效值上报。"
+        else -> "构建时未注入 SIGMARK_ROM_ARTIFACT_SHA256；App 不读取 ROM 包本身，所以这里没有可报的值。"
+    }
 }

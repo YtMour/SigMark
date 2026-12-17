@@ -389,3 +389,17 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - **提交消息纪律**：消息同样不带序列号 / LAN IP / 宿主路径 / token 默认值；
   验证证据写进消息时用报告 id 前缀、通道号、测试名，不写设备序列号或 IP。
 - **复审命令**：blob 审计 + 消息审计两个计数都应为 0（脚本见总账本轮条目）。
+
+## G6 声明路径轮（2026-12-17）
+
+- **闭合**：`-PSIGMARK_ROM_ARTIFACT_SHA256` 注入构建 → BuildConfig → `RomArtifact.declare`
+  → collector → 上传 → 库。活证报告 `cea5384c`（1.43.10/104，发布 sha 核对三项全对）。
+- **矛盾对**：AVAILABLE + OPTIONAL_UNSET 被后台契约 400 拒收；reason/detail 收进
+  `RomArtifact.reportReason` / `reportDetail`，有值 ⇒ reason null；测试钉表。
+  判定形状钉桩在 `rom_artifact_test.go`（五 verdict + 聚合）。
+- **记名残余**：端点 `/api/admin/rom-artifacts` 只聚合 origin='real'；实验台 NX789S
+  判 forge → withArtifact 0。下一份 real 源声明上传抬升。
+- **实验台操作旁证**：NX789S 的 uiautomator dump 被系统挡（退出 0 不出文件），
+  bench 走查脚本失效；screencap + 坐标点按可完成采集上传。上传对话框里带错误行的
+  条目行高更高，「选择这份报告」y 坐标会漂（370 ↔ 438），点按前先看屏。
+  待上传副本是**采集时刻**序列化的——装新包不会修旧副本，reason 修正只救新采集。

@@ -3684,3 +3684,44 @@ bump（数据补空不是规则变更）。
 
 **残余**：oriole digest（Pixel 6 新捕获）+ sm8550/sm8250 等第二份样本
 （命名沉默仍是纪律）。
+
+## 2026-12-17 R0b oriole digest 搬家：登记表第一次在活体语料上定罪
+
+Pixel 6 实验台的 adb 驱动之路（RUNBOOKS §3 的实战注脚）：
+
+- **`input tap` 打不中 Compose 对话框**——主窗口按钮（整体获取/上传报告）
+  能中，对话框里的按钮全灭（选择这份报告/全部上传/关闭，连系统备份确认页
+  也一样）。**`input motionevent DOWN` + `UP` 分开打就中**。Pixel 6 第一次
+  不用手指完成整体获取+上传报告。
+- **上传成功**：报告 5aaaa50e（NE2213 声明，fs35，fingerprint 1427 字符），
+  自动绑定资产 6bbfb1ed（Pixel 6 的安装密钥）。
+- **run-as 拉库失败**（Android 14：shell uid 能 ls 不能 open，
+  app_data_file SELinux 域收紧）；adb backup 撞 allowBackup=false。
+  最后靠 motionevent 点上传解决，不需要拉库。
+
+**5aaaa50e 拆穿了登记表的 mislabel**：
+
+- fingerprint sha256 = 17cdde33…——**正是「lemonadep」家族的 digest**。
+  串首 STMicro/MEMSIC/Google = Pixel 6 器件清单。
+- 源报告 f650cd7f（2026-12-16，**无资产绑定**）：声明层 NE2213，器件描述
+  oriole——**一份伪装报告**。当年按声明层把摘要记成了 lemonadep 家族。
+  摘要没错，家族记错了主人。
+- **6bbfb1ed 三份报告（8e0555f8 / 170fa604 / 5aaaa50e）指纹 md5 全部相同**
+  ——6bbfb1ed 从来就是 Pixel 6 伪装资产（8f2ff9ec 才是真 OnePlus 10 Pro：
+  gpu agree 需要 Adreno 730，Pixel 6 的伪装把 glesRenderer 丢了，所以
+  6bbfb1ed gpu unread）。
+
+**改钉**：digest 17cdde33 从 lemonadep 搬到 oriole；lemonadep digest 轴留空
+（命名沉默：真 NE2213 还没进过 fs35），vendor 轴也清空（那组清单是
+Pixel 6 的器件）。守卫 TestOrioleDigestAxis… 改钉为 TestLemonadepDigestAxis…
+——同一条纪律换个受害者：谁先填 lemonadep 的 digest，谁必须给出第一份
+真机 fs35 报告 id。
+
+**G8 diff**：6bbfb1ed sensor.fingerprint **agree→conflict**，S 1→0.875
+（7/8）——mislabel 的家族曾经给伪装 Pixel 6 发 agree，登记表在替红方洗壳；
+搬回 oriole 后第一次活体定罪。fleet avgS 0.9353→0.9132，reports 16→17。
+其余四行 unchanged（8f2ff9ec fs31 无指纹 unread、9ce43551 fs31 unread、
+c49b703e dipper agree、dm1q 无指纹字段）。
+
+**残余**：真 lemonadep digest 轴命名沉默（等真 NE2213 fs35）；oriole 诚实
+资产（9ce43551）也等 fs35（Pixel 6 解除伪装后再采一份）。

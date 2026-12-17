@@ -501,3 +501,15 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   ruleVersion 不 bump。
 - 下一手：Pixel 6 装 1.43.11 + adb tap 整体获取/上传报告（stock 无 INJECT_EVENTS）
   → oriole digest 登记。
+
+## R0b oriole digest 搬家轮（2026-12-17 第七场）
+
+- Pixel 6 adb 驱动：**`input motionevent DOWN`+`UP` 能中 Compose 对话框，
+  `input tap` 不能**（主窗口能中）。整体获取+上传报告全程免手指。
+- 报告 5aaaa50e 拆穿 mislabel：17cdde33 是 oriole 的串（源 f650cd7f，
+  无资产绑定，声明层 NE2213）。digest 搬回 oriole 家族，lemonadep 轴
+  命名沉默。守卫改钉 TestLemonadepDigestAxis…。
+- G8 diff：6bbfb1ed fingerprint agree→conflict（S 1→0.875），
+  avgS 0.9353→0.9132。登记表第一次活体定罪。
+- 下一手：R1 dm1q 深挖（缺形取证 + coreSet conflict 细节 + overlaySoc
+  pending-retest）。

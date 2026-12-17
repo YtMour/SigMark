@@ -5,20 +5,26 @@ package main
 // 形状那半是协议层的事：这条值走 structuredValueAllowed 终局分支，只有长度上限
 // 没有形状下限的话，任何 4096 以内的字符串都合法——包括一句备注。
 // 判据那半是通道层的事：digest 轴与别名轴两条独立轴，五个状态各一个 fixture。
-// lemonadep 的串与摘要逐字来自真机报告 f650cd7f（2026-12-16，1.43.7 首份 fs35）。
+// oriole 的真机串与摘要逐字来自报告 f650cd7f（2026-12-16，无资产绑定）——
+// 当年按声明层记成 lemonadep，2026-12-17 被 5aaaa50e 拆穿搬回 oriole 名下。
 import (
 	"strings"
 	"testing"
 )
 
-// orioleStyle 是评估文档 37 项清单的 8 行缩写：vendor 集合与 lemonadep 相同
-// （真机证明这是商品化厂商集合），用来走「digest 未登记」那条弱证据分支。
-const orioleStyle = "1|STMicro|1|400.0|0.018|10.0|10000 · 2|MEMSIC|1|2000.0|0.15|5.0|20000 · " +
+// orioleRomVariantStyle 是评估文档 37 项清单的 8 行缩写：vendor 集合与真机串
+// 相同（商品化厂商集合），用来走「digest 未登记」那条弱证据分支——
+// ROM 升级改了浮点格式就会是这个形状：串变了、摘要没登记、vendor 还在。
+const orioleRomVariantStyle = "1|STMicro|1|400.0|0.018|10.0|10000 · 2|MEMSIC|1|2000.0|0.15|5.0|20000 · " +
 	"3|AMS|1|8000.0|0.01|2.0|1000 · 4|InvenSense|1|32.0|0.001|0.5|5000 · 5|Google|1|1.0|1.0|1.0|16000 · " +
 	"6|STMicro|1|16.0|0.01|1.0|10000 · 8|Google|1|1.0|1.0|1.0|16000 · 32|Google|1|1.0|1.0|1.0|16000"
 
-// lemonadepStyle 是真机报告 f650cd7f 的 sensors.fingerprint 原文（37 行）。
-const lemonadepStyle = "1|STMicro|1|156.9064|0.0047856453|0.001|5000 · 2|MEMSIC|1|3198.1567|0.0976|0.001|10000 · " +
+// orioleStyle 是真机报告 f650cd7f 的 sensors.fingerprint 原文（37 行）。
+// 它曾经叫 lemonadepStyle：f650cd7f 无资产绑定、声明层写 NE2213，登记时把
+// 摘要记在了 lemonadep 名下。5aaaa50e（Pixel 6 实验台伪装 NE2213 的上传）
+// 带着同一串摘要进库，串首 STMicro/MEMSIC/Google 暴露了真实主人——
+// 摘要归 oriole，家族跟着串走，不跟着声明层走。
+const orioleStyle = "1|STMicro|1|156.9064|0.0047856453|0.001|5000 · 2|MEMSIC|1|3198.1567|0.0976|0.001|10000 · " +
 	"3|Google|1|360.0|1.0E-5|0.001|5000 · 4|STMicro|1|34.906063|0.0012217305|0.001|5000 · " +
 	"5|AMS|1|1000000.0|0.01|0.001|0 · 6|InvenSense|1|1100.0|1.0E-4|0.001|20000 · 8|AMS|1|5.0|1.0|0.001|0 · " +
 	"9|Google|1|9.81|1.0E-5|0.001|5000 · 10|Google|1|156.96|1.0E-5|0.001|20000 · 11|Google|1|1.0|1.0E-5|0.001|5000 · " +
@@ -89,7 +95,7 @@ func TestSensorFingerprintShape(t *testing.T) {
 		}
 		t.Fatal("oriole 8 行正样本过不了形状校验")
 	}
-	if !sensorFingerprintText(lemonadepStyle) {
+	if !sensorFingerprintText(orioleStyle) {
 		t.Fatal("真机 37 行正样本过不了形状校验")
 	}
 	// MI 8 的 39 行：小米私有类型号段 8 位（33171005/33171027/…）。
@@ -126,7 +132,7 @@ func TestSensorFingerprintShape(t *testing.T) {
 	}
 }
 
-// 登记表的摘要轴必须与真机串对得上：有人改了 lemonadepStyle 或改了登记表，
+// 登记表的摘要轴必须与真机串对得上：有人改了 orioleStyle 或改了登记表，
 // 这条都会红——它钉的是「摘要」与「串」是同一台机器。
 func TestSensorFingerprintDigestMatchesRegistry(t *testing.T) {
 	for _, pin := range []struct {
@@ -134,7 +140,7 @@ func TestSensorFingerprintDigestMatchesRegistry(t *testing.T) {
 		want  string
 		id    string
 	}{
-		{lemonadepStyle, "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1", "lemonadep"},
+		{orioleStyle, "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1", "oriole"},
 		// dipper 那行来自报告 4706f45f（MI 8，2026-12-17）——{1,10} 修复的真机样本。
 		{dipperStyle, "c8401ec61cd5370992f8ad2a3775d4469b57a91184418d6fdd287cf1a08969a8", "dipper"},
 	} {
@@ -158,20 +164,31 @@ func TestSensorFingerprintChannel(t *testing.T) {
 		{
 			name: "器件摘要登记着而声明是改机壳",
 			// 红方壳形状：NE2213 的器件描述一个字没动，声明层改成 corot / mt6985。
-			fingerprint: lemonadepStyle,
+			fingerprint: orioleStyle,
 			declared:    [][2]string{{"socModel", "mt6985"}, {"device", "corot"}, {"model", "23078PND5G"}},
 			want:        surviveConflict,
 		},
 		{
 			name:        "同族声明记一致",
-			fingerprint: lemonadepStyle,
-			declared:    [][2]string{{"model", "NE2213"}, {"device", "lemonadep"}},
+			fingerprint: orioleStyle,
+			declared:    [][2]string{{"model", "Pixel 6"}, {"device", "oriole"}},
 			want:        surviveAgree,
 		},
 		{
-			name: "digest 未登记但别名与弱证据签名一致",
-			// oriole 那行 digest 轴还空着：别名命中 + vendor 签名命中只升 agree。
+			name: "活体红方壳：摘要登记在 oriole 名下而声明是 lemonadep 族",
+			// 5aaaa50e 的形状（2026-12-17，Pixel 6 实验台伪装 NE2213 上传）：
+			// 器件描述是 oriole 的真串，声明层写成 NE2213 / lemonadep / SM8450。
+			// digest-hit oriole + 声明落 lemonadep 族 → conflict。这张表第一次
+			// 在活体语料上定罪，不是合成 fixture 自嗨。
 			fingerprint: orioleStyle,
+			declared:    [][2]string{{"model", "NE2213"}, {"device", "lemonadep"}, {"socModel", "SM8450"}},
+			want:        surviveConflict,
+		},
+		{
+			name: "digest 未登记但别名与弱证据签名一致",
+			// ROM 变体形状：串变了、摘要没登记、vendor 还在——别名命中 + vendor
+			// 签名命中只升 agree，不定罪。
+			fingerprint: orioleRomVariantStyle,
 			declared:    [][2]string{{"model", "Pixel 6"}, {"device", "oriole"}},
 			want:        surviveAgree,
 		},

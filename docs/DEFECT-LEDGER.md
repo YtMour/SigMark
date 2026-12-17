@@ -3582,3 +3582,28 @@ cpu_capacity、无 overlayEvidence、没带链、指纹 0 行）；time.consiste
 EOL 信号，或「补丁早于 N 年 + 构建新」改判「补丁停更」而非「ROM 换了」。
 
 **qa**：qa_mi8_regression.py 从基线 FAIL（资产行里没有 MI 8）翻成 **OK exit 0**。
+
+## 2026-12-17 time.consistency behind 窗降注记级（MI 8 误报的第二幕：修）
+
+上一节记了发现，这节记修法与门禁。
+
+**修法**：behind 窗（构建晚于补丁 180 天以上）从 problems 挪进 notes——漂移照印
+（「两种形状：ROM 换了或补丁停更（EOL 设备）；这一扇窗单独分不出，降注记级不定罪」），
+定罪要分区窗/启动窗/量级佐证。ahead 窗不动：EOL 形状把补丁冻在过去，永远不触发它。
+**ruleVersion 第二次 bump**：g7-20261217 → time-drift-20261217——波0 的戳第一次
+在真实换版上用：趋势历史 12-16（legacy）vs 12-17（新戳）不互比，活体 dir=''。
+
+**G8 门禁第二份 diff**（before/after 落盘 output/time-drift-{before,after}.json）：
+四行老资产全 unchanged；**c49b703e（MI 8）S 0.75→1、time.consistency conflict→agree**
+是唯一的动——单行改动 + 规则换版 + **盲测剔除的活证**（fleet avgS 纹丝不动：
+MI 8 不进平均，行的 S 动了平均也没动）。qa 脚本 S=1 OK。
+
+**测试**：time_consistency_test 三个形状更新/新增——behind 单独触发降 agree 带注记、
+漂移+分区窗违反仍定罪（分区窗定罪、漂移照印）、MI 8 EOL 形状全过带注记。
+聚合黄金 drift 一行（ruleVersion），人读后 -update 重生成。
+
+**教训**：behind 窗从定到降走了两幕——第一幕月份粒度误报 Pixel 6（改日粒度），
+第二幕日粒度误报 MI 8（降级注记）。同一条窗两次打在合法形状上，说明这扇窗的
+本质是**弱证据轴**：它值得一直在（漂移印在判词里），但不值得单独定罪。
+和 G7 的教训同构：阈值/窗口分不出「机器换了」与「规则/环境换了」时，
+把判断权交给有佐证的轴。

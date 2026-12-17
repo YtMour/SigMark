@@ -91,7 +91,10 @@ const (
 // 换版那天两侧不互比——否则趋势列会把规则的功劳记到机器的功绩上。
 // 它进快照行、进 /history 的点、也进 /survivability 的 payload：
 // 看板自己也要能说「这行数字是哪一版规则算的」。
-const survivabilityRuleVersion = "g7-20261217"
+//
+// g7-20261217 → time-drift-20261217（第二次 bump）：time.consistency 的 behind 窗
+// 从定罪级降注记级（MI 8 盲测集第一份误报：EOL 停更设备是合法形状）。
+const survivabilityRuleVersion = "time-drift-20261217"
 
 type surviveChannel struct {
 	Key    string `json:"key"`

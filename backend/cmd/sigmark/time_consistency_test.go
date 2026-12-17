@@ -114,16 +114,42 @@ func TestTimeConsistencyChannel(t *testing.T) {
 			contains:   "4 条时序交叉全部自洽",
 		},
 		{
-			// 蓝图 §2.2 的向量：旧补丁配新构建日期。
-			name:       "旧补丁配新构建日期",
+			// 蓝图 §2.2 的向量：旧补丁配新构建日期。2026-12-17 起 behind 窗降注记级——
+			// EOL 停更设备是它的合法形状（MI 8 盲测集第一份误报），单独不定罪。
+			name:       "旧补丁配新构建日期降注记级",
 			build:      "2024-08-28T00:00:00Z",
 			partitions: "system 2024-08-28 · vendor 2024-08-28",
 			patch:      "2022-01-01",
 			uptime:     "100 天 0 小时 0 分钟",
 			boots:      timeAnchorBoots,
 			captured:   time.Date(2024, 12, 16, 0, 0, 0, 0, time.UTC).UnixMilli(),
+			want:       surviveAgree,
+			contains:   "降注记级不定罪",
+		},
+		{
+			// behind 窗漂移 + 分区窗违反：定罪的是分区窗，漂移照印在注里。
+			name:       "漂移被分区窗佐证仍定罪",
+			build:      "2024-08-28T00:00:00Z",
+			partitions: "system 2024-08-28 · vendor 2025-06-01",
+			patch:      "2022-01-01",
+			uptime:     "100 天 0 小时 0 分钟",
+			boots:      timeAnchorBoots,
+			captured:   time.Date(2024, 12, 16, 0, 0, 0, 0, time.UTC).UnixMilli(),
 			want:       surviveConflict,
-			contains:   "晚于补丁 2022-01-01 超过 180 天",
+			contains:   "vendor 分区日期 2025-06-01 晚于构建日期 +30 天",
+		},
+		{
+			// MI 8 盲测集的形状（报告 bf27becf）：stock kernel 4.9，最后一枚补丁
+			// 2020-12-01（EOL），构建 2021-10-28。四条交叉全过 + 漂移注记。
+			name:       "MI 8 EOL 形状全过带注记",
+			build:      "2021-10-28T07:01:40Z",
+			partitions: "system 2021-10-28 · vendor 2021-10-28 · odm 2021-10-28 · boot 2021-10-28",
+			patch:      "2020-12-01",
+			uptime:     "1 天 3 小时 45 分钟",
+			boots:      "58",
+			captured:   time.Date(2026, 12, 17, 9, 59, 26, 0, time.UTC).UnixMilli(),
+			want:       surviveAgree,
+			contains:   "降注记级不定罪",
 		},
 		{
 			name:       "构建晚于最后启动",

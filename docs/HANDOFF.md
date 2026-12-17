@@ -467,3 +467,11 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   补丁 2020-12-01，EOL 设备停更补丁）。记名，规则不为盲测行动。
 - G8 左半齐：行在、diff 在、总账在。MIUI「USB 调试（安全设置）」打不开（INJECT_EVENTS
   被拦）——不影响回归，只影响我远程点按钮。
+
+## time 窗降注记级轮（2026-12-17 第三场）
+
+- MI 8 误报修法落地：behind 窗定罪级→注记级，ahead 窗不动；ruleVersion 第二次
+  bump（time-drift-20261217），趋势戳第一次在真实换版上工作（12-17 dir=''）。
+- G8 第二份门禁 diff：四行老资产全 unchanged，MI 8 单行 S 0.75→1；
+  fleet avgS 纹丝不动 = 盲测剔除的活证。qa S=1 OK。
+- 黄金 drift 一行（ruleVersion）人读后重生成。

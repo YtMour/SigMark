@@ -97,6 +97,21 @@ overlay 通道状态可读（pending-retest 时缺口清单有它）；S 在 [0,
 - G8 左半：MI 8 是盲测对照组，它的行 + 这份 diff 就是 AGENTS 14 双机门禁的左半；
   右半（Pixel 6 实验台）已在 G7 轮记过。
 
+### 上传进库了但看板没有行：资产绑定
+
+新设备的安装键是 **opt-in**（App 按设备×服务器记开关，开了才发 `X-SigMark-Asset-Key`）。
+没开过 opt-in 的设备：报告进库、资产行缺席、看板无行。两种接法：
+
+```
+# A) 设备侧：上传页开一次身份键 opt-in，下一份报告自动绑新资产
+# B) 服务端手动绑（新设备默认正路）：
+curl -s -X POST http://<LAN-IP>:48272/api/admin/device-assets/assign `
+  -H "Authorization: Bearer <token>" -H "X-SigMark-Admin: 1" -H "Content-Type: application/json" `
+  -d '{"ids":["<report-id>"],"label":"MI 8 盲测对照组"}'
+```
+
+少 `X-SigMark-Admin: 1` 吃 `same_origin_required`——这个头是写操作的对齐闸，不是装饰。
+
 ### kit 的第一份现场教材（2026-12-17 闪退轮）
 
 第一次上机：1.43.10/104 在 MI 8（API 29）点图标即闪退——`WindowInsets.Type.systemBars()`

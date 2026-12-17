@@ -3553,3 +3553,32 @@ displayCutout() 都是 API 30 方法，Kotlin 在**调用点**求值再进函数
 **推广**：minSdk 26 + targetSdk 34 的 App 调 API 30+ 方法、守卫在函数体、参数在调用点
 求值——这个形状在任何 ≥30 的机器上都不炸，在第一台 26–29 的机器上炸。全仓审计：
 WindowInsets.Type 调用点仅 Common.kt:91/92 两处，无第三处。
+
+## 2026-12-17 MI 8 回归：G8 左半齐 + 盲测集第一份真分红 + 资产绑定根因
+
+**现场**：MI 8（API 29）1.43.11 整体采集 → 上传报告 `bf27becf`（fs35）进库；
+同秒 NE2213 `170fa604` 也进库（绑定老资产 6bbfb1ed）。
+
+**资产绑定根因**（上传后第一跤）：bf27becf 进了 reports 但 asset_id NULL——
+App 的安装键是 **opt-in**（`X-SigMark-Asset-Key` 头，AssetIdentity 按设备×服务器
+scope 记开关），MI 8 是新装没开过 opt-in → 头没发 → storeReport 的 digest 路径
+（sha256(key) → asset_installations）没跑 → 无资产行、看板无行。
+修：`POST /api/admin/device-assets/assign` {ids, label}（**要带 X-SigMark-Admin: 1**，
+少它吃 same_origin_required）→ 新资产 `c49b703e`「MI 8 盲测对照组」。
+以后 MI 8 在上传页开一次身份键 opt-in，下一份报告就自动绑；新设备默认走手动绑定也是正路。
+
+**行形状**：身份 MI 8|dipper / 核集 0x802+0x803 / S 0.75（3 agree + 1 conflict）/
+blindSet=true / 舰队计数 16 剔除生效（行在、分母不含）。通道：gpu.family（adreno）、
+selinux（qti/adreno/msm）、firmware.identity（真机形状）agree；coreSet no-reference
+（sdm845 已登记 + KERNEL_TEXT 观察者降级，R-001 注记原文照抄）；overlay / tee /
+provenance / cpuCapacity / sensor.fingerprint unread（stock kernel 4.9 不暴露
+cpu_capacity、无 overlayEvidence、没带链、指纹 0 行）；time.consistency **conflict**。
+
+**盲测集第一份真分红**：time.consistency 把一台 **stock 未改装 MI 8** 判了 conflict——
+构建 2021-10-28 晚于补丁 2020-12-01 超 180 天。MI 8 最后一枚安全补丁就是 2020-12-01
+（EOL 设备），新构建配老补丁是它的正常形状。180 天阈值隐含「设备持续更新补丁」——
+停更设备全员中招。**盲测集的第一份误报由此现身**：不是规则坏了，是规则的隐含假设
+第一次被照亮。修法留档不动手（纪律：盲测行只打分，规则不为它动）：time 通道认
+EOL 信号，或「补丁早于 N 年 + 构建新」改判「补丁停更」而非「ROM 换了」。
+
+**qa**：qa_mi8_regression.py 从基线 FAIL（资产行里没有 MI 8）翻成 **OK exit 0**。

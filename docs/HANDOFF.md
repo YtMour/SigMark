@@ -456,3 +456,14 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   与 emulator-5554 双身份）；MI 8 中途 offline 一次，`adb reconnect offline` 救回；
   `am start -W` 在崩溃启动时会挂住，改用不带 -W 的 am start + pidof 判活。
 - kit 状态：1.43.11 装好后照 RUNBOOKS §3 走采集-上传-qa。
+
+## MI 8 回归轮（2026-12-17 第二场）
+
+- 上传成功但资产行缺席 → 根因：安装键 opt-in 没开（X-SigMark-Asset-Key 头没发）。
+  `POST /api/admin/device-assets/assign`（带 X-SigMark-Admin: 1）绑到新资产
+  `c49b703e`「MI 8 盲测对照组」→ qa 脚本 FAIL→OK。
+- 行形状：MI 8|dipper / 0x802+0x803 / S 0.75 / blindSet 剔除生效。
+- **盲测集第一份误报**：time.consistency 判 stock MI 8 conflict（构建 2021-10-28 vs
+  补丁 2020-12-01，EOL 设备停更补丁）。记名，规则不为盲测行动。
+- G8 左半齐：行在、diff 在、总账在。MIUI「USB 调试（安全设置）」打不开（INJECT_EVENTS
+  被拦）——不影响回归，只影响我远程点按钮。

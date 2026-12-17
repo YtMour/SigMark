@@ -12,6 +12,7 @@ Go 的常量与 Kotlin 的常量在编译期互不可见。而这个仓库已经
 | --- | --- | --- |
 | 2026-12-02 | `attestationChain` | Android 按统一 512 截断，半截 DER 被上游判成「链是假的」 |
 | 2026-12-04 | `fileIntegrity` | Android 按统一 512 截断，后半截路径断在中间 → `invalid_report` |
+| 2026-12-17 | `sensors.fingerprint` | 形状校验的 type 段写 1–6 位；MI 8 小米私有号段 8 位（33171027）→ 10 行合法器件被拒，整条指纹按「旧版写法」归档未读 |
 
 第二次是第一次的翻版，中间隔了两周，而且 AGENTS.md 第 11 条已经写过这条规则。
 **「记得」不管用，只有成对的数字能管住。**
@@ -28,6 +29,7 @@ Go 的常量与 Kotlin 的常量在编译期互不可见。而这个仓库已经
 | `kernelProvenance` | `kernelProvenanceMaxLen` | `lanKernelProvenanceLimit` | **1024** | 内核伪文件身份，8 段 |
 | `selinuxVendorEvidence` | `selinuxVendorMaxLen` | （通用 512） | **512** | 策略厂商指纹，12 个 token |
 | `fileIntegrity` | `fileIntegrityMaxLen` | `lanFileIntegrityLimit` | **4096** | 文件长度交叉校验，两段式 |
+| `sensors.fingerprint` | `sensorFingerprintMaxLen` | `lanSensorFingerprintLimit` | **4096** | 器件指纹聚合串，≤64 行 |
 | `overlayEvidence` | `overlayEvidenceMaxLen` | `overlayEvidenceMaxChars` | **200** | overlay 多路径证据串（字段集 25） |
 | 其它全部 | `textValid(..., 512)` | 通用 512 | **512** | — |
 
@@ -77,5 +79,6 @@ Android 上限 >= Go 上限
 | `kernelProvenance` | `kernelProvenanceWire`（`path|8段十六进制`，`;` 分隔，最多 8 组） |
 | `fileIntegrity` | `fileIntegrityWire`（`sizes=…` + 可选 `#domain=…`，路径必须绝对） |
 | `selinuxVendorEvidence` | `selinuxVendorWireValid`（正则 + 拒绝重复 token） |
+| `sensors.fingerprint` | `sensorFingerprintRow`/`sensorFingerprintText`（七段，type 1–10 位整数——厂商号段可到 8 位，别再收窄回 6 位） |
 
 守卫：`TestEverySpecialFieldHasAShapeCheck`（正样本必须过、坏样本必须拒）。

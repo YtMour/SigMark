@@ -250,7 +250,13 @@ func sensorsRules(key, value string) bool {
 // range/resolution/power/minDelay）。段内不许再出现 | 与 · ——分隔符一旦能从内容里
 // 长出来，行与行的边界就不是采集端排的那个顺序了。
 // 七段 = type + 六个数据段：首段跟在 type 后面没有前导竖线，其余五段各带一个。
-var sensorFingerprintRow = regexp.MustCompile(`^[0-9]{1,6}\|[^|·]{1,48}(\|[^|·]{1,48}){5}$`)
+//
+// type 是 1–10 位而不是 1–6 位（2026-12-17，MI 8 第一份 fs35 被打回来的形状）：
+// Sensor.type 是 int，厂商私有类型走自己的号段，小米用着 33171027 这种 8 位值。
+// 第一版写 {1,6} 时只见过的 Pixel 的 65538/131088——6 位封顶在那台机器上刚好成立，
+// 在 MI 8 上把 10 行合法器件全判成非法，整条指纹被按「旧版采集器的写法」归档未读。
+// 上限取 10 是 int 的位数，不再猜第二个「刚好」。
+var sensorFingerprintRow = regexp.MustCompile(`^[0-9]{1,10}\|[^|·]{1,48}(\|[^|·]{1,48}){5}$`)
 
 // sensorFingerprintText 判 sensors.fingerprint：≤64 行、每行过形状。
 // 行数上限 64 来自实测 37 项加余量；超过它宁可被拒也不能截断——半份器件清单

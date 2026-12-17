@@ -475,3 +475,11 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - G8 第二份门禁 diff：四行老资产全 unchanged，MI 8 单行 S 0.75→1；
   fleet avgS 纹丝不动 = 盲测剔除的活证。qa S=1 OK。
 - 黄金 drift 一行（ruleVersion）人读后重生成。
+
+## 指纹形状轮（2026-12-17 第四场）
+
+- MI 8 第一份 fs35 的 sensor.fingerprint 被服务端 type 段 {1,6} 拒了（小米私有
+  号段 8 位）→ 归档未读。改 {1,10}（int 位数），dipperStyle 真机 39 行钉住。
+- LIMIT-PAIRS 补一行事故 + 两行表。G8 diff 五行全 unchanged（协议层修复）。
+- 残余：bench 老 App 指纹截在 512（静默错形状），更新 App 即愈。
+- **等爸爸**：MI 8 整体获取 + 上传报告一次，指纹通道才复活（幂等回执不重校验）。

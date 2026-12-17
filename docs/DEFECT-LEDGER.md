@@ -3653,3 +3653,34 @@ digest 未登记——登记可升 agree）。qa OK reports=2。
 
 **残余（记名）**：MI 8 的指纹 digest 不在登记表——和 oriole digest 同一条流程
 （RUNBOOKS §3 三步），下轮登记表维护一起做。
+
+## 2026-12-17 R0 登记表补空：两条死通道复活 + MI 8 指纹 agree
+
+八方向审计的第一波（R0）：纯数据，零判定逻辑改动。
+
+**sm8450 容量阶梯**：13 份 NE2213 捕获（8f2ff9ec×11 + 6bbfb1ed×2 两个资产）
+阶梯 256/640/1024 + CmaTotal 448 MiB 一致 → 升为不变量（DEVICE-LIBRARY §二
+双样本纪律，13 份）。此前每份报告印的都是命名沉默——诚实但零信息。
+
+**dipper 指纹家族**：digest c8401ec6…（报告 4706f45f，39 行，六个私有 8 位
+号段）+ vendors qualcomm/akm/ams ag/bosch/xiaomi + 别名 dipper/mi 8/sdm845/
+xiaomi mi 8。MI 8 的 vendor 集合与 lemonadep/oriole 完全不同——小米器件上
+商品化厂商这条轴反而有区分度，但按纪律仍只作弱证据，定罪权在 digest 轴。
+
+**oriole digest 轴保持沉默（不是欠账）**：Pixel 6 三条内核通道 no-reference
+的原因不是登记表缺口——gs101 登记着（160/498/1024 + 652 MiB），是 **G2 降级**
+（链 Absent + 核集与声明同族）把三条一起压成 no-reference。解锁要一份带
+证明链的新 fs35 捕获。RUNBOOKS §3 三步流程仍在等。
+
+**守卫活证**：TestCapacitySilenceIsNamed 第二方向（名字表里的名字必须在登记表
+里且确实空着）当场红了一格——sm8450 补了阶梯但旧沉默理由没删。守卫抓住了
+自己的第一个「补了忘删」，正是它设计的用法。
+
+**G8 diff**（登记表判据 = 判定层，走门禁）：
+6bbfb1ed eval 6→8、8f2ff9ec eval 5→7（lemonadep 两通道 no-ref→agree）、
+c49b703e eval 4→5（指纹 no-ref→agree）；S 值全 1→1（evaluated 涨、agree 涨、
+比值不变）；dm1q + oriole unchanged；fleet avgS 0.9312 不变；ruleVersion 不
+bump（数据补空不是规则变更）。
+
+**残余**：oriole digest（Pixel 6 新捕获）+ sm8550/sm8250 等第二份样本
+（命名沉默仍是纪律）。

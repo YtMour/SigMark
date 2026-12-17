@@ -129,13 +129,22 @@ func TestSensorFingerprintShape(t *testing.T) {
 // 登记表的摘要轴必须与真机串对得上：有人改了 lemonadepStyle 或改了登记表，
 // 这条都会红——它钉的是「摘要」与「串」是同一台机器。
 func TestSensorFingerprintDigestMatchesRegistry(t *testing.T) {
-	want := "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1"
-	if got := sensorFingerprintDigest(lemonadepStyle); got != want {
-		t.Fatalf("lemonadepStyle 的摘要 = %s，登记表钉的是 %s", got, want)
-	}
-	family, ok := matchSensorFingerprintDigest(want)
-	if !ok || family.id != "lemonadep" {
-		t.Fatalf("摘要 %s 没有登记在 lemonadep 名下", want)
+	for _, pin := range []struct {
+		style string
+		want  string
+		id    string
+	}{
+		{lemonadepStyle, "17cdde330f7ae1593809aaf88f20f1d5c6cf4645a9ce4f802dc130e81e74eeb1", "lemonadep"},
+		// dipper 那行来自报告 4706f45f（MI 8，2026-12-17）——{1,10} 修复的真机样本。
+		{dipperStyle, "c8401ec61cd5370992f8ad2a3775d4469b57a91184418d6fdd287cf1a08969a8", "dipper"},
+	} {
+		if got := sensorFingerprintDigest(pin.style); got != pin.want {
+			t.Fatalf("%s 的摘要 = %s，登记表钉的是 %s", pin.id, got, pin.want)
+		}
+		family, ok := matchSensorFingerprintDigest(pin.want)
+		if !ok || family.id != pin.id {
+			t.Fatalf("摘要 %s 没有登记在 %s 名下", pin.want, pin.id)
+		}
 	}
 }
 

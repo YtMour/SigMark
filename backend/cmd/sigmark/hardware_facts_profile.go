@@ -55,8 +55,14 @@ var socProfiles = map[string]socProfile{
 	// 8 Gen 2 device would have been convicted by the exact rule this batch just tightened.
 	// No sample in the corpus is a real 8 Gen 2, which is why it had never shown up.
 	"sm8550": {"Snapdragon 8 Gen 2", set("0xd4e", "0xd4d", "0xd47", "0xd46"), []string{"adreno"}, "", 0},
-	// Snapdragon 8 Gen 1.
-	"sm8450": {"Snapdragon 8 Gen 1", set("0xd48", "0xd47", "0xd46"), []string{"adreno"}, "", 0},
+	// Snapdragon 8 Gen 1. Capacities and CmaTotal promoted 2026-12-17 from thirteen
+	// agreeing NE2213 (lemonadep) captures across two assets — the multi-sample
+	// invariant bar of DEVICE-LIBRARY §二, not a single-capture guess. Before this
+	// the channels printed named silence on every report ("登记了核集但 capacities
+	// 是命名沉默"), which is honest but carries zero information; with 13 samples
+	// the ladder 256/640/1024 and the 448 MiB pool are measured facts.
+	// 256/640/1024 = 1×X2-class + 3×A710-class + 4×A510-class in core order.
+	"sm8450": {"Snapdragon 8 Gen 1", set("0xd48", "0xd47", "0xd46"), []string{"adreno"}, "256/640/1024", 448},
 	// Snapdragon 865.
 	"sm8250": {"Snapdragon 865", set("0xd0d", "0xd05"), []string{"adreno"}, "", 0},
 	// Snapdragon 845: Cortex-A75 + A55, Adreno 630. Measured on a Mi 8 running the
@@ -123,7 +129,12 @@ var socProfiles = map[string]socProfile{
 var capacitySilenceReasons = map[string]string{
 	"mt6985": "实验台声明 mt6985 但硬件是 gs101，它的 cpu_capacity 读数是 gs101 的；舰队里没有真 mt6985 设备",
 	"sm8550": "报告库里没有声明 8 Gen 2 且带 cpu_capacity 读数的样本",
-	"sm8450": "报告库里没有声明 8 Gen 1 且带 cpu_capacity 读数的样本",
+	// sm8450 的沉默在 2026-12-17 解除：13 份 NE2213 捕获（两个资产）阶梯与
+	// CmaTotal 一致，升为不变量（见 socProfiles 注释）。名字表里的旧理由是
+	// 「报告库里没有声明 8 Gen 1 且带 cpu_capacity 读数的样本」——那份样本
+	// 一直在库里，只是当时没人把 13 份一致读数当不变量看。守卫
+	// TestCapacitySilenceIsNamed 的第二个方向（名字必须在登记表里且确实空着）
+	// 当场红了一格，正是它设计的用法。
 	"sm8250": "报告库里没有声明 865 且带 cpu_capacity 读数的样本",
 	"sdm845": "MI 8 的 stock kernel 4.9 不暴露 cpu_capacity；CmaTotal 是设备树值，不是 SoC 常量",
 	"sm8350": "2026-11-28 单份捕获，不升为不变量；等第二份独立样本",

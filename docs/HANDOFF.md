@@ -490,3 +490,14 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - 资产合并 5b8e30db → c49b703e（merge-preview + merge，undo 窗 24h）。
 - MI 8 行终态：reports=2 / S=1 / fingerprint no-reference。qa OK。
 - 残余：MI 8 指纹 digest 未登记（同 oriole 流程），下轮登记表维护。
+
+## R0 登记表补空轮（2026-12-17 第六场）
+
+- sm8450 阶梯 256/640/1024 + CmaTotal 448（13 份 NE2213 一致，升不变量）；
+  命名沉默表删 sm8450（守卫第二方向当场红一格抓住「补了忘删」）。
+- dipper 指纹家族登记（digest c8401ec6… 来自 4706f45f）；MI 8 指纹 agree。
+- oriole digest 轴保持沉默：G2 降级压着三条内核通道，等新 fs35 带链捕获。
+- G8 diff：两行 lemonadep eval +2、MI 8 eval +1、S 全不变、avgS 不变、
+  ruleVersion 不 bump。
+- 下一手：Pixel 6 装 1.43.11 + adb tap 整体获取/上传报告（stock 无 INJECT_EVENTS）
+  → oriole digest 登记。

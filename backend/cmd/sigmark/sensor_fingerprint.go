@@ -74,6 +74,18 @@ var sensorFingerprintFamilies = []sensorFingerprintFamily{
 		vendors:  []string{"stmicro", "memsic", "ams", "invensense", "google"},
 		declared: []string{"oriole", "pixel 6", "pixel_6", "gs101", "tensor"},
 	},
+	{
+		// MI 8 / dipper（Snapdragon 845）。digest 来自真机报告 4706f45f
+		// （1.43.11 的第一份 fs35 报告，2026-12-17）——39 行器件描述，含六个
+		// 小米私有 8 位类型号段（33171005/33171027/…），正是 {1,10} 那次修复
+		// 的真机样本。vendor 集合与 lemonadep/oriole 完全不同（qualcomm/akm/
+		// ams ag/bosch/xiaomi 对 stmicro/memsic/…），商品化厂商这条轴在小米
+		// 器件上反而有区分度——但按纪律它仍只作弱证据，定罪权在 digest 轴。
+		id:      "dipper",
+		digest:  "c8401ec61cd5370992f8ad2a3775d4469b57a91184418d6fdd287cf1a08969a8",
+		vendors: []string{"qualcomm", "akm", "ams ag", "bosch", "xiaomi"},
+		declared: []string{"dipper", "mi 8", "sdm845", "xiaomi mi 8"},
+	},
 }
 
 // sensorFingerprintVendors 把指纹串拆成小写 vendor 多重集与行数。

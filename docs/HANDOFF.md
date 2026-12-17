@@ -483,3 +483,10 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - LIMIT-PAIRS 补一行事故 + 两行表。G8 diff 五行全 unchanged（协议层修复）。
 - 残余：bench 老 App 指纹截在 512（静默错形状），更新 App 即愈。
 - **等爸爸**：MI 8 整体获取 + 上传报告一次，指纹通道才复活（幂等回执不重校验）。
+
+## 指纹复活轮（2026-12-17 第五场）
+
+- 重传 4706f45f：指纹 1422 字符 39 行入库，{1,10} 真机验证；opt-in 自动绑定通。
+- 资产合并 5b8e30db → c49b703e（merge-preview + merge，undo 窗 24h）。
+- MI 8 行终态：reports=2 / S=1 / fingerprint no-reference。qa OK。
+- 残余：MI 8 指纹 digest 未登记（同 oriole 流程），下轮登记表维护。

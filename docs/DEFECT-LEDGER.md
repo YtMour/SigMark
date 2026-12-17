@@ -3639,3 +3639,17 @@ bench 更新 App 即愈。
 
 **修后路径**：MI 8 要重采 + 重传（整体获取 → 上传报告）：同一样本重发是幂等回执
 （同 requestId 同 body），不会重新校验。
+
+## 2026-12-17 MI 8 重传：指纹复活 + 资产合并
+
+爸爸重采 + 重传（`4706f45f`，19:09）：fingerprint **AVAILABLE 1422 字符 39 行**——
+{1,10} 修复在真机上验证。自动绑定也通了：上传页开了 opt-in，X-SigMark-Asset-Key
+发出，新资产 `5b8e30db` 自动建。
+
+MI 8 短暂两行（c49b703e 旧 + 5b8e30db 新）→ merge-preview + merge：
+5b8e30db → c49b703e（有名字的那个）。行终态：reports=2、blind=True、S=1、
+sensor.fingerprint **no-reference**（39 行活着；vendor 签名不在弱证据签名表、
+digest 未登记——登记可升 agree）。qa OK reports=2。
+
+**残余（记名）**：MI 8 的指纹 digest 不在登记表——和 oriole digest 同一条流程
+（RUNBOOKS §3 三步），下轮登记表维护一起做。

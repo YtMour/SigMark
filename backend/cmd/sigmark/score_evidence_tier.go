@@ -61,6 +61,11 @@ type AttestationEvidence struct {
 	Claimed string
 	// RootKind is the verifier's answer, or "" when nothing was verified.
 	RootKind string
+	// RootFingerprint is the verifier's root fingerprint (sha256 of the root cert's DER,
+	// first 16 hex chars), or "" when nothing was verified. It is the chain's hardware
+	// identity: the S-board's cross-asset check asks "is the same hardware playing two
+	// roles?" and this is the only hardware-bound answer in the report.
+	RootFingerprint string
 	// Reason is the verifier's failure reason, or "" when it did not fail.
 	Reason string
 	// ChallengeChecked reports whether a challenge was compared at all. It is separate

@@ -132,6 +132,7 @@ func stateFromInputs(inputs attestationInputs, evidence *AttestationEvidence) {
 	result := VerifyAttestationChain(chainBytes, AttestationOptions{ExpectedChallenge: expectedChallenge})
 	// 验签器说的每一条都搬上来，不省略任何一项：报告要能分别说清「查了什么」「没查什么」。
 	evidence.RootKind, evidence.Reason = result.RootKind, result.Reason
+	evidence.RootFingerprint = result.RootFingerprint
 	evidence.ChallengeChecked = result.ChallengeChecked
 	evidence.SecurityLevel, evidence.VerifiedBootState = result.SecurityLevel, result.VerifiedBootState
 	decideState(result, evidence)

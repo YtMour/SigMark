@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {render} from './render-panel.mjs';
 
 // ROM 产物面板的三条纪律，与波2 的 originSplit 分显一一对应。
@@ -10,7 +10,15 @@ import {render} from './render-panel.mjs';
 //   全零时显示「产物 0」当结论      → 「没测」被读成「正常」
 //   conflicts 藏在 artifacts=1 里   → 自相矛盾没人看见
 
-const source = readFileSync(new URL('../src/rom-artifact-panel.tsx', import.meta.url), 'utf8');
+// 枚举 rom-artifact-panel*.tsx 而不是写死单个文件名：TestNoTestPinsASingleSourceFile
+// 盯着这一类——下一次拆分（计数/分显/产物表分文件）时，拼接全部匹配文件，
+// loadFunction 在拼接串上找函数，拆分不致静默变窄。
+const webSrc = new URL('../src/', import.meta.url);
+const source = readdirSync(webSrc)
+  .filter(name => name.startsWith('rom-artifact-panel'))
+  .sort()
+  .map(name => readFileSync(new URL(name, webSrc), 'utf8'))
+  .join('\n');
 
 // 从源码里取出纯函数（与 accuracy-panel.test.mjs 同一手法：大括号配对）。
 function loadFunction(name, arg = 'payload') {

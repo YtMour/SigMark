@@ -179,6 +179,9 @@ func surviveOf(parameters []Parameter, model string, capturedAtMs ...int64) surv
 	decl := surviveDecl{declaredID: declaredID, profile: profile, known: known,
 		coreSet: report.CoreSet, declaredText: surviveDeclaredText(read),
 		downgraded: downgraded, parameters: parameters}
+	// 链根指纹进报告行：汇总层的跨资产交叉检查读它。只有链验过/验败了才有值，
+	// absent/unread 没有根可说——空串就是空串，不冒充指纹。
+	report.RootFingerprint = attestationEvidence(decl.parameters).RootFingerprint
 
 	channels := []surviveChannel{
 		surviveChannelCoreSet(read, decl),
@@ -506,8 +509,9 @@ func surviveChannelAttestation(decl surviveDecl) surviveChannel {
 	attestation := attestationEvidence(decl.parameters)
 	switch attestation.State {
 	case AttestationStateVerified:
-		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveAgree,
-			"链条已验签：" + attestation.RootKind + "；安全级别 " + attestation.SecurityLevel}
+		return surviveChannel{teeAttestationChannelKey, "TEE 硬件证明", layerTEE, surviveAgree,
+			"链条已验签：" + attestation.RootKind + "；安全级别 " + attestation.SecurityLevel +
+				"；链根 " + attestation.RootFingerprint}
 	case AttestationStateRejected:
 		return surviveChannel{"tee.attestation", "TEE 硬件证明", layerTEE, surviveConflict,
 			"链校验失败：" + attestation.Reason}

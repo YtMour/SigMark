@@ -3910,3 +3910,32 @@ Google 硬件根不分厂商、不分设备，真 OP10Pro 和伪装 NE2213 抓�
 - `rom-artifact-panel.test.mjs` 被 TestNoTestPinsASingleSourceFile 抓了
   （写死单个 .tsx 文件名）——改成 readdirSync 枚举 `rom-artifact-panel*`
   前缀拼接，拆分不致静默变窄。
+
+## 2026-12-18 R5·W5③ + W1③：MI 8 tee 记名边界 + 别名重命名
+
+**W5③ MI 8 tee 调查**：
+
+- 现场：c49b703e 的 `tee.attestation` = unread，「这次采集没带证明链」。
+  两份报告（bf27becf / 4706f45f）都是 `attestationChain=UNAVAILABLE`
+  + `attestationChallenge=UNAVAILABLE`（status=UNAVAILABLE，值 null）。
+- keyProtection note 原文：「临时密钥加解密通过。**硬件认证不可用**
+  （ProviderException: Failed to generate attestation certificate chain）；
+  ro.hardware.keystore 为空，该机型可能没有 TEE 认证实现，按未知处理。」
+- challengeBinding=**self-issued**（全舰队唯一一份——其余 4 个资产都是
+  server-issued）。App 1.43.11 / fs35 / androidApi=29（Android 10）。
+- **结论 = 记名边界，不是 bug**：MI 8（SDM845）有 TEE（TrustZone）但
+  没有 KeyMint attestation HAL。KeyMint 需要 API 31+（Android 12），
+  MI 8 跑 Android 10（API 29）→ KeyMaster HAL（pre-KeyMint）不支持
+  attestation cert chain 生成。App 正确报告 UNAVAILABLE + note，服务端
+  正确分类 self-issued。`tee.attestation=unread` 是硬件/ROM 限制。
+- 残余：MI 8 tee 通道永远是 unread，除非刷 Android 12+ ROM（KeyMint HAL）。
+  这是**记名边界**（同 overlaySoc 的「RKP 重 provision 限制」族）。
+
+**W1③ MI 8 别名 CJK 重命名**：
+
+- 现场：device_assets.label = `MI 8 ?????`（hex `4d492038203f3f3f3f3f`，
+  5 个 0x3f = ASCII ?，不是 mojibake 字节——CJK 字符在写入 DB 前就已经
+  被替换成 ?，编码损失发生在 app/服务端写入路径）。
+- 原始 5 个 CJK 字符不可恢复。重命名为 `MI 8`（clean ASCII）。
+- 没有 UPDATE device_assets SET label 的 API 路由（label 在 INSERT 时设定），
+  直接 SQL UPDATE。S=1 不变，5 资产行全在。

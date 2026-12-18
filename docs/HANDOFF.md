@@ -574,3 +574,15 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
 - **记名残余**：8f2ff9ec 三把设备根要设备波次钉死；9ce43551 hist-root 要 oriole
   fs35 带链才能升格；MI 8 链 UNAVAILABLE = W5③ tee challenge 入口。
 - 下一手：W5③ MI 8 tee 调查 → W1③ MI 8 别名 CJK 重命名 → 设备波次。
+
+## R5·W5③ + W1③：MI 8 tee 记名边界 + 别名重命名（2026-12-18 第十二场·续）
+
+- **W5③ MI 8 tee**：c49b703e 两份报告 attestationChain/Challenge=UNAVAILABLE。
+  keyProtection note：「ProviderException: Failed to generate attestation
+  certificate chain；ro.hardware.keystore 为空」。challengeBinding=self-issued
+  （全舰队唯一）。API 29（Android 10）→ KeyMaster HAL 无 attestation。
+  **记名边界**：MI 8 有 TEE 但没 KeyMint attestation HAL，tee 通道永远 unread。
+- **W1③ MI 8 别名**：device_assets.label=`MI 8 ?????`（hex 4d492038203f3f3f3f3f，
+  0x3f 占位，CJK 在写入前已丢失）。无 UPDATE API 路由，直接 SQL 重命名为 `MI 8`。
+- 残余表更新：MI 8 tee + MI 8 别名 → 已闭合。剩 6 条开放残余。
+- 下一手：设备波次（W1① 版本漂移升级 + W2 fs35 双采）。

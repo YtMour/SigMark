@@ -132,10 +132,10 @@ W4 的 App 改动跟着 W2 的包一起发（省一次安装）。
 |---|---|---|
 | oriole 诚实 fs35 报告 | 无（Pixel 6 披着 NE2213 壳） | L1① |
 | lemonadep digest 轴 | 命名沉默（守卫钉着） | L1② |
-| MI 8 tee 挑战值 | 从没 issued | L5③ |
+| MI 8 tee 挑战值 | **R5·W5③ 闭合：记名边界**（API 29 / KeyMaster HAL 无 attestation；App 正确报 UNAVAILABLE，服务端正确分类 self-issued） | 已闭合 |
 | overlaySoc 样本 2/2 | pending-retest | L5① |
 | G6 产物登记处 | 记名边界（成本>攻击面） | L5② |
-| MI 8 别名 CJK 乱码 | 「MI 8 ??????」 | L4③ |
+| MI 8 别名 CJK 乱码 | **R5·W1③ 闭合：重命名为 `MI 8`**（0x3f 占位，原文不可恢复，无 UPDATE API 路由） | 已闭合 |
 | 版本漂移 3/5 资产 | 1.27.1/1.27.5/1.28.2 | L4① |
 | V3 L1 rro 多代号 | overlaySoc 双样本接住 | L5① |
 | V3 L3 真机出声/沉默 | 被 G7/G8 吸收 | 已闭合 |

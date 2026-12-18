@@ -3939,3 +3939,114 @@ Google 硬件根不分厂商、不分设备，真 OP10Pro 和伪装 NE2213 抓�
 - 原始 5 个 CJK 字符不可恢复。重命名为 `MI 8`（clean ASCII）。
 - 没有 UPDATE device_assets SET label 的 API 路由（label 在 INSERT 时设定），
   直接 SQL UPDATE。S=1 不变，5 资产行全在。
+
+## 2026-12-18 R5·设备波次：三设备采集 + W2 反伪装调查 + 链根漂移实测
+
+### 波次范围
+
+R5 目标 `goal-31fcc1fd` 第四段：把 W3·L2（RootKind×declaration 交叉）和 W5③
+（MI 8 tee 记名边界） shipped 之后的设备波次——用 adb 连着的设备逐台采集 +
+上传，清版本漂移，实测链根漂移检测。
+
+### 设备清单与连接状态
+
+| 设备 | 序列号 | 资产 | 连接 | 采集 | 上传 |
+|---|---|---|---|---|---|
+| 实验台 NX789S | `127.0.0.1:5555` | 无（未绑） | adb tcp | 257 项 | ✓ `4f52a825`（unbound, 1.43.11 fs35 server-issued） |
+| Pixel 6（伪装 NE2213） | `<SERIAL-PIXEL6>` | `6bbfb1ed` | adb | 292 项 | ✓ `39a60d64`（bound 6bbfb1ed, 1.43.11 fs35 server-issued, chain AVAILABLE） |
+| MI 8 | `<SERIAL-MI8>` | `c49b703e` | adb | 266 项（本地 12:58:36） | ✗ 上传按钮卡住（见下） |
+| OP10Pro | — | `8f2ff9ec` | **未连** | — | — |
+| dm1q | — | `00e18d1c` | **未连** | — | — |
+
+### 实验台 NX789S（`4f52a825`）
+
+- 1920×1080 横屏。整体获取 257 项 → 上传报告 → dialog 批量上传完成 成功4 失败1。
+- 失败 1 = 12-17 14:48:44 的 WIPETEST 报告（HTTP 400 invalid_report，旧字段契约）。
+- `4f52a825`：1.43.11，fs35 server-issued，capturedAt 1797569385853，**unbound**
+  （NX789S 从未绑定任何资产；6 份历史 NX789S 报告全 unbound）。
+- 版本漂移审计 unbound 分布 +3 WIPETEST 1.41.0。
+
+### Pixel 6 伪装采集（`39a60d64`）
+
+- 锁屏唤醒：`KEYCODE_WAKEUP` + `KEYCODE_MENU` + swipe（首次截图全黑 15580B）。
+- 整体获取 292 项（270 已获取，22 待确认），12:51:01。
+- 上传报告 → dialog 显示旧 pending auto-upload 成功1 → 重新整体获取 → 上传报告
+  → dialog 批量上传完成 成功1 失败0 → `39a60d64` bound `6bbfb1ed`。
+- **链根漂移实测**：`39a60d64` 的 attestationChain 根 = `4ca2daf5a0bb03bd`，
+  旧报告根 = `912c3f51`。rootCrossAssetRewrite **drift note 触发**：
+  「资产内链根 2 个：重新置provisioned 或换过硬件，链根不再是单一硬件身份」。
+  这是 W3·L2 在真实设备波次上的首次实测触发。
+- tee channel：chain 已验签 GOOGLE_HARDWARE，安全级别 TRUSTED_ENVIRONMENT。
+- 本机判定（8aef67b7）：档位 B（有疑点）分值 78 覆盖 0.94，
+  -30 HARDWARE_CHANNEL_CONFLICT（ram_dispersion 12 GiB vs 7.44 GiB），
+  -15 OVERLAY_PATH_CONFLICT（rro=lemonadep、product_dir=ym）。
+
+### MI 8 采集（`c49b703e`，上传卡住）
+
+- 唤醒困难：`mWakefulness=Asleep`，`input keyevent 26/82/224` 全无效，
+  `svc power stayon true` 后 Awake。锁屏 `wm dismiss-keyguard` 解锁。
+- **MIUI 杂志锁屏 overlay 阻挡触摸**：`com.mfashiongallery.emag/.lks.minusonescreen.
+  overlay.OverlayService` 窗口覆盖在 SigMark 上方，`input tap` 不响应。
+  `am force-stop com.mfashiongallery.emag` 后触摸恢复。
+- 整体获取 → capture time 12:56:05 → 但 `lan-samples.db` 只有 2 条旧样本
+  （ba830ac6 + 63deb242，均已 uploaded）。新采集**没有创建新 sample 行**。
+- 上传报告按钮无响应（0 pending samples → dialog 无内容可显示）。
+- **记名残余**：MI 8 的 整体获取 只刷新显示时间，不创建新 sample（266 项数据
+  未变化 → app 去重）。需要数据变化或手动 force-capture 才能产生新报告。
+  MI 8 最新报告 4706f45f（12-17，1.43.11）已是最新版本，无漂移。
+
+### W2 反伪装调查（Pixel 6 → oriole honest）
+
+伪装机制完整逆向：
+
+1. **系统属性投影**：`persist.ym.profile.*` 约 120 条属性，构成完整 OnePlus 10 Pro
+   身份档案——model=NE2213、device=lemonadep、brand=OnePlus、
+   fingerprint=`OnePlus/OP515BL1/lemonadep:14/UKQ1.230924.001/...`、
+   serial=`33GWGQGJW01I`、IMEI=`869623051123999`、SIM=CSL 45400、
+   位置=武汉 drift 模式、camera schema=8 等。
+2. **per-UID 属性命名空间**：`run-as com.sigmark.app getprop ro.product.model`
+   返回 NE2213，shell `getprop` 返回 Pixel 6。属性服务按 app UID 映射到
+   `persist.ym.profile.*` 命名空间。
+3. **app 读取路径**：SystemCollector.kt L128 `value("model", ..., "Build.MODEL",
+   "应用进程视角") { Build.MODEL }`——Build.MODEL 在 app 进程内被属性投影覆盖。
+4. **管理入口**：`com.ym.romtools`（YM Tools，versionName 14.20261113.4，
+   WRITE_SECURE_SETTINGS 权限）——但 UI 里只有 ROM 信息/壁纸素材/配置与调试/
+   显示电源声音/系统维护，**没有 profile 开关**。profile 由 YM ROM init 脚本设置。
+5. **禁用路径**：`persist.ym.profile.enabled=1` → 需 root 或 romtools 写权限。
+   Pixel 6 无 su（`su: inaccessible or not found`），shell `setprop` 被拒。
+   `cmd property` 服务不存在。
+6. **记名边界**：W2 反伪装需要 root（Magisk/KSU）或 YM ROM 的 profile 管理入口。
+   当前只有 shell 权限 → 无法禁用 → Pixel 6 永远以 NE2213 身份采集 →
+   `9ce43551`（oriole honest）的最新报告停留在 1.28.2 → 漂移不清。
+
+### 版本漂移审计（波次后）
+
+```
+舰队最大版本：1.43.11 (105)
+绑资产的最新报告（漂移 3 / 共 5）：
+  8f2ff9ec   1.27.1 (62)    2026-12-14  ← 漂移（OP10Pro 未连）
+  00e18d1c   1.27.5 (66)    2026-12-04  ← 漂移（dm1q 未连）
+  9ce43551   1.28.2 (73)    2026-12-07  ← 漂移（需反伪装）
+  6bbfb1ed   1.43.11 (105)  2026-12-18       ← 波次刷新 ✓
+  c49b703e   1.43.11 (105)  2026-12-17       ← 已是最新
+```
+
+### survivability API（波次后）
+
+```
+00e18d1c: S=0.6    eval=5  root=ed0b5773c2b8e934  model=NE2213
+8f2ff9ec: S=0.857  eval=7  root=cf3953d41aac04f2  model=NE2213
+6bbfb1ed: S=0.875  eval=8  root=4ca2daf5a0bb03bd  model=NE2213  ← 新根！drift note 触发
+c49b703e: S=1      eval=5  root=                  model=MI 8   ← tee 边界（self-issued 无链）
+9ce43551: S=1      eval=5  root=                  model=Pixel 6 ← chain Absent（旧报告无链）
+```
+
+### 记名残余（波次后）
+
+1. **8f2ff9ec 漂移**：OP10Pro 设备未连 adb → 无法采集新报告清漂移。
+2. **00e18d1c 漂移**：dm1q 设备未连 adb → 同上。
+3. **9ce43551 漂移**：需反伪装（root 禁用 persist.ym.profile）→ oriole honest 采集。
+4. **MI 8 上传卡住**：整体获取 不创建新 sample（数据去重）→ 上传按钮 0 pending。
+   MI 8 最新 4706f45f 已 1.43.11，无漂移影响。
+5. **6bbfb1ed 链根漂移**：912c3f51 → 4ca2daf5a0bb03bd，drift note 已触发（实测验证）。
+   这是**预期行为**（重新置provisioned 或换硬件），不是缺陷。

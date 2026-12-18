@@ -586,3 +586,50 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   0x3f 占位，CJK 在写入前已丢失）。无 UPDATE API 路由，直接 SQL 重命名为 `MI 8`。
 - 残余表更新：MI 8 tee + MI 8 别名 → 已闭合。剩 6 条开放残余。
 - 下一手：设备波次（W1① 版本漂移升级 + W2 fs35 双采）。
+
+## R5·设备波次：三设备采集 + W2 反伪装调查 + 链根漂移实测（2026-12-18 第十三场）
+
+### 波次执行
+
+adb 连着的设备逐台采集 + 上传，清版本漂移，实测 W3·L2 链根漂移检测。
+
+| 设备 | 采集 | 上传 | 结果 |
+|---|---|---|---|
+| 实验台 NX789S | 257 项 | ✓ `4f52a825` | unbound, 1.43.11 fs35 server-issued |
+| Pixel 6（NE2213 伪装） | 292 项 | ✓ `39a60d64` | bound 6bbfb1ed, 1.43.11 fs35, **链根漂移触发** |
+| MI 8 | 266 项（本地） | ✗ | 上传按钮卡住（0 pending samples） |
+| OP10Pro | — | — | 未连 adb |
+| dm1q | — | — | 未连 adb |
+
+### 关键发现
+
+1. **链根漂移实测触发**：`39a60d64` 根 = `4ca2daf5a0bb03bd`，旧根 = `912c3f51`。
+   rootCrossAssetRewrite drift note：「资产内链根 2 个：重新置provisioned 或换过硬件」。
+   W3·L2 在真实设备波次上的首次实测。
+2. **MIUI 杂志锁屏 overlay 阻挡触摸**：`com.mfashiongallery.emag` 的
+   `.lks.minusonescreen.overlay.OverlayService` 覆盖 SigMark，`input tap` 不响应。
+   `am force-stop com.mfashiongallery.emag` 解决。
+3. **MI 8 整体获取 不创建新 sample**：266 项数据未变 → app 去重 → `lan-samples.db`
+   只有 2 条旧样本 → 上传按钮 0 pending。MI 8 最新 4706f45f 已 1.43.11，无漂移。
+4. **W2 反伪装完整逆向**：`persist.ym.profile.*` 约 120 条属性构成 OnePlus 10 Pro
+   身份档案。per-UID 属性命名空间（app 进程 getprop 返回 NE2213，shell 返回 Pixel 6）。
+   `com.ym.romtools`（YM Tools）管理但 UI 无 profile 开关。禁用需 root。
+   Pixel 6 无 su → **记名边界**。
+5. **MI 8 唤醒**：`svc power stayon true` + `wm dismiss-keyguard`（keyevent 全无效）。
+
+### 版本漂移（波次后）
+
+3/5 漂移：8f2ff9ec 1.27.1（OP10Pro 未连）、00e18d1c 1.27.5（dm1q 未连）、
+9ce43551 1.28.2（需反伪装）。6bbfb1ed + c49b703e 已 1.43.11。
+
+### survivability（波次后）
+
+6bbfb1ed root 4ca2daf5a0bb03bd（新根，drift note 触发）；
+c49b703e root 空（MI 8 tee 边界）；9ce43551 root 空（oriole chain Absent）。
+
+### 下一手
+
+- **R5 闭合**：ledger + HANDOFF + leak audit + commit + push + goal complete。
+- 开放残余（波次后）：8f2ff9ec 漂移（OP10Pro 未连）、00e18d1c 漂移（dm1q 未连）、
+  9ce43551 漂移（需反伪装 root）、MI 8 上传卡住（数据去重）、
+  oriole fs35、lemonadep digest、overlaySoc 2/2、G6 登记处、rro 多代号。

@@ -130,13 +130,14 @@ W4 的 App 改动跟着 W2 的包一起发（省一次安装）。
 
 | 残余 | 状态 | 归宿 |
 |---|---|---|
-| oriole 诚实 fs35 报告 | 无（Pixel 6 披着 NE2213 壳） | L1① |
+| oriole 诚实 fs35 报告 | 无（Pixel 6 披着 NE2213 壳）。**R5·设备波次 W2 调查**：伪装 = `persist.ym.profile.*` 约 120 条属性 per-UID 投影（app 进程 getprop 返回 NE2213，shell 返回 Pixel 6）。`com.ym.romtools` 管理但 UI 无 profile 开关。禁用需 root，Pixel 6 无 su → **记名边界** | L1① |
 | lemonadep digest 轴 | 命名沉默（守卫钉着） | L1② |
 | MI 8 tee 挑战值 | **R5·W5③ 闭合：记名边界**（API 29 / KeyMaster HAL 无 attestation；App 正确报 UNAVAILABLE，服务端正确分类 self-issued） | 已闭合 |
 | overlaySoc 样本 2/2 | pending-retest | L5① |
 | G6 产物登记处 | 记名边界（成本>攻击面） | L5② |
 | MI 8 别名 CJK 乱码 | **R5·W1③ 闭合：重命名为 `MI 8`**（0x3f 占位，原文不可恢复，无 UPDATE API 路由） | 已闭合 |
-| 版本漂移 3/5 资产 | 1.27.1/1.27.5/1.28.2 | L4① |
+| MI 8 整体获取 不创建新 sample | **R5·设备波次记名**：266 项数据未变 → app 去重 → `lan-samples.db` 0 pending → 上传按钮无内容。MI 8 最新 4706f45f 已 1.43.11，无漂移影响 | 记名（无漂移影响） |
+| 版本漂移 3/5 资产 | 1.27.1/1.27.5/1.28.2。**R5·设备波次后仍 3/5**：8f2ff9ec（OP10Pro 未连 adb）、00e18d1c（dm1q 未连 adb）、9ce43551（需反伪装 root 禁用 persist.ym.profile）。6bbfb1ed + c49b703e 已 1.43.11 | L4① |
 | V3 L1 rro 多代号 | overlaySoc 双样本接住 | L5① |
 | V3 L3 真机出声/沉默 | 被 G7/G8 吸收 | 已闭合 |
 | 12-08 裁剪其余 6 份 trash | 语料裁剪残余 | 记名（不 restore） |

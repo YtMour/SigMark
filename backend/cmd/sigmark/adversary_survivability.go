@@ -80,6 +80,10 @@ const (
 // 拼错的表现是「改写永远不触发」，而不是报错。
 const overlaySocChannelKey = "build.overlaySoc"
 
+// teeAttestationChannelKey 是 TEE 硬件证明通道的键。链根交叉检查（rootCrossAssetRewrite）
+// 与通道本体按同一个常量找行，字符串字面量散落两处迟早漂。
+const teeAttestationChannelKey = "tee.attestation"
+
 const (
 	surviveVerdictConsistent   = "consistent"
 	surviveVerdictDisguised    = "disguised"
@@ -118,6 +122,10 @@ type surviveReport struct {
 	Agree         int              `json:"agree"`
 	Conflicts     int              `json:"conflicts"`
 	Gaps          []string         `json:"gaps,omitempty"`
+	// RootFingerprint 是这份报告证明链的链根指纹（sha256 前 16 位 hex），
+	// 无链或链解不开时为空。汇总层的跨资产交叉检查读它：同一个指纹出现在
+	// 两个资产名下 = 同一块硬件在演两个角色。
+	RootFingerprint string `json:"rootFingerprint,omitempty"`
 }
 
 // surviveAsset 是一台机器（资产）的当前状态 + 身份统计。

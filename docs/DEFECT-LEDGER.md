@@ -3843,3 +3843,70 @@ tsc --noEmit 干净。
   lemonadep 空轴；残余 = oriole 诚实 fs35 报告（解除伪装后再采）。
 - §4 版本漂移审计 + §5 git push noreply 署名（repo-local config、
   NativeCommandError 红字不等于失败、443 抖动重推）。
+
+## 2026-12-18 R5·L2 链根指纹交叉：TEE 通道从「验签了吗」升级到「这是谁的链」
+
+**问题**：`tee.attestation` 通道只回答「链验过没有」（GOOGLE_HARDWARE + 挑战值
+匹配 → agree）。但全舰队 13 条活体链验签后 RootKind 全是 GOOGLE_HARDWARE——
+Google 硬件根不分厂商、不分设备，真 OP10Pro 和伪装 NE2213 抓在同一个顶根下。
+验签通过 = 链是真的，不等于链是**这台设备**的。跨资产身份分裂（同一块硬件
+演两个角色）在旧通道里完全不可见。
+
+**取证**（13 条活体链，`output/r5-chains.txt` → 临时 Go 测试解析）：
+
+- 两种链形状：5 证书（`[leaf, O=TEE 设备根, Droid CA3, Droid CA2, Key Attestation
+  CA1]`）和 4 证书（`[leaf, SERIALNUMBER, SERIALNUMBER, SERIALNUMBER 根]`）。
+- 5 证书链的 certs[1]（`CN=<40hex>,O=TEE`）是设备 TEE 密钥，**按置备稳定**：
+  fab2f4ed（dm1q + 8f2ff9ec 部分报告）和 912c3f51（6bbfb1ed + 8f2ff9ec 最新）
+  各跨资产稳定。叶证书每次现签（13 条 md5 全不同），链 md5 当设备身份天然失效。
+- 4 证书链的根（SERIALNUMBER=f92009e8）会被**重签**：同密钥同 DN，但
+  notBefore/notAfter 不同 → DER 不同 → sha256(Raw) 在两份报告之间漂。
+  **RawSubject（DER 编码的 subject DN）才稳定**。
+- osPatch 全部 202607（除 5a03dfbc=202409），os=140000，vbState=2 unlocked——
+  patch level 交叉被 RKP 重 provision 限制，判别力不如链根。
+
+**实现**（7 处编辑 + 1 个测试文件）：
+
+1. `AttestationResult.RootFingerprint`（attestation_verify.go）：sha256(RawSubject)
+   前 16 位 hex，在 `attestationResolveRootAnchor` 之前算（被拒的链也带得上）。
+2. `attestationDeviceIdentityFingerprint`（attestation_verify_chain.go）：从链顶
+   往下走，跳过 Google 共享 CA（Droid CA2/CA3/Key Attestation CA1 + O=Google），
+   第一个非共享证书就是设备置备身份。用 RawSubject 不用 Raw（4 证书根重签问题）。
+3. `AttestationEvidence.RootFingerprint`（score_evidence_tier.go）+ 传播
+   （score_evidence_tier_evidence.go）。
+4. `surviveReport.RootFingerprint`（adversary_survivability.go）+ 
+   `teeAttestationChannelKey` 常量。
+5. `surviveChannelAttestation` detail 追加「链根 <fp>」（channels.go）+
+   `surviveOf` 把指纹写进报告行。
+6. `surviveBucket.rootFingerprints` + `surviveFleetRoots`（fleet 指纹→资产集合
+   + 资产→机型文案）+ `rootCrossAssetRewrite`（aggregate.go）：四种形状三条纪律
+   （flip / agree / hist-note / drift-note），分母重算，drift note 在 flip 路径
+   也追加。
+7. `adversary_root_fingerprint_test.go`：5 条测试（flip / unique / unread-note /
+   drift-note / verifier-unit）。
+
+**G8 门禁 diff**（before=`output/r5-before.json`，after=部署后）：
+
+| 资产 | S before → after | tee | 注记 |
+|------|------------------|-----|------|
+| 00e18d1c (dm1q) | 0.8 → 0.6 | agree → conflict | flip：根 fab2f4ed 与 8f2ff9ec 共享 |
+| 6bbfb1ed (Pixel 6 伪装) | 0.875 → 0.75 | agree → conflict | flip：根 912c3f51 与 8f2ff9ec 最新共享 |
+| 8f2ff9ec (真 OP10Pro) | 1.0 → 0.857 | agree → conflict | flip + drift：3 把设备根（fab2f4ed→08e4e25e→912c3f51） |
+| 9ce43551 (oriole 诚实) | 1.0 → 1.0 | unread → unread | hist-root：历史根 08e4e25e 与 8f2ff9ec 共享，最新报告没带链 |
+| c49b703e (MI 8) | 1.0 → 1.0 | unread → unread | （无链，UNAVAILABLE） |
+
+舰队 avgS 0.9069 → 0.9069（3 翻 2 稳，分母变了但均值不变——翻的都是高分资产）。
+
+**记名残余**：
+
+- 8f2ff9ec 的 3 把设备根是**真换过硬件**（fab2f4ed=实验台 12-03、
+  08e4e25e=oriole 12-07、912c3f51=Pixel 6 12-09 latest）——同一块硬件在
+  12-07→12-09 之间换了 TEE。drift note 记名了，但「换了哪台」要靠设备波次
+  （W2 fs35 双采）才能钉死。
+- 9ce43551 的 hist-root note 只说不升格（缺证据不冒充冲突），但「这台就是
+  8f2ff9ec 那块硬件」要等 oriole 诚实 fs35 报告（W2）带链才能升格。
+- MI 8 的链是 UNAVAILABLE（参数行 status=UNAVAILABLE，值 null）——
+  W5③ tee challenge 调查的入口。
+- `rom-artifact-panel.test.mjs` 被 TestNoTestPinsASingleSourceFile 抓了
+  （写死单个 .tsx 文件名）——改成 readdirSync 枚举 `rom-artifact-panel*`
+  前缀拼接，拆分不致静默变窄。

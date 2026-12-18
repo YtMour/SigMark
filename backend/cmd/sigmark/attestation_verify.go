@@ -141,6 +141,12 @@ type AttestationResult struct {
 	Trusted bool
 	// RootKind is one of the AttestationRoot* constants.
 	RootKind string
+	// RootFingerprint is the first 16 hex chars of sha256 over the root certificate's
+	// DER, set whenever the chain reaches a root — accepted or not. It is the chain's
+	// hardware identity: the leaf is signed fresh per capture, but the root is stable per
+	// provisioning, so the same fingerprint under two assets is the same TEE key, i.e.
+	// the same hardware wearing two masks. The S-board's cross-asset check reads it.
+	RootFingerprint string
 	// FailedAt names the stage that rejected the chain: "chain", "chain[0]",
 	// "chain[1]", "root", "leaf.extension", "challenge", "revocation", or "" on
 	// success.
@@ -296,6 +302,9 @@ func verifyAttestationChain(chain []byte, anchor *rsa.PublicKey, opts Attestatio
 	if rej != nil {
 		return rej.apply(result)
 	}
+	// 链根指纹在锚判定**之前**算：设备身份在链的中间，与顶根是否被认可无关
+	// （被拒的自签链同样有设备身份）。见 attestationDeviceIdentityFingerprint。
+	result.RootFingerprint = attestationDeviceIdentityFingerprint(certs)
 	if rej = attestationResolveRootAnchor(root, anchor, &result); rej != nil {
 		return rej.apply(result)
 	}

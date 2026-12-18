@@ -17,8 +17,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -206,6 +208,51 @@ func attestationCheckChainRoot(certs []*x509.Certificate) (*x509.Certificate, *a
 		return nil, attestationReject(AttestationReasonRootSignature, "root", err.Error())
 	}
 	return root, nil
+}
+
+// attestationDeviceIdentityFingerprint 从链顶往下走，跳过 Google 共享 CA，
+// 第一个非共享证书就是这台设备的置备身份——它的 RawSubject（DER 编码的 subject DN）
+// 的 sha256 前 16 位 hex 即链根指纹。
+//
+// ## 为什么不是顶根
+//
+// 顶根是 Google 的（Key Attestation CA1 / Google Hardware Attestation Root），
+// **所有**通过验签的链都抓在同一个顶根下——拿顶根当设备指纹，等于给全舰队发了
+// 同一张身份证，跨资产检查会翻成一团。真正的设备身份在中间：5 证书链里是
+// `CN=<40hex>,O=TEE` 的设备 TEE 中间证书（fab2f4ed / 912c3f51），4 证书链里
+// SERIALNUMBER 根 f92009e8 本身就是顶（没有 Google 共享段可跳）。
+//
+// ## 为什么用 RawSubject 而不是 Raw
+//
+// 4 证书链的根证书（SERIALNUMBER=f92009e8）会被**重签**：同一把密钥、同一个
+// subject DN，但 notBefore/notAfter 不同（每份报告现签），所以 DER 字节不同。
+// sha256(Raw) 在两份报告之间会漂，sha256(RawSubject) 不会——subject DN 是
+// 设备根密钥的名字，重签不改它。5 证书链的 certs[1]（O=TEE 设备根）DER 本身
+// 就稳定（同一份中间证书），但用 RawSubject 对两种链形状一致。
+//
+// ## 共享段的判定
+//
+// Google 公开中间证书只有三个 CN：Droid CA2 / Droid CA3 / Key Attestation CA1。
+// 加上 O=Google 的组织名双保险，避免名字碰巧撞上。
+func attestationDeviceIdentityFingerprint(certs []*x509.Certificate) string {
+	for i := len(certs) - 1; i >= 1; i-- {
+		if !attestationIsGoogleSharedCert(certs[i]) {
+			sum := sha256.Sum256(certs[i].RawSubject)
+			return hex.EncodeToString(sum[:])[:16]
+		}
+	}
+	// 整条链都是共享段（2 证书链：叶 + Google 根，模拟器形状）——退回到根本身。
+	// 模拟器的链就是它的身份，共享也共享得诚实。
+	sum := sha256.Sum256(certs[len(certs)-1].RawSubject)
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+func attestationIsGoogleSharedCert(cert *x509.Certificate) bool {
+	switch cert.Subject.CommonName {
+	case "Droid CA2", "Droid CA3", "Key Attestation CA1":
+		return strings.Contains(cert.Subject.String(), "Google")
+	}
+	return false
 }
 
 // attestationResolveRootAnchor 是第 4 步：根的签名必须验在一把被认可的钥匙下。

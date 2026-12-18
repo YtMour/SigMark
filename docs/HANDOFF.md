@@ -554,3 +554,23 @@ Web 修改前按 [仓库约定](../AGENTS.md) 使用 Modern Web Guidance。浏�
   记名残余表（V3 移交 10 条）。
 - 元教训：看板的可信度也是判定对象——登记面/分母/采集面/判据/趋势五面审计。
 - R0–R4 全轮收工：54ad8c4 → 62a40f3 → 09e4f52 → 991bf5b → ea47c62 → R4。
+
+## R5·L2 链根指纹交叉轮（2026-12-18 第十二场）
+
+- **取证**：13 条活体链解析（临时 Go 测试 + psql dump）。两种链形状：
+  5 证书（O=TEE 设备根 + Droid CA3/CA2/CA1）和 4 证书（SERIALNUMBER 根）。
+  叶证书每次现签（md5 全不同），根按置备稳定。4 证书根被重签（同密钥同 DN，
+  notBefore 不同）→ sha256(Raw) 漂，sha256(RawSubject) 稳。
+- **实现**：`attestationDeviceIdentityFingerprint`（从链顶往下跳过 Google 共享 CA，
+  第一个非共享证书的 RawSubject sha256 前 16 位 = 设备硬件身份证）。
+  `rootCrossAssetRewrite`（aggregate 层）：四种形状三条纪律（flip / agree /
+  hist-note / drift-note），分母重算，drift note 在 flip 路径也追加。
+- **G8 diff**：dm1q 0.8→0.6（flip fab2f4ed↔8f2ff9ec）、6bbfb1ed 0.875→0.75
+  （flip 912c3f51↔8f2ff9ec latest）、8f2ff9ec 1→0.857（flip + drift 3 根）、
+  9ce43551 hist-root note、c49b703e 无链。舰队 avgS 不变（0.9069）。
+- **测试**：5 条新测试（flip / unique / unread-note / drift-note / verifier-unit）
+  + rom-artifact-panel.test.mjs 改 readdirSync 枚举（TestNoTestPinsASingleSourceFile
+  抓的）。
+- **记名残余**：8f2ff9ec 三把设备根要设备波次钉死；9ce43551 hist-root 要 oriole
+  fs35 带链才能升格；MI 8 链 UNAVAILABLE = W5③ tee challenge 入口。
+- 下一手：W5③ MI 8 tee 调查 → W1③ MI 8 别名 CJK 重命名 → 设备波次。

@@ -35,7 +35,18 @@ R0b 证明登记表会记错主人（lemonadep 的 digest 是 oriole 的），R1
 - 完成定义：两个资产行的 sensor.fingerprint 都有判定状态（agree/conflict/
   no-reference 三态之一，不是 unread）；lemonadep 空轴钉被源报告 id 换掉。
 
-### L2 · Attestation RootKind × 声明厂商交叉
+### L2 · Attestation RootKind × 声明厂商交叉 → **R5·L2 已闭合（链根指纹交叉）**
+
+> **2026-12-18 闭合注记**：V4 设想的「RootKind × 声明厂商」交叉被取证数据
+> **部分否决**——13 条活体链全部 ROOT=GOOGLE_HARDWARE（RKP 时代 GMS 设备都
+> root 在 Google 硬件认证根下），真 OP10Pro 也是。根×厂商不分厂商，判别力为零。
+> 链 md5 交叉也死（叶证书每次现签，13 条 md5 全不同）。**最终形状 = 链根指纹
+> 交叉**：从链顶跳过 Google 共享 CA，第一个非共享证书的 RawSubject sha256 前 16 位
+> = 设备硬件身份证。跨资产共享 = 同一块硬件演两个角色。详见 DEFECT-LEDGER
+> R5·L2 节 + `attestationDeviceIdentityFingerprint` + `rootCrossAssetRewrite`。
+> G8 diff：dm1q 0.8→0.6（flip fab2f4ed↔8f2ff9ec）、6bbfb1ed 0.875→0.75
+> （flip 912c3f51↔8f2ff9ec latest）、8f2ff9ec 1→0.857（flip + drift 3 根）、
+> 9ce43551 hist-root note。
 
 - 现场：916f5143（dm1q restore 后）的 `tee.attestation` = **agree**——
   链验签 GOOGLE_HARDWARE + TRUSTED_ENVIRONMENT，挑战值绑定合法。

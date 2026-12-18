@@ -50,6 +50,11 @@ type surviveBucket struct {
 	// 双样本阈值只保证「两份样本」，不保证「同一颗芯片」——集合大于一就是
 	// 两份样本各说各的代号，洗白形状（波3 红队边界）在行层注记出来。
 	overlayTokens map[string]bool
+	// rootFingerprints 是这台资产历份报告证明链的链根指纹集合。链根是硬件身份
+	// （叶证书每次采集现签，根按置备稳定），跨资产的交叉检查读它：同一个指纹
+	// 出现在两个资产名下 = 同一块硬件在演两个角色。集合大于一 = 资产内根漂移
+	// （重新置备或换过硬件）。
+	rootFingerprints map[string]bool
 }
 
 // surviveAggregate 把报告折成资产行。纯函数，测试直接喂数据。
@@ -60,9 +65,28 @@ type surviveBucket struct {
 // 「清单读失败」与「清单是空的」在下游长得一模一样，纪律就只能靠注释守。
 func surviveAggregate(captures []assetSurviveCapture, blind surviveBlindSet) ([]surviveAsset, surviveFleet) {
 	buckets, order := surviveBuckets(captures)     // ① 收集：每份采集 → 资产桶
-	rows := surviveRows(buckets, order, blind)     // ② 判定：桶 → 行（并集 + 最新 + 排序）
+	fleetRoots, models := surviveFleetRoots(buckets) // ①·半：链根 → 资产集合 + 资产 → 机型文案
+	rows := surviveRows(buckets, order, blind, fleetRoots, models) // ② 判定：桶 → 行（并集 + 最新 + 排序）
 	fleet := surviveFleetOf(rows, captures, blind) // ③④ 结论：舰队计数 + 缺口并集
 	return rows, fleet
+}
+
+// surviveFleetRoots 是链根交叉检查的舰队半边：指纹 → 出过这个指纹的资产集合，
+// 外加资产 → 机型文案（冲突注记里要点名「另一副面具长什么样」）。
+func surviveFleetRoots(buckets map[string]*surviveBucket) (map[string]map[string]bool, map[string]string) {
+	fleetRoots := map[string]map[string]bool{}
+	models := map[string]string{}
+	for assetID, item := range buckets {
+		for root := range item.rootFingerprints {
+			if fleetRoots[root] == nil {
+				fleetRoots[root] = map[string]bool{}
+			}
+			fleetRoots[root][assetID] = true
+		}
+		identity := strings.TrimSpace(item.latest.Model) + " " + strings.TrimSpace(item.latest.Device)
+		models[assetID] = strings.TrimSpace(identity)
+	}
+	return fleetRoots, models
 }
 
 // surviveBuckets 是阶段 ①：按资产 id 分桶；order 记住首次出现的顺序，行序才稳定。
@@ -79,7 +103,7 @@ func surviveBuckets(captures []assetSurviveCapture) (map[string]*surviveBucket, 
 		item, ok := buckets[capture.AssetID]
 		if !ok {
 			item = &surviveBucket{identities: map[string]bool{}, coreSets: map[string]bool{},
-				overlayTokens: map[string]bool{}}
+				overlayTokens: map[string]bool{}, rootFingerprints: map[string]bool{}}
 			buckets[capture.AssetID] = item
 			order = append(order, capture.AssetID)
 		}
@@ -99,6 +123,9 @@ func surviveFold(item *surviveBucket, capture assetSurviveCapture) {
 	}
 	if capture.Report.CoreSet != "" {
 		item.coreSets[capture.Report.CoreSet] = true
+	}
+	if capture.Report.RootFingerprint != "" {
+		item.rootFingerprints[capture.Report.RootFingerprint] = true
 	}
 	if capture.Report.Survivability != nil {
 		item.values = append(item.values, *capture.Report.Survivability)
@@ -123,10 +150,11 @@ func surviveFold(item *surviveBucket, capture assetSurviveCapture) {
 }
 
 // surviveRows 是阶段 ②：桶 → 行，然后排序。
-func surviveRows(buckets map[string]*surviveBucket, order []string, blind surviveBlindSet) []surviveAsset {
+func surviveRows(buckets map[string]*surviveBucket, order []string, blind surviveBlindSet,
+	fleetRoots map[string]map[string]bool, models map[string]string) []surviveAsset {
 	rows := make([]surviveAsset, 0, len(buckets))
 	for _, assetID := range order {
-		rows = append(rows, surviveRowOf(assetID, buckets[assetID], blind.excludes(assetID)))
+		rows = append(rows, surviveRowOf(assetID, buckets[assetID], blind.excludes(assetID), fleetRoots, models))
 	}
 	surviveSortRows(rows)
 	return rows
@@ -134,12 +162,16 @@ func surviveRows(buckets map[string]*surviveBucket, order []string, blind surviv
 
 // surviveRowOf 把一台机器的桶折成一行：身份与核集**取并集**（历史折叠），
 // 结论与 S 取「最新一份」——红方每改一次，看板要动。
-func surviveRowOf(assetID string, item *surviveBucket, blind bool) surviveAsset {
+func surviveRowOf(assetID string, item *surviveBucket, blind bool,
+	fleetRoots map[string]map[string]bool, models map[string]string) surviveAsset {
 	// G7 改写发生在建行之前：VerdictText 与 S 都要读改写后的通道表，
 	// 否则行上会出现「pending-retest 的通道却还计在分母里」的自相矛盾行。
 	latest := item.latest
 	overlayPendingRetest(&latest, item)
 	overlayTokenSpreadNote(&latest, item)
+	// R5·L2：链根是硬件身份证。跨资产共享 → conflict；只注记不升格的形状在
+	// rootCrossAssetRewrite 里分开说。同样发生在建行之前，分母才跟得上状态。
+	rootCrossAssetRewrite(&latest, item, fleetRoots, models, assetID)
 	row := surviveAsset{
 		AssetID:     assetID,
 		Reports:     item.reports,
@@ -242,6 +274,114 @@ func overlayTokenSpreadNote(report *surviveReport, item *surviveBucket) {
 			channel.Detail = channel.Detail + note
 			report.Channels[i] = channel
 		}
+	}
+}
+
+// rootCrossAssetRewrite 是链根交叉检查的跨资产半边（R5·L2）。
+//
+// ## 为什么链根是硬件身份证
+//
+// 证明链的叶证书每次采集都现签（13 条活体链 md5 全不同，含同一台机器的多份），
+// 链 md5 当设备身份天然失效；但**根证书按置备稳定**——O=TEE 中间证书的 CN 或
+// SERIALNUMBER 根是设备 TEE 密钥，硬件绑定、不可伪造。2026-12-18 的取证：
+// dm1q（916f5143）与真 OP10Pro 报告（33882861 等）共享设备根 fab2f4ed…，
+// oriole 诚实报告（5a03dfbc）与 OP10Pro 报告（e57ef97e 等）共享根 f92009e8…，
+// 相隔 6 秒的两份报告说的是同一块硬件的两副面具。
+//
+// ## 四种形状，三条纪律
+//
+//   - 链已验签 + 根与 ≥2 个资产共享 → **conflict**（同一块硬件在演第二个角色），
+//     分母重算（agree-1/conflicts+1）；
+//   - 链已验签 + 根唯一 → 不动（保持 agree）；
+//   - 最新报告无链、历史根跨资产 → **只注记不升格**：缺证据不冒充冲突，
+//     与 overlay「unread 样本不垫高阈值」同族；
+//   - 资产内多根 → **注记**（重新置备或换过硬件，根不再是单一硬件身份）。
+//
+// 没有缺口行：pending-retest 是「缺样本」，根冲突是「样本说了话」——
+// 前者要缺口占位，后者不占。
+func rootCrossAssetRewrite(report *surviveReport, item *surviveBucket,
+	fleetRoots map[string]map[string]bool, models map[string]string, assetID string) {
+	report.Channels = append([]surviveChannel(nil), report.Channels...)
+	idx := -1
+	for i, channel := range report.Channels {
+		if channel.Key == teeAttestationChannelKey {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	roots := sortedSet(item.rootFingerprints)
+	sharedRoots := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if len(fleetRoots[root]) >= 2 {
+			sharedRoots = append(sharedRoots, root)
+		}
+	}
+	shared := map[string]bool{}
+	for _, root := range sharedRoots {
+		shared[root] = true
+	}
+	channel := report.Channels[idx]
+	// 资产内多根注记：翻不翻 conflict 都要说——8f2ff9ec 历史上换过三把设备根
+	// （fab2f4ed → 08e4e25e → 912c3f51），翻 conflict 的同时也该看见「根在漂」。
+	driftNote := ""
+	if len(roots) >= 2 {
+		driftNote = "；资产内链根 " + strconv.Itoa(len(roots)) +
+			" 个：重新置备或换过硬件，链根不再是单一硬件身份"
+	}
+	// 升格：最新这份的链验过，且它的根在别的资产名下也出现过。
+	if channel.State == surviveAgree && report.RootFingerprint != "" && shared[report.RootFingerprint] {
+		others := make([]string, 0, 2)
+		for other := range fleetRoots[report.RootFingerprint] {
+			if other != assetID {
+				if model := models[other]; model != "" {
+					others = append(others, other[:8]+"（"+model+"）")
+				} else {
+					others = append(others, other[:8])
+				}
+			}
+		}
+		channel.State = surviveConflict
+		channel.Detail += "；链根是硬件身份证：" + report.RootFingerprint +
+			" 同时出现在资产 " + strings.Join(others, "、") +
+			"——叶证书每次采集现签，根按置备稳定；同一个根 = 同一块硬件在演第二个角色" +
+			driftNote
+		report.Channels[idx] = channel
+		agree, evaluated := 0, 0
+		for _, c := range report.Channels {
+			switch c.State {
+			case surviveAgree:
+				agree++
+				evaluated++
+			case surviveConflict:
+				evaluated++
+			}
+		}
+		report.Agree = agree
+		report.Evaluated = evaluated
+		report.Conflicts = evaluated - agree
+		if evaluated == 0 {
+			report.Survivability = nil
+		} else {
+			value := float64(agree) / float64(evaluated)
+			report.Survivability = &value
+		}
+		return
+	}
+	// 只注记的两种形状：历史根跨资产（最新报告没链来证明它）、资产内多根。
+	notes := make([]string, 0, 2)
+	if channel.State != surviveAgree && len(sharedRoots) > 0 {
+		notes = append(notes, "历史链根 "+strings.Join(sharedRoots, "/")+
+			" 也出现在其它资产名下——这台资产是同一块硬件，只是最新报告没带链来证明它")
+	}
+	if driftNote != "" {
+		notes = append(notes, strings.TrimSpace(driftNote))
+	}
+	if len(notes) > 0 {
+		channel.Detail = strings.TrimSpace(channel.Detail + "；" + strings.Join(notes, "；"))
+		report.Channels[idx] = channel
 	}
 }
 

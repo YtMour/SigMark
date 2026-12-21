@@ -270,3 +270,75 @@ func TestGoogleSharedCertOrgFallback(t *testing.T) {
 		t.Fatal("叶证书不该判共享")
 	}
 }
+// TestDeviceIdentityFingerprintFourCertStaticChain：四证书 SERIALNUMBER 静态链
+// （叶 → SERIALNUMBER TEE 中间 → SERIALNUMBER 中间 → SERIALNUMBER 自签根）。
+// 与五条链（O=TEE 设备中间 + Google 共享段）不同：四证书链没有 Google 共享段
+// 可跳，SERIALNUMBER 根本身就是顶——attestationIsGoogleSharedCert 不认它
+// （无 O=Google LLC、CN 不在名单），于是从根下走第一个非共享就是根本身。
+// 2026-12-21 链级取证钉住：5feb967f（OnePlus NE2213，12-21 重新置换）4 证书链，
+// root SERIALNUMBER=f92009e853b6b045 → 5A4D038B5F527D8B，与 oriole/OP10Pro 早期
+// 静态链同根——rootCrossAssetRewrite 跨资产改写抓住。
+// RawSubject 抗重签：根每份报告现签（notBefore 变），subject DN 不变，指纹稳定。
+func TestDeviceIdentityFingerprintFourCertStaticChain(t *testing.T) {
+	gen := func() *rsa.PrivateKey {
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatalf("gen key: %v", err)
+		}
+		return k
+	}
+	leafKey, teeKey, midKey, rootKey := gen(), gen(), gen(), gen()
+	nb := time.Date(2022, 1, 25, 23, 29, 0, 0, time.UTC)
+	na := time.Date(2032, 1, 23, 0, 0, 0, 0, time.UTC)
+	mk := func(tmpl, parent *x509.Certificate, pub any, priv *rsa.PrivateKey) *x509.Certificate {
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, priv)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return c
+	}
+	base := func(sn int64) x509.Certificate {
+		return x509.Certificate{SerialNumber: big.NewInt(sn), NotBefore: nb, NotAfter: na,
+			KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+			BasicConstraintsValid: true, IsCA: true, SignatureAlgorithm: x509.SHA256WithRSA}
+	}
+	// root: SERIALNUMBER=f92009e853b6b045, self-signed, no O=Google LLC
+	rootT := base(9)
+	rootT.Subject = pkix.Name{SerialNumber: "f92009e853b6b045"}
+	root := mk(&rootT, &rootT, &rootKey.PublicKey, rootKey)
+	// intermediate: SERIALNUMBER=dcae60d3
+	midT := base(8)
+	midT.Subject = pkix.Name{SerialNumber: "dcae60d37a5279d50b65477621a60160"}
+	mid := mk(&midT, root, &midKey.PublicKey, rootKey)
+	// tee: SERIALNUMBER=f4933424 (device TEE intermediate, static 2022 dates)
+	teeT := base(7)
+	teeT.Subject = pkix.Name{SerialNumber: "f4933424f4b13f6ebcbd06be22111582"}
+	tee := mk(&teeT, mid, &teeKey.PublicKey, midKey)
+	// leaf
+	leafT := base(1)
+	leafT.Subject = pkix.Name{CommonName: "Android Keystore Key"}
+	leafT.IsCA = false
+	leaf := mk(&leafT, tee, &leafKey.PublicKey, teeKey)
+
+	certs := []*x509.Certificate{leaf, tee, mid, root}
+	fp := attestationDeviceIdentityFingerprint(certs)
+	rootSum := sha256.Sum256(root.RawSubject)
+	want := hex.EncodeToString(rootSum[:])[:16]
+	if fp != want {
+		t.Fatalf("fingerprint = %q, want root (cert[3]) %q — four-cert chain root is the top", fp, want)
+	}
+	// stability: re-sign root with same subject DN, different notBefore → RawSubject stable
+	root2T := rootT
+	root2T.NotBefore = nb.Add(24 * time.Hour)
+	root2T.NotAfter = na.Add(48 * time.Hour)
+	root2 := mk(&root2T, &root2T, &rootKey.PublicKey, rootKey)
+	root2Sum := sha256.Sum256(root2.RawSubject)
+	if hex.EncodeToString(root2Sum[:])[:16] != want {
+		t.Fatalf("re-signed root fingerprint drifted: %q vs %q — RawSubject must be stable",
+			hex.EncodeToString(root2Sum[:])[:16], want)
+	}
+}

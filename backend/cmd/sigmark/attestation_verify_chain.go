@@ -219,7 +219,7 @@ func attestationCheckChainRoot(certs []*x509.Certificate) (*x509.Certificate, *a
 // 顶根是 Google 的（Key Attestation CA1 / Google Hardware Attestation Root），
 // **所有**通过验签的链都抓在同一个顶根下——拿顶根当设备指纹，等于给全舰队发了
 // 同一张身份证，跨资产检查会翻成一团。真正的设备身份在中间：5 证书链里是
-// `CN=<40hex>,O=TEE` 的设备 TEE 中间证书（fab2f4ed / 912c3f51），4 证书链里
+// `CN=<32hex>,O=TEE` 的设备 TEE 中间证书（fab2f4ed / 912c3f51），4 证书链里
 // SERIALNUMBER 根 f92009e8 本身就是顶（没有 Google 共享段可跳）。
 //
 // ## 为什么用 RawSubject 而不是 Raw

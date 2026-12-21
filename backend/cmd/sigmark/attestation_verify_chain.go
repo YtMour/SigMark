@@ -248,6 +248,13 @@ func attestationDeviceIdentityFingerprint(certs []*x509.Certificate) string {
 }
 
 func attestationIsGoogleSharedCert(cert *x509.Certificate) bool {
+	// 设备 TEE 中间证书挂 O=TEE；Google 自家 CA 挂 O=Google LLC。组织名是 CA rotation
+	// 的兜底——Google 换一个新 CN（Droid CA4 之类）也逃不掉，CN 名单退居双保险。
+	// 2026-12-21 链级取证：39a60d64 五条链 cert[1]=CN=56cc01ca…,O=TEE（设备身份），
+	// cert[2..4]=Droid CA3/CA2/Key Attestation CA1（O=Google LLC，共享段）。
+	if strings.Contains(cert.Subject.String(), "O=Google LLC") {
+		return true
+	}
 	switch cert.Subject.CommonName {
 	case "Droid CA2", "Droid CA3", "Key Attestation CA1":
 		return strings.Contains(cert.Subject.String(), "Google")

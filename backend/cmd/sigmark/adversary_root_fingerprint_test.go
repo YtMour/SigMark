@@ -9,8 +9,13 @@ package main
 // 跨资产共享 = 同一块硬件在演第二个角色。
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +181,92 @@ func TestVerifyAttestationChainSetsRootFingerprint(t *testing.T) {
 	again := VerifyAttestationChain(fixture.DER, AttestationOptions{})
 	if again.RootFingerprint != result.RootFingerprint {
 		t.Fatalf("同链两次指纹不同：%q vs %q", result.RootFingerprint, again.RootFingerprint)
+	}
+}
+
+// TestDeviceIdentityFingerprintSkipsGoogleSharedCerts：五条链
+// （叶 → 设备 TEE 中间 O=TEE → Droid CA3 → Droid CA2 → Key Attestation CA1）。
+// 指纹必须落在第一个非共享证书（设备 TEE 中间证书）上，不是 Google 顶根——
+// 顶根全舰队共享，拿它当身份证等于给所有设备发同一张卡。
+// 2026-12-21 链级取证钉住：39a60d64 实链 cert[1]=CN=56cc01ca…,O=TEE →
+// 4CA2DAF5A0BB03BD；5aaaa50e cert[1]=CN=912c3f51…,O=TEE → CF3953D41AAC04F2。
+func TestDeviceIdentityFingerprintSkipsGoogleSharedCerts(t *testing.T) {
+	gen := func() *rsa.PrivateKey {
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatalf("gen key: %v", err)
+		}
+		return k
+	}
+	leafKey, teeKey, ca3Key, ca2Key, rootKey := gen(), gen(), gen(), gen(), gen()
+	nb := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	na := time.Date(2035, 1, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(tmpl, parent *x509.Certificate, pub any, priv *rsa.PrivateKey) *x509.Certificate {
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, priv)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return c
+	}
+	base := func(sn int64) x509.Certificate {
+		return x509.Certificate{SerialNumber: big.NewInt(sn), NotBefore: nb, NotAfter: na,
+			KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+			BasicConstraintsValid: true, IsCA: true, SignatureAlgorithm: x509.SHA256WithRSA}
+	}
+	rootT := base(5)
+	rootT.Subject = pkix.Name{CommonName: "Key Attestation CA1", OrganizationalUnit: []string{"Android"},
+		Organization: []string{"Google LLC"}, Country: []string{"US"}}
+	root := mk(&rootT, &rootT, &rootKey.PublicKey, rootKey)
+	ca2T := base(4)
+	ca2T.Subject = pkix.Name{CommonName: "Droid CA2", Organization: []string{"Google LLC"}}
+	ca2 := mk(&ca2T, root, &ca2Key.PublicKey, rootKey)
+	ca3T := base(3)
+	ca3T.Subject = pkix.Name{CommonName: "Droid CA3", Organization: []string{"Google LLC"}}
+	ca3 := mk(&ca3T, ca2, &ca3Key.PublicKey, ca2Key)
+	teeT := base(2)
+	teeT.Subject = pkix.Name{CommonName: "56cc01ca97c18a657a76448f16e737b6", Organization: []string{"TEE"}}
+	tee := mk(&teeT, ca3, &teeKey.PublicKey, ca3Key)
+	leafT := base(1)
+	leafT.Subject = pkix.Name{CommonName: "Android Keystore Key"}
+	leafT.IsCA = false
+	leaf := mk(&leafT, tee, &leafKey.PublicKey, teeKey)
+
+	certs := []*x509.Certificate{leaf, tee, ca3, ca2, root}
+	fp := attestationDeviceIdentityFingerprint(certs)
+	teeSum := sha256.Sum256(tee.RawSubject)
+	want := hex.EncodeToString(teeSum[:])[:16]
+	if fp != want {
+		t.Fatalf("fingerprint = %q, want cert[1] (TEE intermediate) %q", fp, want)
+	}
+	rootSum := sha256.Sum256(root.RawSubject)
+	rootFP := hex.EncodeToString(rootSum[:])[:16]
+	if fp == rootFP {
+		t.Fatalf("fingerprint = Google root %q — shared-skip broken", fp)
+	}
+}
+
+// TestGoogleSharedCertOrgFallback：CA rotation 兜底——CN 名单外的新 Google CA
+// （Droid CA4 之类）只要挂 O=Google LLC 就判共享；设备 TEE 中间证书挂 O=TEE
+// 不判共享。2026-12-21 修：CN 名单是主判据，组织名是 rotation 后的第二道闸。
+func TestGoogleSharedCertOrgFallback(t *testing.T) {
+	rotated := &x509.Certificate{Subject: pkix.Name{CommonName: "Droid CA4", Organization: []string{"Google LLC"}}}
+	if !attestationIsGoogleSharedCert(rotated) {
+		t.Fatal("O=Google LLC 的新 CA 应判共享（rotation 兜底）")
+	}
+	tee := &x509.Certificate{Subject: pkix.Name{CommonName: "56cc01ca97c18a657a76448f16e737b6", Organization: []string{"TEE"}}}
+	if attestationIsGoogleSharedCert(tee) {
+		t.Fatal("设备 TEE 中间证书（O=TEE）不该判共享")
+	}
+	known := &x509.Certificate{Subject: pkix.Name{CommonName: "Droid CA3", Organization: []string{"Google LLC"}}}
+	if !attestationIsGoogleSharedCert(known) {
+		t.Fatal("已知 Droid CA3 仍应判共享")
+	}
+	device := &x509.Certificate{Subject: pkix.Name{CommonName: "Android Keystore Key"}}
+	if attestationIsGoogleSharedCert(device) {
+		t.Fatal("叶证书不该判共享")
 	}
 }

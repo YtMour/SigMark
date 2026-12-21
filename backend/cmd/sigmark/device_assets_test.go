@@ -11,17 +11,21 @@ func TestDeviceAssetGuards(t *testing.T) {
 	other := "00000000-0000-4000-8000-000000000002"
 	if !(deviceAssignment{IDs: []string{id}, Label: "MI 8 / bench"}).valid() ||
 		!(deviceAssignment{IDs: []string{id}, AssetID: other}).valid() ||
-		!(assetMerge{Source: id, Target: other, Confirmed: true}).valid() {
+		!(assetMerge{Source: id, Target: other, Confirmed: true}).valid() ||
+		!(deviceAssetRelabel{AssetID: id, Label: "Pixel 6 / bench"}).valid() {
 		t.Fatal("valid device operations were rejected")
 	}
 	if (deviceAssignment{IDs: []string{id, id}, Label: "QA"}).valid() ||
 		(deviceAssignment{IDs: []string{id}, Label: "QA", AssetID: other}).valid() ||
 		(assetMerge{Source: id, Target: id, Confirmed: true}).valid() ||
-		(assetMerge{Source: id, Target: other}).valid() {
+		(assetMerge{Source: id, Target: other}).valid() ||
+		(deviceAssetRelabel{AssetID: id, Label: ""}).valid() ||
+		(deviceAssetRelabel{AssetID: id, Label: strings.Repeat("x", 61)}).valid() ||
+		(deviceAssetRelabel{AssetID: "not-a-uuid", Label: "QA"}).valid() {
 		t.Fatal("invalid device operations were accepted")
 	}
 	router := (server{token: "test-token"}).routes()
-	for _, route := range []string{"/api/admin/device-assets/assign", "/api/admin/device-assets/merge", "/api/admin/device-assets/merges/" + id + "/undo"} {
+	for _, route := range []string{"/api/admin/device-assets/assign", "/api/admin/device-assets/relabel", "/api/admin/device-assets/merge", "/api/admin/device-assets/merges/" + id + "/undo"} {
 		for _, tc := range []struct {
 			token, mark string
 			code        int
@@ -66,6 +70,7 @@ func TestRepositoryReadTokenCannotUseAdminOrMutationRoutes(t *testing.T) {
 		{"GET", "/field-dictionary", 200},
 		{"GET", "/device-assets/merges", 403}, {"GET", "/settings", 403}, {"GET", "/builds", 403},
 		{"POST", "/device-assets/merge", 403}, {"POST", "/reports/export", 403},
+		{"POST", "/device-assets/relabel", 403},
 		{"POST", "/device-assets/merges/00000000-0000-4000-8000-000000000001/undo", 403},
 		{"POST", "/login", 401},
 	} {

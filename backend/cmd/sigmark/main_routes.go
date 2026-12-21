@@ -214,6 +214,7 @@ func (s server) routes() http.Handler {
 				admin.Post("/regression-baselines", s.createBaseline)
 				admin.Delete("/regression-baselines/{id}", s.deleteBaseline)
 				admin.Post("/device-assets/assign", s.assignDeviceAsset)
+				admin.Post("/device-assets/relabel", s.relabelDeviceAsset)
 				admin.Get("/device-assets/merge-preview", s.previewAssetMerge)
 				admin.Get("/device-assets/merges", s.listAssetMerges)
 				admin.Post("/device-assets/merge", s.mergeDeviceAsset)

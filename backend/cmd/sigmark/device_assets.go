@@ -132,6 +132,54 @@ func (s server) assignDeviceAsset(w http.ResponseWriter, r *http.Request) {
 	send(w, 200, map[string]any{"assetId": a.AssetID, "assigned": updated.RowsAffected()})
 }
 
+// deviceAssetRelabel 是 assign 的 relabel 半边：assign 只在 INSERT 新资产时带
+// label（AssetID 非空时 Label 必须为空），已有资产改名没有通道——一台 OnePlus
+// 资产被误标成 Pixel 6，只能 DB 直改。本端点补上这条通道。
+type deviceAssetRelabel struct {
+	AssetID string `json:"assetId"`
+	Label   string `json:"label"`
+}
+
+func (a deviceAssetRelabel) valid() bool {
+	return requestPattern.MatchString(a.AssetID) && strings.TrimSpace(a.Label) != "" && textValid(a.Label, 60)
+}
+
+func (s server) relabelDeviceAsset(w http.ResponseWriter, r *http.Request) {
+	var a deviceAssetRelabel
+	if decodeStrict(http.MaxBytesReader(w, r.Body, 4096), &a) != nil || !a.valid() {
+		fail(w, 400, "invalid_device_asset_relabel")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(714301,5527)`); err != nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	var label string
+	err = tx.QueryRow(ctx, `UPDATE device_assets SET label=$2 WHERE id=$1 RETURNING label`,
+		a.AssetID, strings.TrimSpace(a.Label)).Scan(&label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 404, "device_asset_not_found")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	if tx.Commit(ctx) != nil {
+		fail(w, 503, "storage_unavailable")
+		return
+	}
+	send(w, 200, map[string]any{"assetId": a.AssetID, "label": label})
+}
+
 type assetMerge struct {
 	Source    string `json:"source"`
 	Target    string `json:"target"`

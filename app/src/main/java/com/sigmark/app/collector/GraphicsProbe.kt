@@ -33,14 +33,27 @@ private var cachedProbe: Pair<Long, GraphicsProbe>? = null
 internal fun probeGraphics(): GraphicsProbe {
     val now = SystemClock.elapsedRealtime()
     cachedProbe?.let { (at, probe) -> if (now - at in 0..probeCacheMs) return probe }
+    val probe = runProbe()
+    // Some drivers answer the first pbuffer context with a working GL_VERSION but a null
+    // GL_RENDERER (observed on a NE2213 capture: probe=pass, version=3.2, renderer=null).
+    // A second context on a fresh worker thread usually returns the string; retry once and
+    // keep whichever attempt produced a renderer. The cache only stores non-null results,
+    // so a failed first attempt never masks a good second one.
+    val finalProbe = if (probe.renderer == null && probe.version != null) {
+        val retry = runProbe()
+        if (retry.renderer != null) retry else probe
+    } else probe
+    if (finalProbe.renderer != null || finalProbe.version != null) cachedProbe = SystemClock.elapsedRealtime() to finalProbe
+    return finalProbe
+}
+
+private fun runProbe(): GraphicsProbe {
     val task = try { probeWorker.submit<GraphicsProbe> { readback() } }
     catch (_: RejectedExecutionException) { return GraphicsProbe("not_completed", "busy") }
-    val probe = try { task.get(1_800, TimeUnit.MILLISECONDS) }
+    return try { task.get(1_800, TimeUnit.MILLISECONDS) }
     catch (_: TimeoutException) { task.cancel(true); GraphicsProbe("not_completed", "timeout") }
     catch (_: InterruptedException) { task.cancel(true); Thread.currentThread().interrupt(); GraphicsProbe("not_completed", "interrupted") }
     catch (_: Exception) { GraphicsProbe("not_completed", "driver_error") }
-    if (probe.renderer != null || probe.version != null) cachedProbe = SystemClock.elapsedRealtime() to probe
-    return probe
 }
 
 // A driver string is vendor text, not a device identifier. Keep it short and printable.

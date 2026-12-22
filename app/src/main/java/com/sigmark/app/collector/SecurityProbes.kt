@@ -275,6 +275,7 @@ internal fun overlayReading(
     maps: String?,
     directories: Map<OverlayDir, DirScan> = emptyMap(),
     declaredSku: String? = null,
+    declaredSoc: String? = null,
 ): OverlayReading {
     val denied = mutableListOf<String>()
     val text = maps.orEmpty()
@@ -338,7 +339,15 @@ internal fun overlayReading(
         skuCandidates.size == 1 -> skuCandidates.single()
         else -> skuCandidates.sorted().joinToString(",")
     }
-    val soc = socCandidates.sorted().joinToString(",").ifEmpty { null }
+    // The soc: side segment is normally a build artifact (a Ym...Gs101Overlay platform
+    // RRO name seen in maps). Devices whose overlays are codename-shaped (oriole, ym)
+    // carry no such name, so the segment would be empty and the Go overlaySoc channel
+    // would stay unread even though the device declared a SoC. Fall back to the declared
+    // SoC so the channel still has something to compare — the artifact arm keeps priority
+    // because it is the stronger signal.
+    val soc = socCandidates.sorted().joinToString(",").ifEmpty {
+        declaredSoc?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+    }
 
     // 通道行与旁证行分开：**拼串时要能给冲突行腾位置**。
     //
@@ -433,7 +442,8 @@ internal fun SectionBuilder.securityEnvironment(context: Context) {
     // answered. Both observations reuse this one maps read and this one directory
     // scan; the node is large and must never be read twice per capture.
     val overlay = overlayReading(maps.value, overlayDirScans(),
-        SafeReader.property("ro.boot.hardware.sku").value)
+        SafeReader.property("ro.boot.hardware.sku").value,
+        SafeReader.property("ro.product.soc.model").value ?: SafeReader.property("ro.board.platform").value)
     observation("overlayDeviceCodename", "系统 overlay 记录的产品代号",
         overlayCodenameReading(maps, overlay)
             .withNote("取自已映射的 framework RRO overlay 文件名（AOSP 按镜像构建的产品名生成），是构建产物而不是属性声明。" +

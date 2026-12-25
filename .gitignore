@@ -29,25 +29,19 @@ backend/.sqlcheck.sql
 # 全部是可再生的运行产物，不进仓库。
 # 真机样本（output/chain.b64、output/root-*.pem）本来就只留在部署机上：
 # 相关测试读不到文件会 t.Skip，CI 不受影响。
-# 只保留文档里直接引用的少数文件：README/ARCHITECTURE 的图标母版、
-# DEVICE-VALIDATION 与 SENSOR-CAMERA-FINGERPRINT 引用的两批设备证据。
+# 2026-12-25 泄漏清洗轮：output/ 全部不进仓库（设备证据 JSON 含序列号/IP，
+# imagegen 母版是构建产物）。唯一副本在部署机。
 /output/*
-!/output/imagegen/
-!/output/device-evidence-20261125/
-!/output/device-evidence-20261125-118/
 # 本地临时脚本（不进版本库）
 local-tools/
 
 
-# ── 红队与攻防专题：只保存在本地，不进版本库 ─────────────────────────────────
-# 仓库是开源的，而这些文档写的是我们自己的检测盲区、绕过路径与红队实验记录。
-# 把它们跟代码一起提交，等于把「怎么绕过我们」连同实现一起公开。
-# 备份位置：仓库之外的 <LOCAL-DOC-MIRROR>（不进版本库，也不随 clone 分发）。
-docs/disguise/
-docs/RED-TEAM.md
-docs/SCORE-REDTEAM.md
-docs/ADVERSARY-LOOP.md
-docs/DEVICE-DISGUISE-SURFACE.md
+# ── 文档全部不进版本库（2026-12-25 泄漏清洗轮）──────────────────────────────
+# 仓库只开源 SigMark 程序源码。docs/ 里的文档（红队路线、缺陷总账、交接记录、
+# 通道设计、ROADMAP 等）写的是检测盲区、绕过路径与红方操作记录，
+# 连同提交消息一起会暴露「我们怎么检测 + 对方怎么绕」。
+# 唯一副本：D:\pixel6AOSP\07-红队攻克\原始文档\（红队相关）+ 本地 docs/（全量）。
+docs/
 backend/scripts/redteam_check.ps1
 # imagegen 画廊原图输出：成品已裁切压缩进 assets/，中间产物不进仓库
 dsh-image-gen/

@@ -6,14 +6,14 @@
 
 <p><strong>Android device inspection &amp; ROM acceptance toolkit</strong></p>
 
-<p><a href="README.md">中文</a> · <a href="docs/ARCHITECTURE.md">Architecture</a> · <a href="docs/HANDOFF.md">Current status</a> · <a href="#documentation-map">Documentation map</a></p>
+<p><a href="README.md">中文</a></p>
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
 <img alt="App version" src="https://img.shields.io/badge/App-1.39.0-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
-<img alt="Docs" src="https://img.shields.io/badge/docs-54%20pages-4B5563?style=flat-square">
+
 </p>
 
 <p>
@@ -199,7 +199,7 @@ python -B scripts/build_worker.py import-apk <absolute apk path> \
 
 > **Upgrade the server first, ship the app second.** A report whose `fieldSetVersion` exceeds
 > the server's compiled-in `latestFieldSet` is rejected with HTTP 400, so an old server plus a
-> new app fails *every* report, while the reverse is safe. See [install order](docs/INSTALL-ORDER.md).
+> new app fails *every* report, while the reverse is safe. See the local install-order document.
 
 ## FAQ
 
@@ -239,7 +239,7 @@ Capture happens **entirely on the device**. Reports contain build information pl
 
 The backend is **self-hosted on a private LAN**: it accepts only the minimised payload the user approved, runs as non-root (uid 65532) with a `read_only` root filesystem and `cap_drop: [ALL]`. The fact that LAN transport is plain HTTP is stated on the app's upload confirmation screen.
 
-Details: [network diagnostics & privacy](docs/NETWORK-DIAGNOSTICS.md), [LAN pilot](docs/LAN-PILOT.md), [transparency log](docs/TRANSPARENCY-LOG.md).
+Details: local network diagnostics, LAN pilot, and transparency log documents.
 
 ## Version status
 
@@ -249,9 +249,9 @@ Details: [network diagnostics & privacy](docs/NETWORK-DIAGNOSTICS.md), [LAN pilo
 | LAN protocol | field set **34**, dictionary `sigmark-lan-fields/25`, **246** fixed keys, ceiling **270** per report | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go), [`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | Rules | `sigmark-score/10`, `sigmark-profile/10`, `sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go), [`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
 | Published build | `1.39.0` (release-signed), 8 300 105 B, `sha256=4ea61a57…`, `signerSha256=e424900e…` | `GET /api/downloads/current` |
-| Device samples | Pixel 6 (spoofed) and Xiaomi MI 8 (stock, API 29) | [device validation](docs/DEVICE-VALIDATION.md) |
+| Device samples | Pixel 6 (spoofed) and Xiaomi MI 8 (stock, API 29) | local device validation |
 
-> Per-release history lives in [release notes](docs/RELEASE-NOTES.md); the verified/unverified boundary is in the [handoff page](docs/HANDOFF.md). Treat numbers here as documentation, not telemetry — the build config and `/readyz` win.
+> Per-release history lives in the local release notes; the verified/unverified boundary is in the local handoff page. Treat numbers here as documentation, not telemetry — the build config and `/readyz` win.
 
 ## Repository layout
 
@@ -269,36 +269,22 @@ SigMark/
 │   ├── web/                  # console (React 19 + Vite + Tailwind)
 │   ├── scripts/              # build center, e2e/security/load, QA scripts
 │   └── compose.yaml          # db + api
-├── docs/                     # 54 design and acceptance documents
 ├── assets/                   # README artwork (WebP)
 └── tools/                    # standalone observation scripts
 ```
 
 ## Documentation map
 
-| Topic | Document |
-| --- | --- |
-| Architecture & data contracts | [ARCHITECTURE](docs/ARCHITECTURE.md) |
-| Current state / handoff (**read first**) | [HANDOFF](docs/HANDOFF.md) |
-| Roadmap & priorities | [ROADMAP](docs/ROADMAP.md) |
-| Field-by-field capture reference | [FRAMEWORK-DIAGNOSTICS](docs/FRAMEWORK-DIAGNOSTICS.md) |
-| Security evidence & judgement basis | [SECURITY-EVIDENCE](docs/SECURITY-EVIDENCE.md) |
-| Real-device validation log | [DEVICE-VALIDATION](docs/DEVICE-VALIDATION.md) |
-| LAN deployment & API | [LAN-PILOT](docs/LAN-PILOT.md) |
-| Backend & console | [BACKEND-DESIGN](docs/BACKEND-DESIGN.md) · [WORKSPACE-UI](docs/WORKSPACE-UI.md) |
-| Regression & comparison | [REGRESSION-WORKFLOW](docs/REGRESSION-WORKFLOW.md) |
-| syscall / native boundaries | [SYSCALL-BOUNDARIES](docs/SYSCALL-BOUNDARIES.md) |
-| Known-defect ledger | [DEFECT-LEDGER](docs/DEFECT-LEDGER.md) |
-| Release notes | [RELEASE-NOTES](docs/RELEASE-NOTES.md) |
+> The documentation index lives in the local repository at `docs/README.md` (not versioned).
 
 ## Contributing
 
 - Read [`AGENTS.md`](AGENTS.md) first — repository conventions, including "an app change must be published to the build center" and "projection and protocol limits must stay aligned".
-- **Read the [defect ledger](docs/DEFECT-LEDGER.md) before touching judgement logic**: fixing one instance of a class of bug does not fix the class.
+- **Read the defect ledger before touching judgement logic**: fixing one instance of a class of bug does not fix the class.
 - Capture or JSON-contract changes need unit tests plus `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`; a successful build is not a device result.
 - Report verified and unverified work separately; pushing to Git is left to a human.
 - Update the user-facing notice and privacy docs before adding any sensitive identifier or outbound transfer.
-- Taking over or handing off this repository: start from the [handoff page](docs/HANDOFF.md), then pick work from the [roadmap](docs/ROADMAP.md).
+- Taking over or handing off this repository: start from the local handoff page, then pick work from the local roadmap.
 
 ## License
 

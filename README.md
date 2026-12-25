@@ -6,14 +6,14 @@
 
 <p><strong>Android 设备采集与 ROM 验收工具</strong></p>
 
-<p><a href="README.en.md">English</a> · <a href="docs/ARCHITECTURE.md">架构</a> · <a href="docs/HANDOFF.md">当前状态</a> · <a href="#文档地图">文档地图</a></p>
+<p><a href="README.en.md">English</a></p>
 
 <p>
 <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-3DA639?style=flat-square&logo=apache&logoColor=white">
 <img alt="App version" src="https://img.shields.io/badge/App-1.43.1-7FE0C4?style=flat-square&labelColor=0B1418">
 <img alt="Android 8.0+ (API 26)" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 <img alt="Field set" src="https://img.shields.io/badge/LAN%20field%20set-34-7FE0C4?style=flat-square&labelColor=0B1418">
-<img alt="Docs" src="https://img.shields.io/badge/docs-54%20pages-4B5563?style=flat-square">
+
 </p>
 
 <p>
@@ -196,7 +196,7 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
   --origin http://<LAN_BIND>:<LAN_PORT> --name "<版本> <一句话>" --publish
 ```
 
-> **顺序：服务端先升、App 后发。** 报告的 `fieldSetVersion` 大于服务端编译进去的 `latestFieldSet` 会被 400 拒收，所以旧服务端加新 App 会让每一份报告都失败；反过来安全。详见 [安装顺序](docs/INSTALL-ORDER.md)。
+> **顺序：服务端先升、App 后发。** 报告的 `fieldSetVersion` 大于服务端编译进去的 `latestFieldSet` 会被 400 拒收，所以旧服务端加新 App 会让每一份报告都失败；反过来安全。详见本地安装顺序文档。
 
 ## 常见问题
 
@@ -236,7 +236,7 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
 
 后台是**内网自托管**的：只接收用户确认过的最小化载荷，容器以非 root（uid 65532）运行、`read_only` 根文件系统、`cap_drop: [ALL]`。局域网 HTTP 不加密这一点在 App 的上传确认页里直接写明。
 
-细节见 [网络诊断与隐私](docs/NETWORK-DIAGNOSTICS.md)、[内网试验手册](docs/LAN-PILOT.md)、[透明日志](docs/TRANSPARENCY-LOG.md)。
+细节见本地网络诊断、内网试验手册与透明日志文档。
 
 ## 版本状态
 
@@ -246,9 +246,9 @@ python -B scripts/build_worker.py import-apk <apk 绝对路径> \
 | LAN 协议 | 字段集 **34**，词典 `sigmark-lan-fields/25`，**246** 个固定键，单份上限 **270**（246 加最多 24 条动态分区行） | [`field_dictionary.go`](backend/cmd/sigmark/field_dictionary.go)、[`protocol.go`](backend/cmd/sigmark/protocol.go) |
 | 判定规则 | `sigmark-score/10`、`sigmark-profile/10`、`sigmark-identity/2` | [`score.go`](backend/cmd/sigmark/score.go)、[`device_profile.go`](backend/cmd/sigmark/device_profile.go) |
 | 已发布构建 | `1.43.1`（debug keystore 的 release 产物），15 279 323 B，`sha256=5f85975b…`，`signerSha256=e424900e…` | `GET /api/downloads/current` |
-| 真机样本 | Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29） | [设备验证记录](docs/DEVICE-VALIDATION.md) |
+| 真机样本 | Pixel 6（改装机）与 Xiaomi MI 8（未改装，API 29） | 本地设备验证记录 |
 
-> 逐版变更在 [版本记录](docs/RELEASE-NOTES.md)；当前待办与「已验证 / 未验证」的分界在 [交接页](docs/HANDOFF.md)。**不要**把这里的数字当实时值 —— 以构建配置与 `/readyz` 为准。
+> 逐版变更在本地版本记录；当前待办与「已验证 / 未验证」的分界在本地交接页。**不要**把这里的数字当实时值 —— 以构建配置与 `/readyz` 为准。
 
 ## 仓库结构
 
@@ -266,39 +266,23 @@ SigMark/
 │   ├── web/                  # 控制台（React 19 + Vite + Tailwind）
 │   ├── scripts/              # 构建中心、e2e / 安全 / 压测、QA 脚本
 │   └── compose.yaml          # db + api 两服务
-├── docs/                     # 83 篇设计与验收文档（索引见 docs/README.md）
+
 ├── assets/                   # README 展示素材（WebP）
 └── tools/                    # 独立观察脚本（覆盖率、ROM、root 视角）
 ```
 
 ## 文档地图
 
-| 想了解 | 读这个 |
-| --- | --- |
-| **全量文档索引**（83 份各管什么） | [docs/README](docs/README.md) |
-| 架构与数据契约 | [ARCHITECTURE](docs/ARCHITECTURE.md) |
-| 当前状态 / 交接（**先读这个**） | [HANDOFF](docs/HANDOFF.md) |
-| 路线与优先级 | [ROADMAP](docs/ROADMAP.md) |
-| 红队攻防路线（矩阵 / 反向索引 / fixture） | [RED-TEAM-ROUTE](docs/RED-TEAM-ROUTE.md) |
-| 闭合蓝图（G1–G11 与 S 板通道） | [CLOSURE-BLUEPRINT](docs/CLOSURE-BLUEPRINT.md) |
-| 采集字段逐集说明 | [FRAMEWORK-DIAGNOSTICS](docs/FRAMEWORK-DIAGNOSTICS.md) |
-| 安全证据与判定口径 | [SECURITY-EVIDENCE](docs/SECURITY-EVIDENCE.md) |
-| 真机验证记录 | [DEVICE-VALIDATION](docs/DEVICE-VALIDATION.md) |
-| 内网部署与 API | [LAN-PILOT](docs/LAN-PILOT.md) |
-| 后台与控制台 | [BACKEND-DESIGN](docs/BACKEND-DESIGN.md) · [WORKSPACE-UI](docs/WORKSPACE-UI.md) |
-| 回归与对比 | [REGRESSION-WORKFLOW](docs/REGRESSION-WORKFLOW.md) |
-| syscall 与原生边界 | [SYSCALL-BOUNDARIES](docs/SYSCALL-BOUNDARIES.md) |
-| 已知缺陷总账 | [DEFECT-LEDGER](docs/DEFECT-LEDGER.md) |
-| 版本记录 | [RELEASE-NOTES](docs/RELEASE-NOTES.md) |
+> 文档索引在本地仓库的 `docs/README.md`（不进版本库）。
 
 ## 参与贡献
 
 - 先读 [`AGENTS.md`](AGENTS.md)：仓库协作约定（含「改 App 必须发布到构建中心」「投影层与协议层上限必须对齐」等硬规则）。
-- **动判定逻辑之前先读 [缺陷总账](docs/DEFECT-LEDGER.md)**：只修同类错误中的一个实例不算修完。
+- **动判定逻辑之前先读缺陷总账**：只修同类错误中的一个实例不算修完。
 - 改动采集或 JSON 契约要补单测，并跑 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`；真机结论和编译成功是两回事。
 - 最终汇报区分**已验证 / 未验证**；Git 推送留给人工执行。
 - 新增敏感标识或对外传输前，先更新用户提示与隐私文档。
-- 接手或交接这个仓库时，先看 [交接页](docs/HANDOFF.md)，再从 [路线图](docs/ROADMAP.md) 选任务。
+- 接手或交接这个仓库时，先看本地交接页，再从本地路线图选任务。
 
 ## 许可
 

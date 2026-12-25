@@ -90,6 +90,10 @@ internal class ReportLoader(
         val attestation = withContext(Dispatchers.IO) {
             val issued = endpoint?.let { AttestationChallenge.issue(it) }
             val challenge = issued?.let { AttestationChallenge.decode(it.challengeBase64) }
+            // 红队注入点 0：app 专属外置存储里放 spoof-chain.b64 就替换上传的证明链。
+            // 挑战值保持本次下发的不变，服务端比对链内挑战值与下发值即判 CHALLENGE_MISMATCH。
+            // 没有文件时 provider 返回 null，正常采集逐字节不变。
+            AttestationProbe.spoofChainProvider = { readSpoofChain(host.app) }
             // TEE 自测单独报一次进度：它在部分设备上要十几秒（实测伪装机 14 秒），
             // 而它内部是一次不可分割的 KeyMint 调用，没法再细分。
             // 能做的是**把话说清楚**，让用户知道该等多久，而不是以为死了。
@@ -146,3 +150,20 @@ internal class ReportLoader(
         })
     }
 }
+
+/**
+ * 红队注入点 0 的文件读取：app 专属外置存储的 spoof-chain.b64。
+ *
+ * 只读一次、只取第一行非空内容（base64 单行）。文件不存在 / 读失败 / 空 → null，
+ * [AttestationProbe.spoofChainProvider] 回退到真链。读取放在采集线程（Dispatchers.IO），
+ * 不阻塞主线程。
+ */
+private fun readSpoofChain(app: android.app.Application): String? = runCatching {
+    // 外置优先（adb push 方便），内部 files 兜底（run-as cp 方便，Android 14
+    // scoped storage 挡 /sdcard/Android/data 的 push 时用这条）。
+    val candidates = listOfNotNull(
+        app.getExternalFilesDir(null)?.let { java.io.File(it, "spoof-chain.b64") },
+        java.io.File(app.filesDir, "spoof-chain.b64"),
+    )
+    candidates.firstOrNull { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+}.getOrNull()

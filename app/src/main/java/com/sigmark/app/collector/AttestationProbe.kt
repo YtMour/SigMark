@@ -104,6 +104,20 @@ internal object AttestationProbe {
             get() = osPatchLevel?.let { if (it <= 0) null else "%04d-%02d".format(it / 100, it % 100) }
     }
 
+    /**
+     * 红队注入点 0：chain 替换开关。
+     *
+     * 非 null 时 [probe] 上传的 `chainBase64` 用这个 provider 的返回值替代 TEE 真链，
+     * `challengeBase64` 保持本次下发的不变——服务端 [attestationCheckChallenge] 比对
+     * 链内挑战值与下发值，不等就判 CHALLENGE_MISMATCH。provider 由 ReportLoader 在
+     * 采集前装上（读 app 专属外置存储的 spoof-chain.b64），没有文件时保持 null，
+     * 正常采集逐字节不变。
+     *
+     * 只换上传的链串，不换 [Result] 的 chainLength / ext 等真链字段：那些是采集视角
+     * 的记录，服务端验的是上传串本身。
+     */
+    var spoofChainProvider: (() -> String?)? = null
+
     fun probe(challenge: ByteArray = UUID.randomUUID().toString().toByteArray()): Result {
         // 挑战值原样上传：服务端要比对它和证书里 challenge 字段是否一致。
         // 用 java.util.Base64 而不是 android.util.Base64：后者在 JVM 单测里是抛异常的桩，
@@ -167,7 +181,7 @@ internal object AttestationProbe {
                 failure = if (ext == null) "证书链存在但没有 attestation 扩展" else null,
                 // 只有带 attestation 扩展的链才值得上传：没有扩展的链验不出任何东西，
                 // 传上去只会让服务端多一条"看起来提交了证据"的无效记录。
-                chainBase64 = if (ext == null) null else encodeChain(chain),
+                chainBase64 = if (ext == null) null else (spoofChainProvider?.invoke() ?: encodeChain(chain)),
                 challengeBase64 = if (ext == null) null else challengeB64,
             ).also {
                 android.util.Log.i(

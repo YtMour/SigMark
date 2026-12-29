@@ -89,7 +89,8 @@
    （console-design.css 把 .workspace-heading 做成 mc-card 卡片底 + 3rem h1，
    这里逐条压回去：透明底、去圆角、只留一条走线底线。） */
 .workspace-builds .builds-heading,
-.report-workspace .archive-heading {
+.report-workspace .archive-heading,
+.workspace-heading {
   position: relative;
   align-items: center;
   gap: 16px;
@@ -101,7 +102,8 @@
 }
 /* 金线段压在页头底线的左端：台账的「起笔」。 */
 .workspace-builds .builds-heading::after,
-.report-workspace .archive-heading::after {
+.report-workspace .archive-heading::after,
+.workspace-heading::after {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -112,7 +114,8 @@
   background: var(--bk-gold);
 }
 .workspace-builds .heading-copy h1,
-.report-workspace .heading-copy h1 {
+.report-workspace .heading-copy h1,
+.workspace-heading .heading-copy h1 {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -120,10 +123,12 @@
   letter-spacing: -0.01em;
 }
 .workspace-builds .builds-heading h1 .slash,
-.report-workspace .archive-heading h1 .slash { display: none; }
+.report-workspace .archive-heading h1 .slash,
+.workspace-heading h1 .slash { display: none; }
 /* 焊盘节点：薄荷环 + 琥珀芯。 */
 .workspace-builds .builds-heading h1::before,
-.report-workspace .archive-heading h1::before {
+.report-workspace .archive-heading h1::before,
+.workspace-heading h1::before {
   content: "";
   flex: none;
   inline-size: 18px;
@@ -134,9 +139,11 @@
   box-shadow: 0 0 10px var(--bk-trace-dim);
 }
 .workspace-builds .heading-copy p,
-.report-workspace .heading-copy p { color: var(--bk-ink2); }
+.report-workspace .heading-copy p,
+.workspace-heading .heading-copy p { color: var(--bk-ink2); }
 .workspace-builds .heading-actions,
-.report-workspace .heading-actions { justify-self: end; }
+.report-workspace .heading-actions,
+.workspace-heading .heading-actions { justify-self: end; }
 
 /* ── 当前发布 · 证据卡 ─────────────────────────────────────
    状态条升格成「当前内网发布」证据卡：左缘金轨 + 虚线分格 + 微标签。
@@ -494,11 +501,12 @@
 .workspace-builds .publish-dialog-body .actions { justify-content: flex-end; }
 
 /* ── 导航：只有构建中心这一页，当前项点亮成琥珀 ───────────── */
-.console-shell[data-section="builds"] .rail-group a[aria-current="page"] {
+/* 当前页点亮金轨：全控制台共用（原来只挂 builds 一个 section）。 */
+.console-shell .rail-group a[aria-current="page"] {
   border-inline-start-color: var(--bk-gold);
   color: var(--bk-gold);
 }
-.console-shell[data-section="builds"] .rail-group a[aria-current="page"]::before {
+.console-shell .rail-group a[aria-current="page"]::before {
   background: var(--bk-gold);
 }
 

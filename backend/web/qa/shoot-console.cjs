@@ -28,7 +28,7 @@ async function main(){
   mkdirSync(out,{recursive:true});
   const ch=await channel();
   const browser=await chromium.launch({headless:true,...(ch?{channel:ch}:{})});
-  const context=await browser.newContext({viewport:{width:1440,height:900}});
+  const context=await browser.newContext({colorScheme:'dark',viewport:{width:1440,height:900}});
   // X-SigMark-Admin 与 Origin 都带上：admin.go 的同源闸对 POST 两个都要（缺一个 403）。
   const login=await context.request.post(origin+'/api/admin/login',{
     data:{token},headers:{'X-SigMark-Admin':'1',Origin:origin},
@@ -46,7 +46,7 @@ async function main(){
   // 会话 cookie 必须带过去：新 context 是干净罐子，不带cookie就截成访客页——
   // 第一轮窄屏截图全是空态就是这么来的。
   const cookies=await context.cookies();
-  const narrow=await browser.newContext({viewport:{width:390,height:844}});
+  const narrow=await browser.newContext({colorScheme:'dark',viewport:{width:390,height:844}});
   await narrow.addCookies(cookies);
   const npage=await narrow.newPage();
   for(const route of ['reports','assets','security']){

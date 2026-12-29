@@ -1,0 +1,112 @@
+/* 控制台全局换骨 · 电路印迹（2026-12-29，R8 全页轮）。
+ *
+ * 前面两轮（builds.css、reports.css）是一块板子一块板子地换；这一轮换的是
+ * **变量本身**：EVO 的皮全住在 console-design.css 的五个落地值、design-tokens.css
+ * 的 --mc-* 与四个 0px 圆角里。本文件最后加载，把整组变量换成阻焊墨/金迹/琥珀，
+ * 剩下九页不写一行页面规则就一起换骨——和构建中心、报告区同一套料。
+ *
+ * 为什么覆盖 :root 而不改 design-tokens.css：那份是「换骨参照 EVO DESIGN」的
+ * 存档（2026-12-16 那一代的原始值），a11y 守卫（test/a11y-contrast）也直接读
+ * console-design.css 的 hex 字面量。两份存档都不动，新皮作为最后一个加载层
+ * 整组覆盖——回滚 EVO 就是删掉 main.tsx 里这一行 import。
+ *
+ * tone-* 四档语义色不动：ok/warn/error/muted 是判读语言（CONSOLE-DESIGN.md），
+ * 不是皮肤。换的是墨、迹、金；判读色留着。
+ */
+
+:root {
+  /* 五落地值 → 阻焊墨三平面 + 走线薄荷 + 鼠尾灰 */
+  --canvas: #0B1214;
+  --panel: #121A1C;
+  --border: rgba(126, 231, 210, 0.13);
+  --muted: #9FB4AE;
+  --mint: #6FE7D2;
+
+  /* --mc-* 全组 */
+  --mc-obsidian: #0B1214;
+  --mc-stage: #0B1214;
+  --mc-card: #121A1C;
+  --mc-chip: #1A2426;
+  --mc-raised: #1A2426;
+  --mc-hairline: rgba(126, 231, 210, 0.13);
+  --mc-hairline-strong: rgba(126, 231, 210, 0.26);
+  --mc-row-hover: rgba(111, 231, 210, 0.05);
+  --mc-row-focus: rgba(111, 231, 210, 0.09);
+  --mc-sticky-head: #121A1C;
+  --mc-ink: #E9F1EE;
+  --mc-text: #E9F1EE;
+  --mc-secondary: #9FB4AE;
+  --mc-tertiary: #6E827C;
+  /* 钴蓝退场：主色=走线薄荷，CTA=琥珀焊点 */
+  --mc-cobalt: #0E7C66;
+  --mc-cobalt-hi: #6FE7D2;
+  --mc-primary: #6FE7D2;
+  --mc-primary-high: #9FF2E2;
+  --mc-primary-low: #35BFA6;
+  --mc-primary-deep: #0E4A3F;
+  --mc-cta: #E8A33D;
+  --mc-cta-ink: #241703;
+  /* 圆角：图标是圆头的，页面就不该是临床直角 */
+  --mc-web-radius-tag: 4px;
+  --mc-web-radius-row: 5px;
+  --mc-web-radius-card: 8px;
+  --mc-web-radius-panel: 8px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --canvas: #EBEFED;
+    --panel: #FBFCFB;
+    --border: rgba(20, 56, 49, 0.14);
+    --muted: #4C5F5A;
+    --mint: #0E7C66;
+    --mc-obsidian: #EBEFED;
+    --mc-stage: #EBEFED;
+    --mc-card: #FBFCFB;
+    --mc-chip: #E4EAE7;
+    --mc-raised: #E4EAE7;
+    --mc-hairline: rgba(20, 56, 49, 0.14);
+    --mc-hairline-strong: rgba(20, 56, 49, 0.26);
+    --mc-row-hover: rgba(14, 124, 102, 0.05);
+    --mc-row-focus: rgba(14, 124, 102, 0.09);
+    --mc-sticky-head: #FBFCFB;
+    --mc-ink: #17211F;
+    --mc-text: #17211F;
+    --mc-secondary: #4C5F5A;
+    --mc-tertiary: #667873;
+    --mc-cobalt: #0E7C66;
+    --mc-cobalt-hi: #0E7C66;
+    --mc-primary: #0E7C66;
+    --mc-primary-high: #0A5C4C;
+    --mc-primary-low: #12907A;
+    --mc-primary-deep: #DDEBE6;
+    --mc-cta: #E8A33D;
+    --mc-cta-ink: #241703;
+  }
+}
+
+/* ── 舞台：每一页的 main 都铺阻焊墨 + 过孔点阵 ───────────── */
+.console-shell .workspace {
+  background:
+    radial-gradient(var(--bk-dot) 1px, transparent 1.3px) 0 0 / 26px 26px,
+    var(--canvas);
+  border-block: 1px solid var(--mc-hairline);
+}
+
+/* ── 面板：EVO 是 border:0 的平卡片，这里抬回「有边的板子」 ── */
+.console-shell .panel { border: 1px solid var(--mc-hairline); }
+.console-shell .console-panel,
+.console-shell .build-status-strip,
+.console-shell .release-front {
+  border: 1px solid var(--mc-hairline);
+  border-radius: var(--mc-web-radius-card);
+  background: var(--mc-card);
+}
+.console-shell .console-panel { box-shadow: inset 0 2px 0 0 rgba(232, 163, 61, 0.32); }
+
+/* ── 圆角硬编码的四个角：顶栏标签、品牌图标 ───────────────── */
+.console-shell .workspace-tabs a { border-radius: var(--mc-web-radius-row); }
+.console-shell .rail-brand img { border-radius: var(--mc-web-radius-tag); }
+
+/* ── 弹窗 ─────────────────────────────────────────────────── */
+.console-shell .manage-dialog { border-radius: var(--mc-web-radius-card); }

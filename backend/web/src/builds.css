@@ -26,7 +26,9 @@
  * 亮面：gold 文字压到 #8F5B00（≈ 5.2:1），trace 压到 #0E7C66（≈ 5.4:1），其余更宽。
  */
 
-.workspace-builds {
+/* 令牌挂在 .console-shell 上：构建中心、报告档案、阅读页三处共用，
+ * 导航栏（shell 的直接子树）也吃得到——rail 当前页点亮金轨要靠它。 */
+.console-shell {
   /* ── 阻焊墨 · 暗面 ─────────────────────────────────────── */
   --bk-stage: #0B1214;          /* 图标底色：偏青的墨，不是 EVO 的 #0A0B0D */
   --bk-card: #121A1C;           /* 卡片：墨上抬一层 */
@@ -48,6 +50,9 @@
   --bk-radius-chip: 4px;
   --bk-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", "SF Mono", monospace;
 
+}
+
+.workspace-builds {
   /* 舞台：墨底 + 点阵。点阵是 PCB 上的过孔标记，26px 一格，压到 5% 只在近看时存在。 */
   background:
     radial-gradient(var(--bk-dot) 1px, transparent 1.3px) 0 0 / 26px 26px,
@@ -58,7 +63,7 @@
 
 /* 亮面：冷却瓷。舞台是带青的纸白，金压深、薄荷压深，纸白字换墨字。 */
 @media (prefers-color-scheme: light) {
-  .workspace-builds {
+  .console-shell {
     --bk-stage: #EBEFED;
     --bk-card: #FBFCFB;
     --bk-chip: #E4EAE7;
@@ -83,7 +88,8 @@
    就是图标中心那颗点的放大。斜切藏起来。
    （console-design.css 把 .workspace-heading 做成 mc-card 卡片底 + 3rem h1，
    这里逐条压回去：透明底、去圆角、只留一条走线底线。） */
-.workspace-builds .builds-heading {
+.workspace-builds .builds-heading,
+.report-workspace .archive-heading {
   position: relative;
   align-items: center;
   gap: 16px;
@@ -94,7 +100,8 @@
   background: transparent;
 }
 /* 金线段压在页头底线的左端：台账的「起笔」。 */
-.workspace-builds .builds-heading::after {
+.workspace-builds .builds-heading::after,
+.report-workspace .archive-heading::after {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -104,16 +111,19 @@
   border-radius: 2px;
   background: var(--bk-gold);
 }
-.workspace-builds .heading-copy h1 {
+.workspace-builds .heading-copy h1,
+.report-workspace .heading-copy h1 {
   display: flex;
   align-items: center;
   gap: 12px;
   font-size: 25px;
   letter-spacing: -0.01em;
 }
-.workspace-builds .builds-heading h1 .slash { display: none; }
+.workspace-builds .builds-heading h1 .slash,
+.report-workspace .archive-heading h1 .slash { display: none; }
 /* 焊盘节点：薄荷环 + 琥珀芯。 */
-.workspace-builds .builds-heading h1::before {
+.workspace-builds .builds-heading h1::before,
+.report-workspace .archive-heading h1::before {
   content: "";
   flex: none;
   inline-size: 18px;
@@ -123,8 +133,10 @@
   background: radial-gradient(circle at 50% 50%, var(--bk-gold) 0 2.6px, transparent 3.4px);
   box-shadow: 0 0 10px var(--bk-trace-dim);
 }
-.workspace-builds .heading-copy p { color: var(--bk-ink2); }
-.workspace-builds .heading-actions { justify-self: end; }
+.workspace-builds .heading-copy p,
+.report-workspace .heading-copy p { color: var(--bk-ink2); }
+.workspace-builds .heading-actions,
+.report-workspace .heading-actions { justify-self: end; }
 
 /* ── 当前发布 · 证据卡 ─────────────────────────────────────
    状态条升格成「当前内网发布」证据卡：左缘金轨 + 虚线分格 + 微标签。

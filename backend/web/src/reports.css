@@ -1,0 +1,168 @@
+/* 报告区 · 电路印迹皮肤（2026-12-29，R8 皮肤轮）。
+ *
+ * 作用域：`.report-workspace`（报告档案列表）+ `.reading-workspace`（阅读页，
+ * 参数 / 指纹安全 / 验收工作台共用 ReportFlow 页头，一处换皮三处生效）。
+ * 令牌 --bk-* 在 builds.css 里挂到 .console-shell，这里只管形制。
+ *
+ * 与构建中心的分工：构建中心是「发布台账」，金章落在发布动作上；
+ * 报告区是「证据台账」——金章落在两个品牌动作（指纹安全入口、当前视图），
+ * 薄荷落在导航、焦点与在线态。同一套墨与迹，两块板子。
+ *
+ * 为什么列表行也换：用户说「界面还是一样」时，截图里行、表头、筛选全是
+ * EVO 的 mc-card 平面。动线（行快捷入口、吸顶、分类导航条）解决卡手，
+ * 这一层解决「看起来还是别人的页面」。
+ */
+
+/* 舞台：与构建中心同一种阻焊墨 + 过孔点阵。安全页是阅读动线的后半段，同墨。 */
+.report-workspace,
+.reading-workspace,
+.security-workspace {
+  background:
+    radial-gradient(var(--bk-dot) 1px, transparent 1.3px) 0 0 / 26px 26px,
+    var(--bk-stage);
+  border: 1px solid var(--bk-line);
+  border-inline: 0;
+}
+
+/* ── 列表：面板 ─────────────────────────────────────────── */
+.report-workspace .archive-filters,
+.report-workspace .report-index {
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-card);
+  background: var(--bk-card);
+}
+.report-workspace .report-index { box-shadow: inset 0 2px 0 0 rgba(232, 163, 61, 0.32); }
+
+/* 列表头做成状态条的亲戚：左缘一条金轨，读数加粗。 */
+.report-workspace .archive-list-head { box-shadow: inset 3px 0 0 0 rgba(232, 163, 61, 0.55); }
+.report-workspace .archive-list-head [role=status] { color: var(--bk-ink); font-weight: 600; }
+
+/* ── 列表：表头与台账行 ─────────────────────────────────── */
+.report-workspace .archive-columns {
+  color: var(--bk-ink3);
+  font-size: .8rem;
+  letter-spacing: .04em;
+  border-block-end: 1px solid var(--bk-line);
+}
+.report-workspace .report-row-item { border-block-end: 1px solid var(--bk-line); }
+.report-workspace .report-row-item:last-child { border-block-end: 0; }
+.report-workspace .report-row-item:hover .report-row { background: var(--bk-trace-dim); }
+.report-workspace .report-row[aria-current=page] {
+  border-inline-start-color: var(--bk-trace);
+  background: var(--bk-trace-dim);
+}
+.report-workspace .archive-device strong { color: var(--bk-ink); }
+.report-workspace .archive-device .device-dimensions { color: var(--bk-ink2); }
+.report-workspace .archive-batch { color: var(--bk-ink2); font-family: var(--bk-mono); font-size: .8rem; }
+.report-workspace .archive-time { color: var(--bk-ink3); font-family: var(--bk-mono); font-size: .82rem; }
+.report-workspace .archive-arrow { color: var(--bk-trace); }
+
+/* ── 行快捷入口：金章给品牌动作，对比留素色 ─────────────── */
+.report-workspace .row-action {
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  background: transparent;
+  color: var(--bk-ink2);
+}
+.report-workspace .row-action:hover { border-color: var(--bk-gold); color: var(--bk-gold-hi); }
+.report-workspace .row-action:first-child {
+  border-color: rgba(232, 163, 61, 0.35);
+  background: var(--bk-gold-dim);
+  color: var(--bk-gold);
+}
+.report-workspace .row-action:first-child:hover { background: rgba(232, 163, 61, 0.2); color: var(--bk-gold-hi); }
+
+/* ── 列表：筛选与控件 ───────────────────────────────────── */
+.report-workspace .archive-filters label { color: var(--bk-ink3); }
+.report-workspace .archive-filters input,
+.report-workspace .archive-filters select {
+  background: var(--bk-chip);
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  color: var(--bk-ink);
+}
+.report-workspace .archive-filters input:focus,
+.report-workspace .archive-filters select:focus { border-color: var(--bk-trace); outline: none; }
+.report-workspace .subtle-link { color: var(--bk-trace); }
+.report-workspace .pages { border-block-start: 1px solid var(--bk-line); }
+.report-workspace .heading-actions .button-link {
+  border-color: var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  color: var(--bk-ink2);
+}
+.report-workspace .heading-actions .button-link:hover { border-color: var(--bk-trace); color: var(--bk-trace); }
+
+/* ── 阅读页：页头与视图章 ───────────────────────────────── */
+.report-flow {
+  background: var(--bk-stage);
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-card);
+}
+.report-flow-title h1 { color: var(--bk-ink); }
+.report-flow-title p { color: var(--bk-ink2); }
+.report-return {
+  background: var(--bk-chip);
+  border-color: var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  color: var(--bk-ink2);
+}
+.report-return:hover { background: var(--bk-trace-dim); border-color: var(--bk-trace); color: var(--bk-trace); }
+.report-flow-views { border-block-start: 1px solid var(--bk-line); }
+.report-flow-views a { border-radius: var(--bk-radius-chip); color: var(--bk-ink2); }
+.report-flow-views a:hover { background: var(--bk-chip); color: var(--bk-ink); text-decoration: none; }
+/* 当前视图 = 金章：和构建中心的「准备发布」印同一枚章。 */
+.report-flow-views a[aria-current=page] {
+  background: var(--bk-gold);
+  border-color: var(--bk-gold);
+  color: var(--bk-gold-ink);
+}
+
+/* ── 阅读页：分类导航条 ─────────────────────────────────── */
+.reader-catbar { background: var(--bk-card); border-block: 1px solid var(--bk-line); }
+.cat-chip {
+  background: var(--bk-chip);
+  border-color: var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  color: var(--bk-ink2);
+}
+.cat-chip b { color: var(--bk-ink2); }
+.cat-chip:hover,
+.cat-chip[aria-pressed=true] { border-color: var(--bk-gold); color: var(--bk-gold-hi); }
+.cat-chip:hover b,
+.cat-chip[aria-pressed=true] b { color: var(--bk-gold-hi); }
+
+/* ── 阅读页：参数台账 ───────────────────────────────────── */
+.reading-workspace .reading-panel {
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-card);
+  background: var(--bk-card);
+}
+.reading-workspace .inspector-tabs button[aria-pressed=true] {
+  color: var(--bk-ink);
+  box-shadow: inset 0 -2px 0 0 var(--bk-gold);
+}
+.reading-workspace .report-options summary { color: var(--bk-trace); }
+.reading-workspace .capture-extension { background: var(--bk-chip); border-color: var(--bk-line); }
+.reading-workspace .reader-states button[aria-pressed=true] { color: var(--bk-gold); border-color: var(--bk-gold); }
+.reading-workspace .parameter-group header { background: var(--bk-chip); border-block-color: var(--bk-line); }
+.reading-workspace .parameter-group h2 { color: var(--bk-ink); }
+.reading-workspace .parameter-group h2 small { color: var(--bk-ink3); }
+.reading-workspace .parameter-group li+li { border-block-start: 1px solid var(--bk-line); }
+.reading-workspace .field-label,
+.reading-workspace .field-reading { color: var(--bk-ink); }
+.reading-workspace .field-reading.no-value { color: var(--bk-ink3); }
+.reading-workspace .evidence-cue { color: var(--bk-ink3); }
+.reading-workspace .field-evidence summary:hover,
+.reading-workspace .field-evidence[open] { background: var(--bk-trace-dim); }
+.reading-workspace .text-button { color: var(--bk-trace); }
+.reading-workspace .parameter-group header button { color: var(--bk-ink2); }
+.reading-workspace .parameter-group header button:hover { color: var(--bk-trace); }
+
+/* ── 导航：报告区当前页点亮金轨（与构建中心同一条规则的形状） ── */
+.console-shell[data-section="reports"] .rail-group a[aria-current="page"] {
+  border-inline-start-color: var(--bk-gold);
+  color: var(--bk-gold);
+}
+.console-shell[data-section="reports"] .rail-group a[aria-current="page"]::before {
+  background: var(--bk-gold);
+}

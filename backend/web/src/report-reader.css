@@ -113,3 +113,42 @@
   .reader-states small { flex-basis: 100%; margin: 0; }
   .field-evidence summary { grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "label status cue" "reading reading reading"; }
 }
+
+/* ---- 报告动线重构（2026-12-29）：行快捷入口 + 吸顶页头 + 分类导航条 ---- */
+/* 行从「一个 li 里一条大链接」变成 li 两列：左边原链接（阅读），右边快捷入口。
+   <a> 里不能套 <a>，读屏也会把整行念成一条链接，所以快捷入口在链接外。
+   表头补一列同宽占位保持对齐；窄屏快捷入口换行到行下方。 */
+.report-row-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: stretch; border-block-end: 1px solid var(--border); }
+.archive-browse .report-list li:last-child .report-row-item { border-block-end: 0; }
+.report-row-item .report-row { border-block-end: 0; }
+.report-row-item:hover .report-row { background: var(--alt); }
+.row-quick { display: flex; align-items: center; gap: 6px; padding-inline: clamp(8px,2cqi,16px); }
+.row-action {
+  display: inline-flex; align-items: center; min-block-size: 2rem; padding: 2px 12px;
+  border: 1px solid var(--line-subtle); border-radius: var(--mc-web-radius-row);
+  color: var(--muted); font-size: .83rem; text-decoration: none; white-space: nowrap;
+}
+.row-action:hover { color: var(--mint); border-color: var(--mint); }
+@container archive-index (min-width: 43rem) {
+  .archive-browse .archive-columns { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(8rem,.72fr) .48rem 10.5rem; }
+  .report-row-item { grid-template-columns: minmax(0,1fr) 10.5rem; }
+}
+@container archive-index (max-width: 42.99rem) {
+  .report-row-item { grid-template-columns: minmax(0,1fr); }
+  .row-quick { justify-content: flex-end; padding-block-end: 8px; }
+}
+/* 分类导航条：宽屏吸在页头下面（--flow-h 由 ReportReader 量出），点一下展开并滚到该组。 */
+.reader-catbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; background: var(--panel); border-block: 1px solid var(--line-subtle); }
+.cat-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-block-size: 1.9rem; padding: 2px 10px;
+  border: 1px solid var(--line-subtle); border-radius: var(--mc-web-radius-row);
+  background: var(--surface-recessed); color: var(--muted); font-size: .83rem; cursor: pointer;
+}
+.cat-chip b { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--mc-text); }
+.cat-chip:hover, .cat-chip[aria-pressed=true] { border-color: var(--mint); color: var(--mint); }
+.cat-chip:hover b, .cat-chip[aria-pressed=true] b { color: var(--mint); }
+.parameter-group h2 { scroll-margin-block-start: calc(var(--flow-h, 0px) + 4.5rem); }
+@media (min-width: 59.0625rem) {
+  .report-flow { position: sticky; top: 0; z-index: 40; box-shadow: 0 10px 30px rgb(0 0 0 / .16); }
+  .reader-catbar { position: sticky; top: var(--flow-h, 0px); z-index: 30; }
+}

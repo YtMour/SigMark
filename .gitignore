@@ -54,3 +54,6 @@ backend/cmd/sigmark/sigmark.exe
 backend/sigmark.test.exe
 __pycache__/
 backend/output/
+
+# QA 截图输出（qa/shoot-*.cjs 默认目录相对 backend/web）
+backend/web/output/

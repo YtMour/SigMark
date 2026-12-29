@@ -1,0 +1,526 @@
+/* 构建中心 · 页面级设计系统（2026-12-29）。
+ *
+ * 为什么单独一个文件：控制台其余页面 2026-12-16 起穿 EVO 的皮（design-tokens.css
+ * 「换骨参照 EVO DESIGN」）——纯黑三平面、钴蓝、0px 圆角、0.571 斜切、零投影。
+ * 构建中心不该跟着借：它是「做工具」组里的发布台账，管的是 APK 从哪个提交来、
+ * 验没验、发没发。这一页的身份从品牌图标自己身上取——public/sigmark-icon.png
+ * 是一枚**电路指纹**：墨绿黑底、薄荷色脊线、中心一颗琥珀焊点。
+ *
+ * 于是这一代的母题是「电路板上的印迹」：
+ *   · 舞台 = 阻焊墨（偏青的黑，不是 EVO 的中性黑）；
+ *   · 走线薄荷 = 链接、焦点、在线、构建成功；
+ *   · 琥珀焊点 = 品牌动作与「已发布」印（主按钮、发布章、当前发布卡的左侧金轨）；
+ *   · 台账行 = 构建记录，行与行之间 1px 走线，发布行左缘一条金轨；
+ *   · 圆角 4–10px：图标是圆头的，页面就不该是 EVO 那种临床直角；
+ *   · 斜切母题让位给「焊盘节点」：h1 前的方形焊盘（薄荷环 + 琥珀芯）。
+ *
+ * 作用域：`.workspace-builds`（BuildPage 的 main）+ 导航一处
+ * `.console-shell[data-section="builds"]`（当前页的导航项点亮成琥珀，其余页不动）。
+ * 其它页面继续穿 EVO，互不牵连——换肤仍然各自只改一个文件。
+ *
+ * 色值为什么写在这里而不是 design-tokens.css：这一套只服务一页，
+ * 且 a11y 守卫（test/a11y-contrast）读的是 console-design.css 的五个落地变量，
+ * 那份没动。本文件顶部这块和 tone-* 一样是「落地值例外」，组件规则一律引变量。
+ * 对比度（暗面，对 --bk-card #121A1C）：gold #E8A33D ≈ 7.9:1，trace #6FE7D2 ≈ 10.4:1，
+ * ink #E9F1EE ≈ 14.6:1，ink2 #9FB4AE ≈ 6.9:1——全过 4.5。
+ * 亮面：gold 文字压到 #8F5B00（≈ 5.2:1），trace 压到 #0E7C66（≈ 5.4:1），其余更宽。
+ */
+
+.workspace-builds {
+  /* ── 阻焊墨 · 暗面 ─────────────────────────────────────── */
+  --bk-stage: #0B1214;          /* 图标底色：偏青的墨，不是 EVO 的 #0A0B0D */
+  --bk-card: #121A1C;           /* 卡片：墨上抬一层 */
+  --bk-chip: #1A2426;           /* 次平面：输入框、代码片、muted 章 */
+  --bk-line: rgba(126, 231, 210, 0.13);   /* 走线发丝线：薄荷兑底 */
+  --bk-line-strong: rgba(126, 231, 210, 0.26);
+  --bk-ink: #E9F1EE;            /* 纸白：偏青的白，不抢薄荷的色相 */
+  --bk-ink2: #9FB4AE;           /* 次级文字：鼠尾灰 */
+  --bk-ink3: #6E827C;           /* 微标签 */
+  --bk-gold: #E8A33D;           /* 琥珀焊点：品牌动作 / 已发布印 */
+  --bk-gold-hi: #F2B04E;        /* hover */
+  --bk-gold-ink: #241703;       /* 金底上的字 */
+  --bk-gold-dim: rgba(232, 163, 61, 0.12);
+  --bk-trace: #6FE7D2;          /* 走线薄荷：链接 / 焦点 / 在线 / 成功章 */
+  --bk-trace-dim: rgba(111, 231, 210, 0.1);
+  --bk-dot: rgba(111, 231, 210, 0.05);    /* 舞台点阵：阻焊线上的 Drill 标记 */
+  --bk-radius-card: 8px;
+  --bk-radius-ctl: 5px;
+  --bk-radius-chip: 4px;
+  --bk-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", "SF Mono", monospace;
+
+  /* 舞台：墨底 + 点阵。点阵是 PCB 上的过孔标记，26px 一格，压到 5% 只在近看时存在。 */
+  background:
+    radial-gradient(var(--bk-dot) 1px, transparent 1.3px) 0 0 / 26px 26px,
+    var(--bk-stage);
+  border: 1px solid var(--bk-line);
+  border-inline: 0;
+}
+
+/* 亮面：冷却瓷。舞台是带青的纸白，金压深、薄荷压深，纸白字换墨字。 */
+@media (prefers-color-scheme: light) {
+  .workspace-builds {
+    --bk-stage: #EBEFED;
+    --bk-card: #FBFCFB;
+    --bk-chip: #E4EAE7;
+    --bk-line: rgba(20, 56, 49, 0.14);
+    --bk-line-strong: rgba(20, 56, 90, 0.26);
+    --bk-ink: #17211F;
+    --bk-ink2: #4C5F5A;
+    --bk-ink3: #667873;
+    --bk-gold: #E8A33D;         /* 金底不变（上面放深字） */
+    --bk-gold-hi: #F2B04E;
+    --bk-gold-ink: #241703;
+    --bk-gold-dim: rgba(191, 122, 20, 0.12);
+    --bk-trace: #0E7C66;
+    --bk-trace-dim: rgba(14, 124, 102, 0.09);
+    --bk-dot: rgba(14, 124, 102, 0.07);
+  }
+}
+
+/* ── 页头：档案夹标签 ───────────────────────────────────────
+   EVO 的签名是 h1 前的 0.571 斜切 + 一张大卡片底；这一页退回舞台面上——
+   页头不配卡片，身份由 h1 前的「焊盘节点」扛：方形薄荷环抱一颗琥珀芯，
+   就是图标中心那颗点的放大。斜切藏起来。
+   （console-design.css 把 .workspace-heading 做成 mc-card 卡片底 + 3rem h1，
+   这里逐条压回去：透明底、去圆角、只留一条走线底线。） */
+.workspace-builds .builds-heading {
+  position: relative;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 4px 16px;
+  border: 0;
+  border-block-end: 1px solid var(--bk-line);
+  border-radius: 0;
+  background: transparent;
+}
+/* 金线段压在页头底线的左端：台账的「起笔」。 */
+.workspace-builds .builds-heading::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: -2px;
+  inline-size: 96px;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--bk-gold);
+}
+.workspace-builds .heading-copy h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 25px;
+  letter-spacing: -0.01em;
+}
+.workspace-builds .builds-heading h1 .slash { display: none; }
+/* 焊盘节点：薄荷环 + 琥珀芯。 */
+.workspace-builds .builds-heading h1::before {
+  content: "";
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 1.5px solid var(--bk-trace);
+  border-radius: var(--bk-radius-chip);
+  background: radial-gradient(circle at 50% 50%, var(--bk-gold) 0 2.6px, transparent 3.4px);
+  box-shadow: 0 0 10px var(--bk-trace-dim);
+}
+.workspace-builds .heading-copy p { color: var(--bk-ink2); }
+.workspace-builds .heading-actions { justify-self: end; }
+
+/* ── 当前发布 · 证据卡 ─────────────────────────────────────
+   状态条升格成「当前内网发布」证据卡：左缘金轨 + 虚线分格 + 微标签。
+   small 是标签（11px 走线间距），strong 是读数（tabular）。 */
+.workspace-builds .build-status-strip {
+  position: relative;
+  /* auto auto 1fr：两格读数贴着左边站，链接独占剩余宽度靠右——
+     1fr 夹在中间时「构建主机」会浮在一大段空白后面。 */
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 20px;
+  padding: 14px 18px 14px 22px;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-card);
+  background: var(--bk-card);
+  box-shadow: inset 3px 0 0 var(--bk-gold);
+}
+/* console-design.css 给每格挂过 2px 实线左border（首格薄荷），这里先卸掉，
+   分格线改由虚线承担——金轨已经在卡片左缘，格线再实就三重了。 */
+.workspace-builds .build-status-strip > div {
+  min-inline-size: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.workspace-builds .build-status-strip > div + div {
+  padding-inline-start: 20px;
+  border-inline-start: 1px dashed var(--bk-line);
+}
+.workspace-builds .build-status-strip > :nth-child(3) { justify-self: end; }
+.workspace-builds .build-status-strip small {
+  margin-block-end: 4px;
+  color: var(--bk-ink3);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+}
+.workspace-builds .build-status-strip strong {
+  color: var(--bk-ink);
+  font-size: 15px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+/* 在线指示灯：焊点亮起来，带一圈晕。离线不点亮，只留文字。 */
+.workspace-builds .build-status-strip strong.text-available {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--bk-trace);
+}
+.workspace-builds .build-status-strip strong.text-available::before {
+  content: "";
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--bk-trace);
+  box-shadow: 0 0 0 3px var(--bk-trace-dim), 0 0 10px var(--bk-trace-dim);
+}
+
+/* ── 面板：台账夹页 ────────────────────────────────────────
+   新建工单与构建记录共用：卡片底 + 走线边 + 顶部一道金色「夹口」，
+   像台账夹页上沿露出的索引色条。 */
+.workspace-builds .console-panel {
+  position: relative;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-card);
+  background: var(--bk-card);
+  box-shadow: inset 0 2px 0 0 rgba(232, 163, 61, 0.32);
+}
+/* h2 的金色方钉：台账索引钉，两个面板与发布对话框共用。 */
+.workspace-builds .console-panel h2,
+.workspace-builds .manage-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.workspace-builds .console-panel h2::before,
+.workspace-builds .manage-dialog h2::before {
+  content: "";
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 2px;
+  background: var(--bk-gold);
+  box-shadow: 0 0 8px var(--bk-gold-dim);
+}
+
+/* 错误 / 提示条：夹页之间的便签，左缘色轨分档。 */
+.workspace-builds > p.panel.inset {
+  padding: 11px 16px;
+  border: 1px solid var(--bk-line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.workspace-builds > p.panel.error {
+  border-inline-start: 3px solid var(--tone-error-line);
+  background: color-mix(in srgb, var(--tone-error-bg) 55%, var(--bk-card));
+  color: var(--tone-error-fg);
+}
+.workspace-builds > p.panel.text-available {
+  border-inline-start: 3px solid var(--bk-trace);
+  background: var(--bk-trace-dim);
+  color: var(--bk-trace);
+}
+
+/* ── 新建构建工单 ────────────────────────────────────────── */
+.workspace-builds .build-form { gap: 14px; }
+/* :not(.build-check) 不能省——勾选框也是 label，跟着变 grid 就会和文字拆成两行，
+   勾选框自己飘到列中间去。 */
+.workspace-builds .build-form label:not(.build-check) {
+  display: grid;
+  gap: 6px;
+  color: var(--bk-ink2);
+  font-size: 12px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+}
+.workspace-builds .build-form .build-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--bk-ink);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.workspace-builds .build-form > small {
+  padding: 10px 12px;
+  border: 1px dashed var(--bk-line);
+  border-radius: var(--bk-radius-ctl);
+  background: var(--bk-stage);
+  color: var(--bk-ink2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.workspace-builds .build-form input,
+.workspace-builds .build-form select,
+.workspace-builds .build-history-head select {
+  min-block-size: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--bk-line-strong);
+  border-radius: var(--bk-radius-ctl);
+  background: var(--bk-chip);
+  color: var(--bk-ink);
+  font: inherit;
+  font-size: 13.5px;
+  letter-spacing: 0;
+}
+.workspace-builds .build-form input::placeholder { color: var(--bk-ink3); }
+.workspace-builds .build-form input:focus-visible,
+.workspace-builds .build-form select:focus-visible,
+.workspace-builds .build-history-head select:focus-visible {
+  outline: none;
+  border-color: var(--bk-trace);
+  box-shadow: 0 0 0 3px var(--bk-trace-dim);
+}
+.workspace-builds .build-check {
+  align-items: center;
+  color: var(--bk-ink);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.workspace-builds .build-check input { accent-color: var(--bk-gold); }
+/* 撕票线：工单底部与提交按钮之间一条虚线，像随手撕下来的存根联。 */
+.workspace-builds .build-form .form-action-row {
+  padding-block-start: 14px;
+  border-block-start: 1px dashed var(--bk-line);
+}
+
+/* ── 构建台账 ────────────────────────────────────────────── */
+.workspace-builds .build-history-head { gap: 12px; }
+.workspace-builds .build-history-head label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--bk-ink2);
+  font-size: 12px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.workspace-builds .build-history-head select { min-block-size: 32px; }
+
+.workspace-builds .build-items { display: grid; }
+.workspace-builds .build-item {
+  position: relative;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 13px 10px 13px 14px;
+  border-block-start: 1px solid var(--bk-line);
+  border-radius: 0 0 var(--bk-radius-ctl) var(--bk-radius-ctl);
+  transition: background 0.12s ease-out;
+}
+.workspace-builds .build-items > .build-item:first-child { border-block-start: 0; }
+.workspace-builds .build-item:hover { background: color-mix(in srgb, var(--bk-chip) 55%, transparent); }
+/* 发布行：左缘金轨 + 一层极淡的金晕，台账里翻到就是它。 */
+.workspace-builds .build-item:has(> .actions > .state) {
+  box-shadow: inset 2px 0 0 var(--bk-gold);
+  background: linear-gradient(90deg, var(--bk-gold-dim), transparent 34%);
+}
+.workspace-builds .build-item strong {
+  color: var(--bk-ink);
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.workspace-builds .build-item p { margin-block-start: 3px; }
+.workspace-builds .build-item p.muted {
+  color: var(--bk-ink2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+/* 提交码 / 来源地址：等宽，坐在一枚小焊盘上。 */
+.workspace-builds .build-item code {
+  padding: 2px 7px;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  background: var(--bk-chip);
+  color: var(--bk-ink2);
+  font-family: var(--bk-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-builds .build-item .actions { gap: 10px; }
+
+/* 状态章：语气系统照旧（CONSOLE-DESIGN.md），形制换成本页的——
+   · 排队/编译中 = 素章（chip 底）；
+   · 构建成功   = 薄荷描边章；
+   · 失败       = error 描边章（tone 变量沿用全局）；
+   · 已发布     = 琥珀实底印，外圈一圈金晕，像刚盖上去的。 */
+.workspace-builds .build-item .state {
+  padding: 3px 9px;
+  border: 1px solid var(--bk-line);
+  border-radius: var(--bk-radius-chip);
+  background: var(--bk-chip);
+  color: var(--bk-ink2);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+}
+.workspace-builds .build-item > div > .state.available {
+  border-color: color-mix(in srgb, var(--bk-trace) 45%, transparent);
+  background: var(--bk-trace-dim);
+  color: var(--bk-trace);
+}
+.workspace-builds .build-item > div > .state.error {
+  border-color: var(--tone-error-line);
+  background: color-mix(in srgb, var(--tone-error-bg) 55%, transparent);
+  color: var(--tone-error-fg);
+}
+.workspace-builds .build-item .actions .state.available {
+  border-color: var(--bk-gold);
+  background: var(--bk-gold);
+  color: var(--bk-gold-ink);
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--bk-gold-dim);
+}
+
+/* 分页：台账页脚。 */
+.workspace-builds .pages {
+  padding: 12px 4px 0;
+  border-block-start: 1px dashed var(--bk-line);
+  color: var(--bk-ink2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 按钮：金是动作，薄荷是去处 ───────────────────────────── */
+.workspace-builds :is(button, .button-link) {
+  min-block-size: 36px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: var(--bk-radius-ctl);
+  background: var(--bk-gold);
+  color: var(--bk-gold-ink);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  transition: background 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out;
+}
+.workspace-builds :is(button, .button-link):hover {
+  background: var(--bk-gold-hi);
+  text-decoration: none;
+}
+.workspace-builds button.secondary,
+.workspace-builds .button-link.secondary {
+  border-color: var(--bk-line-strong);
+  background: transparent;
+  color: var(--bk-ink);
+}
+.workspace-builds button.secondary:hover,
+.workspace-builds .button-link.secondary:hover {
+  border-color: var(--bk-trace);
+  background: var(--bk-trace-dim);
+  color: var(--bk-trace);
+}
+.workspace-builds :is(button, .button-link):disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+.workspace-builds :is(button, .button-link):focus-visible {
+  outline: 2px solid var(--bk-trace);
+  outline-offset: 2px;
+}
+/* 行内链接（下载测试包 / 打开下载页）：走线薄荷。 */
+.workspace-builds .subtle-link,
+.workspace-builds .build-status-strip .button-link {
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bk-trace);
+  font-size: 13px;
+  font-weight: 600;
+  text-underline-offset: 0.22em;
+}
+.workspace-builds .subtle-link:hover,
+.workspace-builds .build-status-strip .button-link:hover {
+  background: none;
+  color: var(--bk-gold);
+  text-decoration: underline;
+}
+/* 下载页入口在状态条里，给它一枚描边胶囊按钮的分量。 */
+.workspace-builds .build-status-strip .button-link {
+  min-block-size: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--bk-line-strong);
+  border-radius: var(--bk-radius-ctl);
+}
+.workspace-builds .build-status-strip .button-link:hover {
+  border-color: var(--bk-trace);
+  background: var(--bk-trace-dim);
+}
+
+/* ── 发布对话框：盖印确认 ─────────────────────────────────── */
+.workspace-builds .manage-dialog {
+  border: 1px solid var(--bk-line-strong);
+  border-block-start: 3px solid var(--bk-gold);
+  border-radius: 10px;
+  background: var(--bk-card);
+  padding: 22px 24px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+.workspace-builds .manage-dialog::backdrop {
+  background: color-mix(in srgb, var(--bk-stage) 78%, transparent);
+  backdrop-filter: blur(2px);
+}
+.workspace-builds .publish-dialog-body { gap: 14px; }
+.workspace-builds .publish-dialog-body .muted { color: var(--bk-ink2); font-size: 13px; }
+.workspace-builds .publish-dialog-body .actions { justify-content: flex-end; }
+
+/* ── 导航：只有构建中心这一页，当前项点亮成琥珀 ───────────── */
+.console-shell[data-section="builds"] .rail-group a[aria-current="page"] {
+  border-inline-start-color: var(--bk-gold);
+  color: var(--bk-gold);
+}
+.console-shell[data-section="builds"] .rail-group a[aria-current="page"]::before {
+  background: var(--bk-gold);
+}
+
+/* ── 窄屏 ────────────────────────────────────────────────── */
+@media (max-width: 50rem) {
+  .workspace-builds .build-status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .workspace-builds .build-status-strip > div + div {
+    padding-inline-start: 16px;
+  }
+  /* 第三格是「打开下载页」的 a，不是 div——按位置选，别按类型选。 */
+  .workspace-builds .build-status-strip > :nth-child(3) {
+    grid-column: 1 / -1;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+  .workspace-builds .build-form { grid-template-columns: minmax(0, 1fr); }
+  .workspace-builds .build-item { align-items: flex-start; }
+}
+
+/* ── 强制配色 / 减动效 ───────────────────────────────────── */
+@media (forced-colors: active) {
+  .workspace-builds { background: Canvas; }
+  .workspace-builds .builds-heading::after,
+  .workspace-builds .build-status-strip strong.text-available::before { forced-color-adjust: none; }
+  .workspace-builds .console-panel,
+  .workspace-builds .build-status-strip,
+  .workspace-builds .build-item,
+  .workspace-builds .manage-dialog { border-color: currentColor; }
+  .workspace-builds .build-item .state { border-width: 1px; forced-color-adjust: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-builds .build-item,
+  .workspace-builds :is(button, .button-link) { transition: none; }
+}

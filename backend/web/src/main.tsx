@@ -27,6 +27,7 @@ import './workspace-ui.css';
 import './report-reader.css';
 import './console-design.css';
 import './design-tokens.css';
+import './builds.css';
 
 // 首屏只可能是报告档案，可静态引入却让 7 个分析页的代码在解析阶段就得全部就位；
 // 改成按 section 拆包后，只有 hash 指到哪一页才去请求那一页的代码。
@@ -103,7 +104,7 @@ function App(){
     }catch(err){setError(message(err));}
     finally{setBusy(false);}
   }
-  return <div className="console-shell">
+  return <div className="console-shell" data-section={section}>
     <a className="skip-workspace" href="#workspace-content" onClick={event=>{event.preventDefault();content.current?.focus();}}>跳到工作区内容</a>
     <WorkspaceNav section={section} active={session==='active'} busy={busy} lock={()=>void lock()} onIntent={preloadPage}/>
     <div className="workspace-content" id="workspace-content" ref={content} tabIndex={-1}>
@@ -239,20 +240,28 @@ function ReportIndex({filters,baseline,clearBaseline,rememberFilter}:{
         {busy&&!data?<EmptyState title="正在读取报告…" loading/>:!error&&!data?.items.length?<EmptyState
           title={hidden?'这一页是空的，但库里还有报告':'没有匹配报告'}>
           {hidden?'上面的计数说明库里有数据，只是全在回收站或被当前筛选排除——不是归档为空。':'试试调整或清除上方筛选条件。'}</EmptyState>:null}
-        {!!data?.items.length&&<div className="archive-columns" aria-hidden="true"><span>设备</span><span>批次</span><span>采样时间</span></div>}
+        {!!data?.items.length&&<div className="archive-columns" aria-hidden="true"><span>设备</span><span>批次</span><span>采样时间</span><span/><span/></div>}
         {/* Old reports may only have an intake time. Label the fallback so it is not read as capture time. */}
         <ul className="report-list" aria-busy={busy}>{data?.items.map(row=>{
           const capturedAt=row.report.capturedAtEpochMs;
           const hasCaptureTime=typeof capturedAt==='number'&&capturedAt>0;
           const time=hasCaptureTime?new Date(capturedAt).toISOString():row.receivedAt;
-          return <li key={row.id}><a className="report-row"
+          // 快捷入口放在行链接外面而不是里面：<a> 套 <a> 是无效 HTML，
+          // 读屏也会把整行念成一个链接。「指纹安全」直接落到安全分析页，
+          // 不用再走「点行 → 阅读页 → 切视图」三跳。
+          return <li className="report-row-item" key={row.id}><a className="report-row"
           id={'archive-read-'+row.id} onClick={e=>openFromList(e,pages,'返回报告列表')} href={reportWorkspaceLink('reports',filters,{report:row.id})}>
           <span className="archive-device"><strong>{row.report.model}</strong>
             <span className="device-dimensions">{[row.report.brand,row.report.android&&'Android '+row.report.android].filter(Boolean).join(' · ')}</span></span>
           <span className="archive-batch">{row.batch}</span>
           <span className="archive-time"><time dateTime={time}>{hasCaptureTime?'':'入库 '}{shortDate(time)}</time></span>
           <span className="archive-arrow" aria-hidden="true">›</span>
-        </a></li>})}</ul>
+        </a>
+        <span className="row-quick">
+          <a className="row-action" href={reportWorkspaceLink('security',filters,{report:row.id})}
+            title={'打开 '+row.report.model+' 的指纹安全分析'}>指纹安全</a>
+          <a className="row-action" href="#compare" title="打开报告对比">对比</a>
+        </span></li>})}</ul>
         <nav className="pages" aria-label="报告分页"><label className="page-size">每页 <select value={size} disabled={busy}
           onChange={e=>{setSize(Number(e.target.value));setPages(['']);}}>
           {[30,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select> 份</label>
@@ -290,6 +299,16 @@ function ReportReader({id,compareId,filters,baseline,pin}:{
     })().catch(err=>{if(!ctl.signal.aborted)setError(err instanceof ReportReadError?err.message:message(err));});
     return ()=>ctl.abort();
   },[id,compareId]);
+  // 吸顶的页头量一次自己的高度，写成 --flow-h：下面的分类导航条吸顶时
+  // 要靠它让位，否则导航条会钻进页头底下。页头是异步加载出来的，量 row。
+  useEffect(()=>{
+    const target=frame.current;
+    const host=target?.querySelector('.report-flow');
+    if(!target||!host)return;
+    const ro=new ResizeObserver(()=>target.style.setProperty('--flow-h',host.getBoundingClientRect().height+'px'));
+    ro.observe(host);
+    return ()=>ro.disconnect();
+  },[row]);
   return <main className="workspace reading-workspace" ref={frame} tabIndex={-1} aria-label="报告工作区">
     {row?<ReportFlow report={row} view="report"/>:
       <header className="reading-header"><h1>报告详情</h1><button type="button" className="secondary reader-return"

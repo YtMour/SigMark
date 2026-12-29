@@ -105,7 +105,7 @@ function useBuildConsole() {
 // ≤50 行在这里是契约而不是体面——往里加状态或请求，说明它本该进 useBuildConsole。
 export function BuildPage() {
   const b = useBuildConsole();
-  return <main className="workspace">
+  return <main className="workspace workspace-builds">
     <BuildHead create={b.create} action={b.action} onToggle={b.toggleCreate}/>
     <BuildStatusStrip data={b.data} current={b.current}/>
     {b.error&&<p className="panel inset error" role="alert">{b.error}</p>}

@@ -22,7 +22,7 @@ export const buildStates: Record<string,string> = {queued:'排队中', running:'
 // 页头/操作栏：只有一个动作。展开与否是父层状态，按钮只负责把意图报上去，
 // 因此这里没有本地 state——它不需要知道表单内容，也就不该能改表单内容。
 export function BuildHead({create,action,onToggle}:{create:boolean;action:boolean;onToggle:()=>void}){
-  return <PageHead section="builds" description="选择已登记的源码构建测试包。下载测试与正式发布是两个步骤。">
+  return <PageHead section="builds" className="builds-heading" description="选择已登记的源码构建测试包。下载测试与正式发布是两个步骤。">
     <button type="button" className={create?'secondary':undefined} disabled={action} aria-expanded={create} onClick={onToggle}>
       {create?'收起构建表单':'新建构建'}</button>
   </PageHead>;

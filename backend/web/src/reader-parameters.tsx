@@ -19,6 +19,7 @@ const gnssValues:Record<string,string>={yes:'是',no:'否',observed:'本次观�
 export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Parameter[];fieldSet?:number;capturedAt?:number}){
   const [query,setQuery]=useState(''),[status,setStatus]=useState('');
   const [expandedOnly,setExpandedOnly]=useState(false);
+  const [cat,setCat]=useState('');
   // 分类折叠：225 项全摊开是一万四千像素的墙，读到底靠滚不靠看。
   // 缺省只开第一组；筛选态（搜索或状态）自动开全，因为筛出来的行本就稀少；
   // 「跳至分类」先展开目标再滚过去——否则滚到的是一条收起的标题。
@@ -40,6 +41,18 @@ export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Paramete
     return cur;
   });
   const setAllGroups=(value:boolean)=>setOpen(Object.fromEntries(sections.map(section=>[section.key,value])));
+  // 分类导航条与「跳至分类」下拉共用这一段：先物化当前可见态再翻开目标组，
+  // 否则缺省态 null 会让「翻回第一组」失效（同 flipGroup 的坑）。
+  const jumpTo=(key:string)=>{
+    setOpen(prev=>{
+      const cur:Record<string,boolean>={};
+      sections.forEach((section,i)=>cur[section.key]=prev===null?(filtering||i===0):prev[section.key]??false);
+      cur[key]=true;
+      return cur;
+    });
+    setCat(key);
+    setJump(key);
+  };
   useEffect(()=>{
     if(!jump)return;
     document.getElementById(prefix+'-'+jump)?.focus({preventScroll:true});
@@ -50,15 +63,7 @@ export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Paramete
     <div className="reader-controls">
       <div className="reader-search">
         <label>搜索本报告参数<input ref={search} type="search" value={query} placeholder="参数名、值、字段键、来源或 errno…" onChange={e=>setQuery(e.target.value)}/></label>
-        <label>定位分类<select ref={directory} value="" disabled={!sections.length} onChange={e=>{
-          setOpen(prev=>{
-            const cur:Record<string,boolean>={};
-            sections.forEach((section,i)=>cur[section.key]=prev===null?(filtering||i===0):prev[section.key]??false);
-            cur[e.target.value]=true;
-            return cur;
-          });
-          setJump(e.target.value);
-        }}><option value="">跳至分类…</option>{sections.map(g=><option key={g.key} value={g.key}>{g.label} · {g.rows.length}</option>)}</select></label>
+        <label>定位分类<select ref={directory} value="" disabled={!sections.length} onChange={e=>jumpTo(e.target.value)}><option value="">跳至分类…</option>{sections.map(g=><option key={g.key} value={g.key}>{g.label} · {g.rows.length}</option>)}</select></label>
       </div>
       <div className="reader-states" role="group" aria-label="按采集状态筛选">
         {['',...readStates].map(s=><button type="button" className="secondary" key={s} aria-pressed={status===s}
@@ -88,6 +93,12 @@ export function ReaderParameters({fields,fieldSet=0,capturedAt}:{fields:Paramete
     </section>
     {!visible&&<div className="workspace-empty"><strong>没有匹配参数</strong>
       <div><button className="secondary" onClick={()=>{setQuery('');setStatus('');setExpandedOnly(false);search.current?.focus();}}>清除参数筛选</button></div></div>}
+      {/* 分类导航条：225 项的台账，滚到一半要换分类不该再摸回顶部用下拉。
+          宽屏下它吸在页头下面（--flow-h 由 ReportReader 量出来），点一下展开并滚到该组。 */}
+      <div className="reader-catbar" role="group" aria-label="分类导航">
+        {sections.map(g=><button type="button" key={g.key} className="cat-chip" aria-pressed={cat===g.key}
+          onClick={()=>jumpTo(g.key)}>{g.label}<b>{g.rows.length}</b></button>)}
+      </div>
     <div className="parameter-sections" role="region" aria-label="报告参数">
       {sections.map(({key,label,rows},sectionIndex)=>{const opened=groupOpen(key,sectionIndex);return <section className="parameter-group" key={key} aria-labelledby={prefix+'-'+key}>
         <header><h2 tabIndex={-1} id={prefix+'-'+key}>{label}<small>{rows.length} 项</small></h2>
